@@ -2910,7 +2910,17 @@ internal static class BuildInfo
     ///   打包：`tools\package-stable.ps1 -Version 1.8.0` 出全量包 + 自检，再照 v1.7.9 的条目表做减法
     ///      重打（`release\_slim-1.8.0.ps1`）：`b1\` + 模组安装器.exe + 打赏.exe + 四份说明，不塞
     ///      安装说明 / 更新日志 / licenses / 文件校验。产物 `release\WkAccess-deploy-1.8.0-stable.zip`。
-    internal const string ModVersion = "1.8.0";
+    /// 2026-12-16 **v1.8.1 正式版**（用户口径：「章节精魄概览里的精魄坐标全部用第三方坐标库的，
+    ///      第三方实在没有的就用游戏自己的」）：54 个精魄坐标全改按第三方 `areas.json` 取。
+    ///      51 个有第三方点（39 个 category=jingpo；12 个没有精魄点，用同名 toumu 头目点：
+    ///      波里个浪/幽魂/地狼/无量蝠/虫总兵/青冉冉/百足虫/蘑女/兴烘掀·掀烘兴/石父/火灵元母/
+    ///      雾里云·云里雾）；3 个第三方没有，保留游戏原坐标：鼠弩手/黑脸鬼/九叶灵芝精。
+    ///      儡蜱士坐标 (148096,-34408,432)，锚点按用户指定改为 盘丝洞-堕龙壁（160m）；
+    ///      其余锚点保持原样。只改 soul-overview.tsv，代码零改动。
+    ///   打包：`tools\package-stable.ps1 -Version 1.8.1` 出全量包 + 自检，再 `release\_slim-1.8.1.ps1`
+    ///      按 v1.7.9 的条目表做减法重打（`b1\` + 模组安装器.exe + 打赏.exe + 四份说明，不塞
+    ///      安装说明 / 更新日志 / licenses / 文件校验）。产物 `release\WkAccess-deploy-1.8.1-stable.zip`。
+    internal const string ModVersion = "1.8.1";
     internal const string ModCopyright = "Copyright (c) 2025-2026 inkydragon @ Github";
     internal const string ModDescription = "A CSharp accessbility mod for BlackMyth: Wukong.";
 }
