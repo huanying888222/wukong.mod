@@ -142,6 +142,7 @@ internal static class RoutePlanner
     /// 录到的就是规划结果而不是游戏自己的 NavMesh 走法。当天那条已录完入网（21 点／324.7m），
     /// **开关已改回 false、规划器恢复**。留这个字段是给下次"临时关掉录一条"用的：
     /// 改成 true 后导航退回「内置直达 → NavMesh → 备用坐标」，规划器一行都不参与，日志会打一行禁用提示。
+    /// 2026-12-19 为了补录「波里个浪 → 广谋」又临时关过一次，当天录完入网后已恢复 false。
     /// 用 static readonly 而不是 const：const true 会让下面的代码全成"无法访问"，编译期多一条 CS0162。</summary>
     public static readonly bool TemporarilyDisabled = false;
 
@@ -185,10 +186,24 @@ internal static class RoutePlanner
         //    不在网里就不规划——交回游戏导航（与设想文档 §五.1「目标站没挂线」的保守口径一致）。
         //    ⚠ 别用 NodeMergeCm 那套 50m：那是端点归并口径，会把 50 米外的枢纽冒充成目标站
         //    （2026-10-28 地窖→戌狗那个坑，见 TargetStationCm 的注释）。
+        //    ⚠ 也不能只判 NodePos：那是归并节点**最先插入的那个端点**。一个节点可以由相距 50m 内的
+        //    多个路线端点组成，代表点可能恰好离目标几十米。广谋节点最先由「白雾泽↔广谋」的端点
+        //    (10146,71668) 建出，而目标是「蛇径→广谋」的终点 (13687,72837)，相距 37.29m；只看 NodePos 会把明明有路线
+        //    直达的目标判成"不在网里"（2026-12-19 波里个浪→广谋）。所以对每条路线自己的两个
+        //    端点做 3m 判定，命中后取该端点所属的归并节点。
         var targets = new List<int>();
-        for (int i = 0; i < g.NodePos.Count; i++)
-            if (AtTargetStation(g.NodePos[i], goal)) targets.Add(i);
-        if (targets.Count == 0) return false;
+        for (int k = 0; k < g.From.Count; k++)
+        {
+            var pts = g.Points[k];
+            if (pts.Count < 2) continue;
+            if (AtTargetStation(pts[0], goal) && !targets.Contains(g.From[k])) targets.Add(g.From[k]);
+            if (AtTargetStation(pts[pts.Count - 1], goal) && !targets.Contains(g.To[k])) targets.Add(g.To[k]);
+        }
+        if (targets.Count == 0)
+        {
+            A11yLog.Info($"[规划] 目标不在网内任何路线端点的 3m 内：({goal.X:F0},{goal.Y:F0},{goal.Z:F0}) —— 交回 NavMesh");
+            return false;
+        }
 
         // ② 反向搜一趟：每个节点"顺着有向边走到最近目标站"的网内里程 ＋ 末段直线距离
         float[] dist = new float[g.NodePos.Count];
@@ -398,8 +413,8 @@ internal static class RoutePlanner
 
     /// <summary>目标坐标是不是真的落在这一站上（平面 ≤3m 且高差 ≤3m，2026-10-28 用户口径）。
     /// 与 <see cref="SameStation"/>（端点归并，50m/5m）**不是同一个口径、不要互相借**。</summary>
-    static bool AtTargetStation(FVector node, FVector goal)
-        => DistanceCm(node, goal) <= TargetStationCm && Math.Abs(node.Z - goal.Z) <= TargetStationZCm;
+    static bool AtTargetStation(FVector endpoint, FVector goal)
+        => DistanceCm(endpoint, goal) <= TargetStationCm && Math.Abs(endpoint.Z - goal.Z) <= TargetStationZCm;
 
     /// <summary>折线上离 pos 最近的点（三维选段，与 <c>RouteFollower.ProjectNearestPoint</c> 同口径，
     /// 多返回一个段内比例 t —— 接驳点可能落在两点中间，里程要按 t 插值算）。</summary>
