@@ -81,6 +81,19 @@ public static class BossRushSettlementAnnouncer
     /// 两条路的<em>行为</em>是一致的，只是触发方式不同，所以不会重复播报（定时器只在 false 时起）。</para></summary>
     static bool _eventsOk;
 
+    // ── 顶层页面通知（2026-12-18）────────────────────────────────────────────
+    // 病根：N/Y 的“是否停在结算页”原来走 FindPage()（GetAllShowingPage 优先）——只要结算页还在
+    // 后台的显示列表里就算命中，即使修行/学习天赋已经压在它上面。玩家从连战结算进修行、再点进
+    // 某个天赋按 N/Y，就会被这里抢答成结算摘要。
+    // 改法：订游戏自己的“当前最上层页面” GSUIPageOP.TopPage（GSBindProp<GSUIPage>，换顶页时
+    // 游戏主动回调），只认真正顶在最上面的那页。零定时器、零新增轮询；没有订上时在按键那一刻
+    // 问一次当前顶页（GetStackTopUIPage）作保底。
+    static GSBindProp<GSUIPage>? _topPageProp;
+    static bool _topWatchOk;
+    static bool _topIsBossRush;
+    /// <summary>只存一份委托实例，Stop() 时能原样 -=。</summary>
+    static readonly GSBindProp<GSUIPage>.ValueChangedHandler _hTopPage = HandleTopPageChanged;
+
     // ── 每场结算的去重状态（TryStart 复位）──
     static bool _diagLogged;
     static bool _summarySpoken;
@@ -104,7 +117,11 @@ public static class BossRushSettlementAnnouncer
     /// <summary>页面激活通知（SceneMonitor.OnEvtUIActived 调用）。</summary>
     public static void NotifyPageActivated(EnPageID pageId)
     {
-        if (pageId == EnPageID.BossRushSettlement) TryStart();
+        if (pageId == EnPageID.BossRushSettlement)
+        {
+            EnsureTopPageWatch();
+            TryStart();
+        }
     }
 
     /// <summary>外部轮询（SceneMonitor.OnTick 兜底调用）：热重载后事件通道缺失时补启动。</summary>
@@ -118,14 +135,83 @@ public static class BossRushSettlementAnnouncer
     /// 全挂上 → 定时器不启动，全走游戏回调；有没挂上的 → 退回 200ms 轮询。</summary>
     public static void SetEventHooks(bool mounted) => _eventsOk = mounted;
 
+    /// <summary>拿到游戏“当前最上层页”的通知订阅。幂等；订不上只写一行，N/Y 会退回按键时查顶页。</summary>
+    static void EnsureTopPageWatch()
+    {
+        try
+        {
+            var op = GSG.GSPageOP;
+            var prop = op?.TopPage;
+            if (prop == null) return;
+            if (_topWatchOk && ReferenceEquals(_topPageProp, prop)) return;
+
+            DetachTopPageWatch();
+            _topPageProp = prop;
+            prop.OnValueChanged += _hTopPage;      // 只能 +=：游戏的 GSBindProp 把官方订阅也挂在同一字段
+            _topWatchOk = true;
+            _topIsBossRush = IsBossRushPage(prop.Value);
+            A11yLog.Info($"[BossRushSettle] ✅ 已订阅顶层页面切换通知（当前顶页={PageName(prop.Value)}，结算页在顶={_topIsBossRush}）");
+        }
+        catch (Exception ex)
+        {
+            A11yLog.Warning($"[BossRushSettle] 订顶层页面通知失败（N/Y 改为按键时查当前顶页）: {ex.GetType().Name}: {ex.Message}");
+        }
+    }
+
+    static void DetachTopPageWatch()
+    {
+        try
+        {
+            if (_topPageProp != null && _hTopPage != null)
+                _topPageProp.OnValueChanged -= _hTopPage;
+        }
+        catch { }
+        _topPageProp = null;
+        _topWatchOk = false;
+    }
+
+    static void HandleTopPageChanged(EChangeReason reason, GSUIPage? oldPage, GSUIPage? newPage)
+    {
+        try
+        {
+            bool now = IsBossRushPage(newPage);
+            if (now == _topIsBossRush) return;
+            _topIsBossRush = now;
+            A11yLog.Info($"[BossRushSettle] 顶层页切换 → {PageName(newPage)}（结算页在顶={now}）");
+        }
+        catch (Exception ex)
+        {
+            A11yLog.Warning($"[BossRushSettle] 顶层页通知处理异常: {ex.Message}");
+        }
+    }
+
+    static bool IsBossRushPage(GSUIPage? page)
+    {
+        if (page == null) return false;
+        try { return page.PageID == (int)EnPageID.BossRushSettlement; }
+        catch { return false; }
+    }
+
+    static string PageName(GSUIPage? page)
+    {
+        if (page == null) return "无";
+        try { return $"{page.GetType().Name}#{page.PageID}"; }
+        catch { return page.GetType().Name; }
+    }
+
     // ── 游戏事件入口（补丁转发，全在游戏线程）────────────────────────────
 
     /// <summary>页面构造好了（补丁：<c>UIBossRushSettlement.OnUIPageConstructImpl</c> postfix）。</summary>
-    public static void NotifyPageBuilt() => TryStart();
+    public static void NotifyPageBuilt()
+    {
+        EnsureTopPageWatch();
+        TryStart();
+    }
 
     /// <summary>页面销毁了（补丁：<c>UIBossRushSettlement.OnUIPageDestructImpl</c> postfix）。</summary>
     public static void NotifyPageTornDown()
     {
+        _topIsBossRush = false;   // 页面没了，顶页通知可能还来不及换（TopPage 永不置 null）——先把开关打掉
         if (!_active) return;
         A11yLog.Info("[BossRushSettle] 结算页已销毁，停止监听");
         StopListening();
@@ -195,10 +281,27 @@ public static class BossRushSettlementAnnouncer
     }
 
     /// <summary>热重载/卸载停止（ModMain.DeInit 调用）。页面还在也不管，本份程序集不再开口。</summary>
-    public static void Stop() => StopListening();
+    public static void Stop()
+    {
+        StopListening();
+        DetachTopPageWatch();
+        _topIsBossRush = false;
+    }
 
-    /// <summary>当前是否停在结算页（Y 键用；实时查 UIMgr，不依赖 Evt_UIActived 的开关状态）。</summary>
-    public static bool IsCurrentPage() => FindPage() != null;
+    /// <summary>当前是否停在结算页（Y 键/N 键用）。
+    /// <para><b>2026-12-18 改</b>：按<b>游戏当前最上层页</b>判断，不再用 GetAllShowingPage 扫“还在显示”
+    /// 的页——结算页压在修行页下面时后者也会命中，曾导致 N/Y 仍念连战结算。顶页状态由
+    /// GSUIPageOP.TopPage 的通知维护；没有订阅上时只在按键这一刻读一次顶页，不建定时器。</para></summary>
+    public static bool IsCurrentPage()
+    {
+        try
+        {
+            EnsureTopPageWatch();
+            if (_topWatchOk) return _topIsBossRush;
+            return IsBossRushPage(GSG.UIMgr?.GetStackTopUIPage());
+        }
+        catch { return false; }
+    }
 
     /// <summary>Y 键详情：奖励阶段=当前奖励物品名/品质/数量/描述；战绩阶段=完整战绩；其余=摘要。</summary>
     public static string? GetCurrentDetail()
@@ -243,6 +346,7 @@ public static class BossRushSettlementAnnouncer
     static void TryStart()
     {
         if (_active) return;
+        EnsureTopPageWatch();
         _active = true;
         _misses = 0;
         _diagLogged = false;
