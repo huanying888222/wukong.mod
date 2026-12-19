@@ -646,6 +646,18 @@ internal static class KeyBindings
     {
         try
         {
+            // 游戏原生设置页（2026-12-19）：N / Y 读右侧说明区。
+            // 游戏在焦点落到设置项时已经把说明写进 GSTxtDesc，这里只在按键时读一次，不轮询。
+            if (SettingDescriptionReader.IsCurrentPage())
+            {
+                var settingDesc = SettingDescriptionReader.Read();
+                if (!string.IsNullOrEmpty(settingDesc))
+                    A11yTolk.Speak(settingDesc!, interrupt: true);
+                else
+                    A11yTolk.Speak("当前设置项没有说明", interrupt: true);
+                return;
+            }
+
             // 影神图（游记 → 影神图）：Y 键读当前卡片的「名字。诗：…。故事：…」
             // （2026-09-20 适配，数据链路见 CollectionAnnouncer）。
             // 页面判断是"按下那一刻实时查"，不是轮询/状态订阅；
@@ -818,7 +830,8 @@ internal static class KeyBindings
 
             // Boss 挑战结算页（UIBossRushSettlement，复战/连战，2026-10-08 用户报"连战打完一声不吭"）：
             // Y 键按当前阶段读——奖励阶段=当前奖励物品名/品质/数量/描述，战绩阶段=完整战绩，
-            // 其余阶段=结算摘要。同 ChapterAward，用页面类型判断（不依赖 Evt_UIActived 的开关状态）。
+            // 其余阶段=结算摘要。2026-12-18 起“是不是当前页”看游戏当前的顶页通知（TopPage），
+            // 不再扫“还在显示”的页面：结算页压在修行/学习天赋下面时，N/Y 不能还被它抢走。
             if (BossRushSettlementAnnouncer.IsCurrentPage())
             {
                 var settleDesc = BossRushSettlementAnnouncer.GetCurrentDetail();

@@ -13,7 +13,7 @@ namespace WkAccess.BM.UI;
 /// <para>照抄游戏自己的富文本规则（b1.NativePlugins 的 <c>GSInputRichTextBlock</c> 装饰器 →
 /// <c>FInputIconTracker.TryGetInlineIcon</c>）：</para>
 /// <list type="bullet">
-/// <item><c>IA</c> 标记：按动作名结尾匹配当前映射，从 <c>FInputIconTracker.InputActionIconInfos</c>
+/// <item><c>IA</c> / <c>IAAS</c> 标记：按动作名结尾匹配当前映射，从 <c>FInputIconTracker.InputActionIconInfos</c>
 /// 里取**当前输入图标类型**（键盘鼠标 / 当前手柄平台）下的键；1 个键念一个，2 个就是组合键，
 /// 0 个或游戏不画图标（没有这个动作/这个设备没有键）就不出声。</item>
 /// <item><c>KB</c> 标记：只有当前输入设备是键盘鼠标时游戏才画，其他设备删掉。</item>
@@ -29,7 +29,7 @@ namespace WkAccess.BM.UI;
 /// </summary>
 internal static class InputKeyDisplay
 {
-    static readonly Regex ActionTag = new Regex(@"<IA>([^<>]*)</>", RegexOptions.Compiled);
+    static readonly Regex ActionTag = new Regex(@"<(?:IAAS|IA)>([^<>]*)</>", RegexOptions.Compiled);
     static readonly Regex KeyboardTag = new Regex(@"<KB>([^<>]*)</>", RegexOptions.Compiled);
     static readonly Regex GamepadTag = new Regex(@"<GP>([^<>]*)</>", RegexOptions.Compiled);
     static readonly Regex SpacedComma = new Regex(@"[ \t]*[,，、][ \t]*", RegexOptions.Compiled);
@@ -114,7 +114,7 @@ internal static class InputKeyDisplay
         catch { return ""; }
     }
 
-    /// <summary>照游戏 <c>TryGetInlineIcon</c> 的 IA 分支：逗号分隔的动作名逐个试，
+    /// <summary>照游戏 <c>TryGetInlineIcon</c> 的 IA / IAAS 分支：逗号分隔的动作名逐个试，
     /// 找到当前图标类型下有 1/2 个键的那个就返回键名；没有就返回空。</summary>
     static string ResolveAction(string rawTagList, IDictionary? actions, EGSInputIconType iconType)
     {
