@@ -136,6 +136,10 @@
              含第几回/图号/坐标/最近土地庙锚点/是否允许传送/一句备注。离线对账见
              docs\精魄概览-调研与实施-20261105.md，运行时按背包精魄树读进度） -->
         <None Include="soul-overview.tsv" CopyToOutputDirectory="PreserveNewest" />
+        <!-- 种子概览清单（2026-12-19：全局 12 种种子各一条坐标 —— 非头目 9 个按 200 米聚团取最密一团、
+              头目 3 个复用 soul-overview.tsv 的目标点。离线对账见 docs\种子概览-调研与计划-20261219.md，
+              运行时按背包 ItemList ∪ 花园 CropList 读进度） -->
+        <None Include="seed-overview.tsv" CopyToOutputDirectory="PreserveNewest" />
         <!-- 本章珍玩清单（2026-11-06：40 件珍玩 = EquipDesc.f2==7；26 件带坐标可导航、14 件只给一句提示。
               宝箱类坐标来自 chest-final.tsv 的 rewardDropId(92xxx→160xx) 对出来的那一行，
               boss/商店类来自 areas.json / 摆位表，离线生成脚本 = tools\gen-zhenwan-tsv.py，
@@ -259,6 +263,7 @@
         <!-- 本章稀罕材料清单（静态数据，每次构建覆盖；构建时拷一次进 Mods 目录即可） -->
         <Copy SourceFiles="$(OutputPath)\rare-materials.tsv" DestinationFolder="$(ModFolder)" SkipUnchangedFiles="true" Condition="'$(SyncData)' == 'true'" />
         <Copy SourceFiles="$(OutputPath)\soul-overview.tsv" DestinationFolder="$(ModFolder)" SkipUnchangedFiles="true" Condition="'$(SyncData)' == 'true'" />
+        <Copy SourceFiles="$(OutputPath)\seed-overview.tsv" DestinationFolder="$(ModFolder)" SkipUnchangedFiles="true" Condition="'$(SyncData)' == 'true'" />
         <!-- 本章珍玩清单（静态数据，每次构建覆盖） -->
         <Copy SourceFiles="$(OutputPath)\zhenwan-overview.tsv" DestinationFolder="$(ModFolder)" SkipUnchangedFiles="true" Condition="'$(SyncData)' == 'true'" />
         <!-- 内置固定路线 -->

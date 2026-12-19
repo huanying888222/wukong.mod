@@ -191,6 +191,10 @@ public static class SettingsRegistry
     /// 条目形状与「本章稀罕材料概览 / 酒类概览」同款（一条带分子/分母，回车进列表）。</summary>
     public static SettingGroup SoulGroup = null!;
 
+    /// <summary>「种子概览」组（2026-12-19：全局 12 种种子、拿到几个、没拿的那颗在哪）。
+    /// 条目形状与「本章精魄概览」同款（一条带合计，回车进 12 颗的列表）。</summary>
+    public static SettingGroup SeedGroup = null!;
+
     /// <summary>「界面显示」组（2026-10-02：键盘焦点框实验开关单开一条主菜单）。
     /// <b>2026-12-10 起是「开发版专有」</b>：玩家版（`WKA_STABLE` 且不带 `WKA_DEV_PERF`）整组不注册，
     /// 这四项恒为开（默认值），所以玩家版里本字段<b>一直是 null</b> —— 全仓没有任何一处读它。</summary>
@@ -629,6 +633,25 @@ public static class SettingsRegistry
             HideItemIndex = true,
         };
         _groups.Add(SoulGroup);
+
+        // 「种子概览」（2026-12-19 用户需求，原话：「MOD 设置菜单里给种子弄一个概览，
+        // 跟本章精魄概览一模一样」）。**位置是用户明确指定的**：紧跟「本章精魄概览」下一行。
+        // 它与精魄概览最大的不同：**全局 12 种**，不按当前回目过滤。
+        // 第 1 层 = 一条「种子，共12个，已获取M个，还差K个」；第 2 层 = 12 颗种子列表
+        // （未获取在前、本图在前、近→远），每条「种子名，第X回，××附近，方位，距离，未获取」+「导航/传送」。
+        // 已获取的行只念「已获取」，不挂动作（底层仍保留与精魄同款的已获取拦截）。
+        // 数据 = 随 mod 打包的 seed-overview.tsv（12 行，一种子一条坐标），判据见 SeedOverview 类注释。
+        // 插队代价（与酒类、精魄两次相同）：它后面的组各往后挪一号
+        // （界面显示 11→12、键位设置 12→13、片尾报幕 13→14）。用户已知情。
+        SeedGroup = new SettingGroup
+        {
+            Name = "种子概览",
+            ItemsProvider = BuildSeedItems,
+            EmptyHint = "现在列不出种子概览（不在游戏里，或者种子清单没装上）",
+            // 条目自带的值就是"共N个，已获取M个，还差K个"，再补"1/1"纯属噪音（同前几个概览组）。
+            HideItemIndex = true,
+        };
+        _groups.Add(SeedGroup);
 
         // 「界面显示」（2026-10-02 用户实验：键盘方向键能不能像手柄那样看见焦点框）。
         // **加在最后（第 8 条）**，不动前面七条的位置——盲人靠"第几条"记路径。
@@ -1213,6 +1236,75 @@ public static class SettingsRegistry
             };
             if (e.TeleportAllowed && e.Here && !(e.Known && e.Done))
                 item.Actions.Add(new MenuAction { Name = "传送", Run = () => SoulOverview.TryTeleport(e) });
+            list.Items.Add(item);
+        }
+        return list;
+    }
+
+    /// <summary>「种子概览」组的条目 = **只有一条**「种子」（全局 12 种，拿到几个、还差几个）。
+    /// 空列表 = 清单没装上，由设置菜单念 EmptyHint。
+    /// 条目带 ValueProvider（实时进度，现算——拿完一颗回菜单立刻变）与 DetailProvider（回车进种子列表）。</summary>
+    static List<SettingDef> BuildSeedItems()
+    {
+        var list = new List<SettingDef>();
+        try
+        {
+            if (SeedOverview.All.Count == 0)
+            {
+                // 清单是随 mod 打包的静态文件，读不到 = 装漏了（SeedOverview 里已经记了 Error）
+                A11yLog.Error("[SettingsRegistry] 种子清单为空，整组不可用");
+                return list;
+            }
+            list.Add(new SettingDef
+            {
+                Key = "seed.all",
+                Name = "种子",
+                Kind = SettingKind.Action,
+                // 第 1 层边翻边念：用户口径「先看到共几个，获取了几个，还差几个」。
+                // ★ 必须现算，不能用构建列表时那份快照——拿完一颗回到菜单，数字要立刻变。
+                // ★ 背包/花园读不到时念「状态未知」，**不许**把未知说成"还差"（会让人白跑）。
+                ValueProvider = () =>
+                {
+                    var (done, total, unknown) = SeedOverview.Summary();
+                    if (total == 0) return "没有种子";
+                    if (unknown > 0) return $"共{total}个，状态未知（分不出拿到几个）";
+                    return $"共{total}个，已获取{done}个，还差{total - done}个";
+                },
+                DetailProvider = () => BuildSeedList(),
+            });
+        }
+        catch (Exception ex)
+        {
+            A11yLog.Warning($"[SettingsRegistry] 种子条目构建失败: {ex.Message}");
+        }
+        return list;
+    }
+
+    /// <summary>全局种子明细（第 2 层）。顺序由 SeedOverview 定：未获取在前 → 本图在前 → 近→远。
+    /// 未获取的每项动作有「导航」；「传送」只在**本图**才给（跨图瞬移没有关卡加载，
+    /// 会把人丢到本图的同名坐标上）。已获取的行不挂动作，只念「已获取」。</summary>
+    static MenuList BuildSeedList()
+    {
+        var entries = SeedOverview.BuildResolved();
+        var list = new MenuList
+        {
+            Title = "种子",
+            Header = SeedOverview.Header(entries),
+        };
+        for (int i = 0; i < entries.Count; i++)
+        {
+            var e = entries[i];
+            int idx = i, total = entries.Count;
+            var item = new MenuListItem
+            {
+                // 用 Func 而不是写死字符串：列表是在进列表那一刻快照的，导航后重进要拿到新距离
+                Text = () => SeedOverview.ItemText(e, idx, total),
+            };
+            bool acquired = e.Known && e.Done;
+            if (!acquired)
+                item.Actions.Add(new MenuAction { Name = "导航", Run = () => SeedOverview.TryNavigate(e) });
+            if (!acquired && e.TeleportAllowed && e.Here)
+                item.Actions.Add(new MenuAction { Name = "传送", Run = () => SeedOverview.TryTeleport(e) });
             list.Items.Add(item);
         }
         return list;
