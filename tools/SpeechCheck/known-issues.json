@@ -1,0 +1,14 @@
+{
+  "issues": [
+    {
+      "id": "PS-DIRECT-CURRENT-LOST",
+      "title": "直连开口前失败时当前句未送达",
+      "scenario": "F01",
+      "problem": "Missing",
+      "role": "Current",
+      "condition": "DirectFailedBeforeSpeech",
+      "errorCode": 1717,
+      "description": "PassiveSpeech.WorkerLoop 已从队列取出当前句，SpeakOne 在开口前返回 Failed 后只调用 Degrade，Degrade 只能看到剩余队列，当前句因此没有转交 Tolk。仅匹配 F01 中角色为 Current 的消息：存在直接失败记录（错误码 1717）、未被主动打断、且该消息未送达。"
+    }
+  ]
+}

@@ -1,0 +1,27 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <LangVersion>latest</LangVersion>
+    <AssemblyName>SpeechCheck</AssemblyName>
+    <RootNamespace>WkAccess.A11y</RootNamespace>
+  </PropertyGroup>
+
+  <!-- 直接编译正式的被动播报源码，不复制、不改写。 -->
+  <ItemGroup>
+    <Compile Include="..\..\csharp\WkAccess\A11y\PassiveSpeech.cs"
+             Link="ModSources\PassiveSpeech.cs" />
+  </ItemGroup>
+
+  <!-- 构建时把实际参与编译的 PassiveSpeech.cs 哈希写进程序，运行前再与磁盘文件核对。 -->
+  <Target Name="GenerateSourceInfo" BeforeTargets="BeforeCompile">
+    <Exec Command="powershell -NoProfile -ExecutionPolicy Bypass -File &quot;$(MSBuildProjectDirectory)\Generate-SourceInfo.ps1&quot; -Source &quot;$(MSBuildProjectDirectory)\..\..\csharp\WkAccess\A11y\PassiveSpeech.cs&quot; -Output &quot;$(IntermediateOutputPath)SourceInfo.g.cs&quot;" />
+    <ItemGroup>
+      <Compile Include="$(IntermediateOutputPath)SourceInfo.g.cs" />
+    </ItemGroup>
+  </Target>
+
+</Project>
