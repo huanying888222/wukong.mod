@@ -1,0 +1,28 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <LangVersion>latest</LangVersion>
+    <AssemblyName>RouteCheck</AssemblyName>
+    <RootNamespace>RouteCheck</RootNamespace>
+  </PropertyGroup>
+
+  <!--
+    generated\ModSources.g.cs 由 Extract-ModSources.ps1 在每次构建前从正式源码中提取。
+    提取失败时该目标会让整个构建失败（run.bat 再把它映射成退出状态 4），
+    不会带着缺失/过期的提取代码继续运行。
+  -->
+  <ItemGroup>
+    <Compile Remove="generated\**\*.cs" />
+    <Compile Remove="reports\**\*.cs" />
+    <Compile Include="generated\ModSources.g.cs" />
+  </ItemGroup>
+
+  <Target Name="ExtractModSources" BeforeTargets="BeforeBuild">
+    <Exec Command="powershell -NoProfile -ExecutionPolicy Bypass -File &quot;$(MSBuildProjectDirectory)\Extract-ModSources.ps1&quot; -RepoRoot &quot;$(MSBuildProjectDirectory)\..\..&quot;" />
+  </Target>
+
+</Project>
