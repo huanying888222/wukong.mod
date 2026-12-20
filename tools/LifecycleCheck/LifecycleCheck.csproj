@@ -1,0 +1,51 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <LangVersion>latest</LangVersion>
+    <AssemblyName>LifecycleCheck</AssemblyName>
+    <RootNamespace>WkAccess.LifecycleCheck</RootNamespace>
+    <HarmonyDll Condition="'$(HarmonyDll)' == '' and '$(LIFECYCLECHECK_HARMONY_DLL)' != ''">$(LIFECYCLECHECK_HARMONY_DLL)</HarmonyDll>
+    <HarmonyDll Condition="'$(HarmonyDll)' == '' and '$(NUGET_PACKAGES)' != ''">$(NUGET_PACKAGES)\lib.harmony\2.3.3\lib\net8.0\0Harmony.dll</HarmonyDll>
+    <HarmonyDll Condition="'$(HarmonyDll)' == ''">$(UserProfile)\.nuget\packages\lib.harmony\2.3.3\lib\net8.0\0Harmony.dll</HarmonyDll>
+  </PropertyGroup>
+
+  <!-- 直接编译正式调度器源码，不复制、不改写。 -->
+  <ItemGroup>
+    <Compile Remove="SourceGen\**\*.cs" />
+    <Compile Include="..\..\csharp\WkAccess\A11yMod\GameFrameTick.cs"
+             Link="ModSources\GameFrameTick.cs" />
+    <Compile Include="..\..\csharp\WkAccess\BuildInfo.cs"
+             Link="ModSources\BuildInfo.cs" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="SourceGen\LifecycleSourceGen.csproj" ReferenceOutputAssembly="false" />
+    <Reference Include="0Harmony">
+      <HintPath>$(HarmonyDll)</HintPath>
+      <Private>true</Private>
+      <SpecificVersion>false</SpecificVersion>
+    </Reference>
+  </ItemGroup>
+
+  <!-- 构建前用 Roslyn 语法树提取正式 ModMain.Init/DeInit 的最小入口，并记录源文件哈希。 -->
+  <Target Name="GenerateModBridge" AfterTargets="ResolveProjectReferences" BeforeTargets="BeforeCompile">
+    <PropertyGroup>
+      <GeneratedDir>$(IntermediateOutputPath)LifecycleGenerated</GeneratedDir>
+      <SourceGenDll>$(MSBuildProjectDirectory)\SourceGen\bin\$(Configuration)\net8.0\LifecycleSourceGen.dll</SourceGenDll>
+    </PropertyGroup>
+    <Error Condition="!Exists('$(HarmonyDll)')"
+           Text="找不到 Lib.Harmony 2.3.3 的 net8.0 程序集：$(HarmonyDll)。请设置 LIFECYCLECHECK_HARMONY_DLL 或 -p:HarmonyDll=..." />
+    <Error Condition="!Exists('$(SourceGenDll)')"
+           Text="找不到源码提取器：$(SourceGenDll)。" />
+    <RemoveDir Directories="$(GeneratedDir)" />
+    <Exec Command="dotnet &quot;$(SourceGenDll)&quot; --repo &quot;$(MSBuildProjectDirectory)\..\..&quot; --output &quot;$(GeneratedDir)&quot;" />
+    <ItemGroup>
+      <Compile Include="$(GeneratedDir)\*.cs" />
+    </ItemGroup>
+  </Target>
+
+</Project>

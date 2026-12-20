@@ -1,0 +1,29 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <LangVersion>latest</LangVersion>
+    <AssemblyName>LifecycleSourceGen</AssemblyName>
+    <RootNamespace>WkAccess.LifecycleCheck.SourceGen</RootNamespace>
+  </PropertyGroup>
+
+  <!-- 使用 .NET SDK 自带的 Roslyn，不写死本机用户目录，也不从游戏目录取依赖。 -->
+  <PropertyGroup>
+    <RoslynBinDir>$(MSBuildSDKsPath)\..\Roslyn\bincore</RoslynBinDir>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Reference Include="Microsoft.CodeAnalysis">
+      <HintPath>$(RoslynBinDir)\Microsoft.CodeAnalysis.dll</HintPath>
+      <Private>true</Private>
+    </Reference>
+    <Reference Include="Microsoft.CodeAnalysis.CSharp">
+      <HintPath>$(RoslynBinDir)\Microsoft.CodeAnalysis.CSharp.dll</HintPath>
+      <Private>true</Private>
+    </Reference>
+  </ItemGroup>
+
+</Project>
