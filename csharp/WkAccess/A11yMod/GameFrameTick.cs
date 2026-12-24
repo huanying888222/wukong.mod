@@ -20,9 +20,13 @@ namespace WkAccess.A11yMod;
 ///
 /// <para><b>两条驱动路径，同一张表</b>：钩子挂上了 → 钩子驱动（零线程）；
 /// 钩子没挂上、或者挂上了但 10 秒都没响过（将来游戏改了 tick 掩码那种情况）→
-/// 起一支 33ms 的兜底泵线程驱动同一张表。<b>不会两边同时跑</b>：
-/// 兜底泵只在钩子确认不响之后才起；即使将来两边都跑，登记项自带"到点才跑"的判据，
-/// 最坏也只是同一拍被多看两次，不会把节拍翻倍。</para>
+/// 起一支 33ms 的兜底泵线程驱动同一张表。<b>驱动权是独占的</b>：
+/// 每次启动都有一个代数（并对应一个驱动状态），看门狗和备用线程只认自己那一代；
+/// 停止/复位会让代数失效，游戏帧第一次真正到达时则由游戏线程夺回驱动权，
+/// 已经进入执行的备用线程回调可以自然结束，但之后不再接受新的任务。</para>
+///
+/// <para><b>单个任务防重入</b>：同一个 <see cref="Entry"/> 同时只允许一个回调执行。
+/// 慢任务不会挡住别的登记项，也不会被另一条线程重复进入；回调异常同样会释放执行标记。</para>
 ///
 /// <para><b>热重载</b>：静态字段跨重载保留 → <c>Init</c> 第一件事就是 <see cref="Reset"/>
 /// （清表、作废旧实例的表）。另外用一枚 AppDomain 里的令牌认"谁是当前实例"：
@@ -43,6 +47,27 @@ public static class GameFrameTick
         public bool FiredLogged;
         /// <summary>Quiet=true：不留"已接管"那行日志（见 <see cref="FiredLogged"/>）。</summary>
         public bool Quiet;
+        /// <summary>本登记项当前是否已有回调在执行；只通过 Interlocked 读写。</summary>
+        internal int Executing;
+    }
+
+    /// <summary>一次驱动的状态。对象本身当作代数令牌使用，避免只靠一个布尔值判断竞争。</summary>
+    enum DriverState
+    {
+        WaitingForFrame,
+        Pump,
+        GameFrame,
+    }
+
+    sealed class DriverSession
+    {
+        public DriverSession(long generation, DriverState state)
+        {
+            Generation = generation;
+            State = state;
+        }
+        public long Generation { get; }
+        public DriverState State { get; }
     }
 
     const string SlotOwner = "WkAccess.GameFrameTick.Owner";
@@ -56,9 +81,9 @@ public static class GameFrameTick
     static readonly object _token = new();
     /// <summary>钩子回调真跑过的次数（0 = 没响过，看门狗据此决定要不要起兜底泵）。</summary>
     static volatile int _hookFires;
-    static bool _driverStarted;
-    static bool _pumpStarted;
-    static volatile bool _pumpRunning;
+    static readonly object _driverLock = new();
+    static DriverSession? _session;
+    static long _generation;
     static Thread? _pumpThread;
 
     /// <summary>每帧钩子挂上了没有（<see cref="Patches.GameFrameTickPatch"/> 置位）。</summary>
@@ -111,10 +136,9 @@ public static class GameFrameTick
     /// <summary>热重载/卸载复位：清表、作废旧实例令牌、停兜底泵。</summary>
     public static void Reset()
     {
+        StopPump();
         lock (_lock) _entries.Clear();
         _hookFires = 0;
-        _driverStarted = false;
-        StopPump();
         try { AppDomain.CurrentDomain.SetData(SlotOwner, _token); } catch { }
     }
 
@@ -129,36 +153,74 @@ public static class GameFrameTick
     public static void OnFrame()
     {
         if (!IsOwner()) return;   // 热重载：旧程序集的表退场
-        if (_hookFires == 0)
+        var session = Volatile.Read(ref _session);
+        if (session == null) return;   // 未启动或已停止：旧实例不再接管游戏帧
+
+        if (session.State != DriverState.GameFrame)
+        {
+            session = SwitchToGameFrame(session);
+            if (session == null) return;
+        }
+
+        int fires = Interlocked.Increment(ref _hookFires);
+        if (fires == 1)
             A11yLog.Info("[每帧钩子] ✅ 游戏每帧泵已生效（这是第 1 帧；下面各项第一次跑到时还会各留一行）");
-        _hookFires++;
-        TickDue();
+        TickDue(session);
+    }
+
+    /// <summary>游戏帧第一次真正到达：把驱动权交给游戏线程，并作废旧看门狗/备用线程的代数。</summary>
+    static DriverSession? SwitchToGameFrame(DriverSession observed)
+    {
+        DriverSession next;
+        DriverState previous;
+        lock (_driverLock)
+        {
+            if (!ReferenceEquals(_session, observed)) return null;
+            if (observed.State == DriverState.GameFrame) return observed;
+            previous = observed.State;
+            next = new DriverSession(++_generation, DriverState.GameFrame);
+            Volatile.Write(ref _session, next);
+            _pumpThread = null;
+        }
+        if (previous == DriverState.Pump)
+            A11yLog.Info("[每帧钩子] 🔄 游戏帧已恢复，驱动权由备用线程交回游戏线程（新代数）");
+        return next;
     }
 
     /// <summary>到点的登记项各跑一次（游戏线程）。异常按项吞掉，一项出错不影响别项、
     /// 也绝不允许把异常抛回游戏的 tick 里。</summary>
-    static void TickDue()
+    static void TickDue(DriverSession session)
     {
         if (!IsOwner()) return;   // 热重载：旧程序集的表（含它的兜底泵）退场
+        if (!ReferenceEquals(Volatile.Read(ref _session), session)) return;
         int n;
-        lock (_lock) n = _entries.Count;
+        lock (_lock)
+        {
+            if (!ReferenceEquals(Volatile.Read(ref _session), session)) return;
+            n = _entries.Count;
+        }
         if (n == 0) return;
 
         long now = Environment.TickCount;
         for (int i = 0; i < n; i++)
         {
+            if (!ReferenceEquals(Volatile.Read(ref _session), session)) return;
             Entry? e;
             lock (_lock)
             {
+                if (!ReferenceEquals(Volatile.Read(ref _session), session)) return;
                 if (i >= _entries.Count) break;
                 e = _entries[i];
             }
             if (e == null) continue;
             // 有符号减法：TickCount 约 24.8 天回绕也不影响"到没到点"
-            if (now - e.NextDueMs < 0) continue;
-            e.NextDueMs = now + e.IntervalMs;
+            if (now - Volatile.Read(ref e.NextDueMs) < 0) continue;
+            if (Interlocked.CompareExchange(ref e.Executing, 1, 0) != 0) continue;
             try
             {
+                // 抢到执行标记后再次核对代数，防止停止/交接恰好发生在两项之间。
+                if (!ReferenceEquals(Volatile.Read(ref _session), session)) return;
+                Volatile.Write(ref e.NextDueMs, now + e.IntervalMs);
                 e.Callback();
                 if (!e.FiredLogged && !e.Quiet)
                 {
@@ -171,6 +233,10 @@ public static class GameFrameTick
             {
                 A11yLog.Warning($"[每帧钩子] 「{e.Name}」异常: {ex.GetType().Name}: {ex.Message}");
             }
+            finally
+            {
+                Volatile.Write(ref e.Executing, 0);
+            }
         }
     }
 
@@ -179,23 +245,32 @@ public static class GameFrameTick
     /// 但功能一个不少）；钩子在但 10 秒没响 → 看门狗补起兜底泵。</summary>
     public static void StartDriver()
     {
-        if (_driverStarted) return;
-        _driverStarted = true;
+        DriverSession session;
+        bool hookMounted;
+        lock (_driverLock)
+        {
+            if (_session != null) return;   // 已启动/已接管，重复调用幂等
+            hookMounted = HookMounted;
+            session = new DriverSession(++_generation,
+                hookMounted ? DriverState.WaitingForFrame : DriverState.Pump);
+            Volatile.Write(ref _session, session);
+            _pumpThread = null;
+        }
 
-        if (HookMounted)
+        if (hookMounted)
         {
             A11yLog.Info("[每帧钩子] ✅ 游戏每帧泵已接管（手柄/声呐/镜头/导航/方位跟随全部改由它驱动，"
                          + "原来那几支按节拍醒来的线程已撤）");
-            StartSilenceWatchdog();
+            StartSilenceWatchdog(session);
         }
         else
         {
-            StartPump("每帧钩子没挂上（游戏类/方法没找到）");
+            StartPump(session, "每帧钩子没挂上（游戏类/方法没找到）");
         }
     }
 
     /// <summary>钩子挂上了也可能不响（游戏改了 tick 掩码）：10 秒静默就补起兜底泵。</summary>
-    static void StartSilenceWatchdog()
+    static void StartSilenceWatchdog(DriverSession session)
     {
         try
         {
@@ -203,11 +278,14 @@ public static class GameFrameTick
             {
                 for (int i = 0; i < HookSilenceWatchdogMs / 250; i++)
                 {
+                    if (!IsOwner() || !ReferenceEquals(Volatile.Read(ref _session), session)) return;
                     Thread.Sleep(250);
                     if (_hookFires > 0) return;   // 响了，看门狗收工
                 }
-                if (_hookFires == 0 && _driverStarted)
-                    StartPump("每帧钩子挂上了但 10 秒一次都没响（游戏没泵它）");
+                if (IsOwner() && _hookFires == 0
+                    && ReferenceEquals(Volatile.Read(ref _session), session)
+                    && session.State == DriverState.WaitingForFrame)
+                    StartPump(session, "每帧钩子挂上了但 10 秒一次都没响（游戏没泵它）");
             })
             { IsBackground = true, Name = "GameFrameTickWatchdog" };
             t.Start();
@@ -216,31 +294,52 @@ public static class GameFrameTick
     }
 
     /// <summary>起兜底泵（幂等）：33ms 一拍，跑同一张表。只在钩子确认不可用时存在。</summary>
-    static void StartPump(string why)
+    static void StartPump(DriverSession session, string why)
     {
-        if (_pumpStarted) return;
-        _pumpStarted = true;
-        _pumpRunning = true;
+        DriverSession pumpSession;
+        lock (_driverLock)
+        {
+            if (!IsOwner() || !ReferenceEquals(_session, session)) return;
+            if (session.State == DriverState.GameFrame) return;
+            if (_pumpThread != null) return;
+            if (session.State == DriverState.WaitingForFrame)
+            {
+                pumpSession = new DriverSession(++_generation, DriverState.Pump);
+                Volatile.Write(ref _session, pumpSession);
+            }
+            else
+            {
+                pumpSession = session;
+            }
+            _pumpThread = new Thread(() => PumpLoop(pumpSession))
+            {
+                IsBackground = true,
+                Name = "GameFrameTickPump",
+            };
+            _pumpThread.Start();
+        }
         A11yLog.Warning($"[每帧钩子] ⚠ 退化为兜底泵线程（{why}）：功能照旧，节拍 33ms，"
                         + "日志里会看到「已接管」那几行——请把这几行发我");
-        _pumpThread = new Thread(() =>
+    }
+
+    static void PumpLoop(DriverSession session)
+    {
+        while (IsOwner() && ReferenceEquals(Volatile.Read(ref _session), session))
         {
-            while (_pumpRunning)
-            {
-                if (!IsOwner()) return;   // 热重载：新实例已接管，这支旧泵自己收工
-                try { TickDue(); } catch { }
-                Thread.Sleep(FallbackPumpMs);
-            }
-        })
-        { IsBackground = true, Name = "GameFrameTickPump" };
-        _pumpThread.Start();
+            try { TickDue(session); } catch { }
+            if (!IsOwner() || !ReferenceEquals(Volatile.Read(ref _session), session)) return;
+            Thread.Sleep(FallbackPumpMs);
+        }
     }
 
     /// <summary>停兜底泵（Mod 卸载/热重载）。</summary>
     public static void StopPump()
     {
-        _pumpRunning = false;
-        _pumpStarted = false;
-        _pumpThread = null;
+        lock (_driverLock)
+        {
+            _generation++;
+            Volatile.Write(ref _session, null);
+            _pumpThread = null;
+        }
     }
 }

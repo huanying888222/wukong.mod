@@ -1,5 +1,6 @@
 using System.Threading.Tasks;
 using WkAccess.A11y;
+using WkAccess.BM.Features.Reward;
 
 namespace WkAccess.BM.UI;
 
@@ -26,9 +27,6 @@ namespace WkAccess.BM.UI;
 /// </summary>
 public static class AchievementAnnouncer
 {
-    /// <summary>攒稿窗口（毫秒）：同一瞬间完成的几条成就合成一句念。</summary>
-    const int MergeWindowMs = 500;
-
     /// <summary>已经入过账的成就 id（同一条只念一次：完成钩子与离线页钩子可能都会到）。</summary>
     static readonly HashSet<int> _announced = new();
 
@@ -37,13 +35,9 @@ public static class AchievementAnnouncer
 
     static readonly object _lock = new();
 
-    /// <summary>念过的 id 上限（正常一周目 80 条上下；超了清空重来，防呆不防漏）。</summary>
-    const int MaxRemembered = 256;
-
-    static volatile bool _alive = true;
-
-    /// <summary>攒稿代号：后到的把前一支延时作废（同 <c>SoundHintSpeaker</c>）。</summary>
-    static int _mergeGen;
+    // 一轮启用可包含多个已领取的批次。新成就只续期未领取的那一批。
+    static volatile object? _session = new object();
+    static object? _pendingTicket;
 
     /// <summary>成就完成那一拍（主路，<c>AchievementListener</c> 后置）。</summary>
     public static void NotifyCompleted(int achievementId) => Queue(achievementId);
@@ -57,44 +51,47 @@ public static class AchievementAnnouncer
     /// <summary>Mod 启动 / 热重载复位：清"念过的 id"记账与在途攒稿。</summary>
     public static void Start()
     {
-        _alive = true;
-        _mergeGen++;
         lock (_lock)
         {
+            _session = new object();
+            _pendingTicket = null;
             _announced.Clear();
             _pending.Clear();
         }
     }
 
-    /// <summary>热重载 / 卸载：旧程序集的延时不许再开口。</summary>
     public static void Stop()
     {
-        _alive = false;
-        _mergeGen++;
-        lock (_lock) _pending.Clear();
+        lock (_lock)
+        {
+            _session = null;
+            _pendingTicket = null;
+            _pending.Clear();
+        }
     }
 
     static void Queue(int achievementId)
     {
         try
         {
-            if (achievementId <= 0) return;
+            var session = _session;
+            if (session == null || !RewardRules.Achievements.IsUsableId(achievementId)) return;
+            var ticket = new object();
             lock (_lock)
             {
-                if (_announced.Contains(achievementId)) return;
-                if (_announced.Count >= MaxRemembered) _announced.Clear();
+                if (!ReferenceEquals(session, _session) || _announced.Contains(achievementId)) return;
+                _pendingTicket = ticket;
+                if (_announced.Count >= RewardRules.Achievements.MaxRemembered) _announced.Clear();
                 _announced.Add(achievementId);
                 _pending.Add(achievementId);
             }
 
-            int gen = ++_mergeGen;
             Task.Run(async () =>
             {
                 try
                 {
-                    await Task.Delay(MergeWindowMs);
-                    if (!_alive || gen != _mergeGen) return;   // 又被后来的成就续上 / mod 已卸载
-                    Flush();
+                    await Task.Delay(RewardRules.Achievements.MergeWindowMs);
+                    Flush(session, ticket);
                 }
                 catch { }
             });
@@ -111,24 +108,26 @@ public static class AchievementAnnouncer
     /// 第一版就在那儿查成就表、`ToFText()` 解本地化——<b>离线线程拿不到本地化文本</b>，
     /// 名字全解析成空，于是 20:46 / 21:25 两次「id=81044 / 70 / 81046 / 20 查不到成就名，不播」
     /// （实机日志实锤）。现在这里只做取件，查表与开口都在 <c>RunOnGameThread</c> 里做。</para></summary>
-    static void Flush()
+    static void Flush(object session, object ticket)
     {
         List<int> ids;
         lock (_lock)
         {
-            if (_pending.Count == 0) return;
+            if (!ReferenceEquals(session, _session) || !ReferenceEquals(ticket, _pendingTicket)
+                || _pending.Count == 0) return;
+            _pendingTicket = null;
             ids = new List<int>(_pending);
             _pending.Clear();
         }
 
-        FThreading.RunOnGameThread(() => SpeakBatch(ids));
+        FThreading.RunOnGameThread(() => SpeakBatch(session, ids));
     }
 
-    static void SpeakBatch(List<int> ids)
+    static void SpeakBatch(object session, List<int> ids)
     {
         try
         {
-            if (!_alive) return;
+            if (!ReferenceEquals(session, _session)) return;
             var names = new List<string>(ids.Count);
             foreach (int id in ids)
             {
@@ -138,22 +137,23 @@ public static class AchievementAnnouncer
                     A11yLog.Info($"[成就] id={id} 成就表里没有这个 id，不播");
                     continue;
                 }
-                string name = DescText.Read(desc, "Name");
+                string? name = DescText.Read(desc, "Name");
                 if (string.IsNullOrEmpty(name))
                 {
                     // 运行时名字是"语言表里没有的 key"时（实机 id=38 就是这样），用游戏包里导出的中文名兜底
-                    name = AchievementNameFallback.Get(id);
-                    if (string.IsNullOrEmpty(name))
+                    string? fallback = AchievementNameFallback.Get(id);
+                    name = RewardRules.Achievements.ChooseName(name, fallback);
+                    if (name == null)
                     {
                         A11yLog.Info($"[成就] id={id} 名字取不到（表里空 / 语言表没这条 / 兜底表没这条），不播");
                         continue;
                     }
                     A11yLog.Info($"[成就] id={id} 运行时名字解析不出来，用内置中文名兜底");
                 }
-                string clean = StripDevNote(name);
+                string clean = RewardRules.Achievements.StripDevNote(name);
                 if (clean != name)
                     A11yLog.Info($"[成就] id={id} 名字里的开发备注已剥掉：「{name}」→「{clean}」");
-                if (string.IsNullOrEmpty(clean))
+                if (!RewardRules.Achievements.HasSpeakableName(clean))
                 {
                     A11yLog.Info($"[成就] id={id} 剥掉开发备注后没剩下名字，不播");
                     continue;
@@ -162,8 +162,9 @@ public static class AchievementAnnouncer
             }
             if (names.Count == 0) return;
 
-            string text = "成就达成：" + string.Join("、", names);
+            string text = RewardRules.Achievements.Compose(names);
             A11yLog.Info($"[成就] 念「{text}」");
+            if (!ReferenceEquals(session, _session)) return;
             A11yTolk.Speak(text, interrupt: false);
         }
         catch (Exception ex)
@@ -172,24 +173,4 @@ public static class AchievementAnnouncer
         }
     }
 
-    /// <summary>名字里混着开发备注的，念之前先剥掉（用户 2026-11-04 明确要求「不要播报请勿修改」）。
-    ///
-    /// <para>游戏成就表里有一批名字长这样（表里原文，游戏自己的成就页也这么显示）：
-    /// <c>毒敌大王 请勿修改id</c>、<c>蝎驸马 请勿修改id</c>、<c>急如火快如风 勿改id</c>、
-    /// <c>影神图-小怪 请勿修改id</c>……那是给内部人员的"这行别动"备注，不是给人念的。</para>
-    ///
-    /// <para>规则：把「请勿修改」「勿改」连同后面的 <c>id</c>（大小写都算）整段删掉，再清一下尾部标点/空白。
-    /// 只在这一句播报里剥，**不改游戏数据**；剥完为空就不念。</para></summary>
-    static string StripDevNote(string name)
-    {
-        if (string.IsNullOrEmpty(name)) return "";
-        if (name.IndexOf("勿改", StringComparison.Ordinal) < 0
-            && name.IndexOf("请勿", StringComparison.Ordinal) < 0)
-            return name;
-        var s = DevNoteRegex.Replace(name, "");
-        return s.Trim().TrimEnd('，', '。', '、', '：', ':', '-', '—', ' ');
-    }
-
-    static readonly System.Text.RegularExpressions.Regex DevNoteRegex =
-        new(@"\s*(请勿修改|勿改)\s*(id|ID|Id|iD)?", System.Text.RegularExpressions.RegexOptions.Compiled);
 }

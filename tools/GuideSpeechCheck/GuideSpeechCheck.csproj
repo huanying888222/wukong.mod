@@ -1,0 +1,40 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <LangVersion>latest</LangVersion>
+    <AssemblyName>GuideSpeechCheck</AssemblyName>
+    <RootNamespace>WkAccess.A11y</RootNamespace>
+  </PropertyGroup>
+
+  <!-- 主检查直接编译四份正式源码。读屏接口检查单独编译，避免与主检查的替身冲突。 -->
+  <ItemGroup>
+    <Compile Remove="Tests\**\*.cs" />
+    <Compile Include="..\..\csharp\WkAccess\A11y\PassiveSpeech.cs"
+             Link="ModSources\PassiveSpeech.cs" />
+    <Compile Include="..\..\csharp\WkAccess\A11y\BannerHold.cs"
+             Link="ModSources\BannerHold.cs" />
+    <Compile Include="..\..\csharp\WkAccess\A11y\SpeechRouter.cs"
+             Link="ModSources\SpeechRouter.cs" />
+    <Compile Include="..\..\csharp\WkAccess\BM\UI\GuidePopboxSpeaker.cs"
+             Link="ModSources\GuidePopboxSpeaker.cs" />
+    <!-- 2026-12 Page 模块化：引导弹窗拆为 Reader(数据) / Policy(判断) / Presenter(状态与发布)。 -->
+    <Compile Include="..\..\csharp\WkAccess\BM\Features\Page\PageGuidePopboxReader.cs"
+             Link="ModSources\PageGuidePopboxReader.cs" />
+    <Compile Include="..\..\csharp\WkAccess\A11yMod\Features\Page\PageGuidePopboxPolicy.cs"
+             Link="ModSources\PageGuidePopboxPolicy.cs" />
+    <Compile Include="..\..\csharp\WkAccess\A11yMod\Features\Page\PageGuidePopboxPresenter.cs"
+             Link="ModSources\PageGuidePopboxPresenter.cs" />
+  </ItemGroup>
+
+  <!-- 正式项目通过 GlobalUsings.cs 引入这些命名空间；本工具只提供试点文件用到的最小子集。 -->
+  <ItemGroup>
+    <Using Include="B1UI.GSUI" />
+    <Using Include="UnrealEngine.Runtime" />
+    <Using Include="UnrealEngine.UMG" />
+  </ItemGroup>
+
+</Project>

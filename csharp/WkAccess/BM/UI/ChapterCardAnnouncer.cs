@@ -1,4 +1,5 @@
 using WkAccess.A11y;
+using WkAccess.BM.Features.Reward;
 
 namespace WkAccess.BM.UI;
 
@@ -155,7 +156,7 @@ public static class ChapterCardAnnouncer
         int now = Environment.TickCount;
         if (chapterId == _lastChapterId && now - _lastSpeakMs < DuplicateWindowMs) return;
 
-        string text = Wording(chapterId, chapterName);
+        string text = RewardRules.Chapters.Wording(chapterId, chapterName);
         if (string.IsNullOrEmpty(text))
         {
             A11yLog.Info($"[章节卡] 章节 {chapterId} 念不出名字（表里为空），不播");
@@ -168,30 +169,4 @@ public static class ChapterCardAnnouncer
         A11yTolk.Speak(text, interrupt: true);
     }
 
-    /// <summary>念法（用户口径）：「第四章，曲度紫鸳」；序章单独一句。</summary>
-    static string Wording(int chapterId, string chapterName)
-    {
-        if (chapterId <= 1)
-            return string.IsNullOrEmpty(chapterName) ? "序章" : $"序章，{chapterName}";
-
-        int n = chapterId / 10;
-        if (n <= 0) return "";   // 认不出第几章就不猜
-        string num = CnNumber(n);
-        return string.IsNullOrEmpty(chapterName) ? $"第{num}章" : $"第{num}章，{chapterName}";
-    }
-
-    static string CnNumber(int n) => n switch
-    {
-        1 => "一",
-        2 => "二",
-        3 => "三",
-        4 => "四",
-        5 => "五",
-        6 => "六",
-        7 => "七",
-        8 => "八",
-        9 => "九",
-        10 => "十",
-        _ => n.ToString(System.Globalization.CultureInfo.InvariantCulture),
-    };
 }

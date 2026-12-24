@@ -28,9 +28,9 @@ public static class SpatialBeep
     const string HRTF_DIR = "hrtf";   // 相对 mod 目录
 
     // ── 状态 ──
-    static float[][][] _hrirs;        // [azIdx][ear(0=L,1=R)][512]
-    static float[] _ping;             // 生成的"叮"（mono，导航/扫描用）
-    static float[] _pingDodge;        // 攻击预警"躲"音（高频短促，命中前 lead 时刻响）
+    static float[][][]? _hrirs;       // [azIdx][ear(0=L,1=R)][512]；初始化失败时保持 null
+    static float[]? _ping;            // 生成的"叮"（mono，导航/扫描用）
+    static float[]? _pingDodge;       // 攻击预警"躲"音（高频短促，命中前 lead 时刻响）
     static WaveOutEvent? _player;
     static SpatialPingProvider? _provider;
     static readonly object _lock = new object();

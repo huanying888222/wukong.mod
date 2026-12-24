@@ -59,22 +59,11 @@ namespace WkAccess.BM.Navigation;
 /// <b>2026-10-07（盲人玩家反馈）：这一整套撤掉</b>——战斗中跟随循环与战斗外完全一样，
 ///   声呐照叮、进度与到点播报照念；NavMenu.OnCombatStarted 那个方法也已删除。
 /// </summary>
-internal static class RouteFollower
+internal static partial class RouteFollower
 {
     static readonly object Lock = new();
-    static volatile bool _running;
-    /// <summary>本次导航的会话令牌（<b>2026-10-12 性能改造 §4.2</b>：原来这里是"跟随线程"这个引用，
-    /// 用来判"我是否还是当前路线线程"——线程撤了，改由令牌认：<c>Stop</c>/<c>StopIfOwner</c>/新导航
-    /// 把它清成 null 或换成新对象，旧的那一拍自己安静退场，杜绝双份播报/双份解锁。</summary>
-    static volatile object? _session;
-    /// <summary>这一拍在游戏每帧泵上的登记项（随会话起、随会话收）。</summary>
-    static GameFrameTick.Entry? _tickEntry;
-    /// <summary>剧情 CG 期间是否已挂起（原来是跟随循环里的局部变量 <c>cgPaused</c>，现改成跨拍字段）。</summary>
-    static bool _cgPaused;
-    /// <summary>下一次允许跑的时刻（TickCount）：偏离重规划后的静默期用
-    /// （原来那句 <c>Thread.Sleep(2000)</c>，现在换成时间闸，不占线程）。</summary>
-    static long _nextStepAtMs;
-    static volatile bool _stop;   // 2026-08-11：volatile——跟随线程无锁读、游戏线程锁内写，防热重载/停止时序读到旧值
+    // 新目的地首次更新中线时重新定向。普通行走和同目标重询仍锁定方向。
+    static bool _narrowDirectionPending;
 
     // 当前路线（世界坐标路径点）
     static List<FVector> _path = new();
@@ -109,24 +98,16 @@ internal static class RouteFollower
     /// <summary>备用目标坐标（2026-08-14）：主坐标（Boss 实测活动区，水面/崖下）NavMesh 不可达时，
     /// 用备用坐标（areas.json 岸边点）重试寻路。一次性，用完即清。</summary>
     static FVector? _backupGoal;
-    static int _offRouteCount;              // 连续偏离次数（防重规划死循环）
-    static long _offRouteSince;             // 偏离开始时间戳（0=未偏离；2026-09-03 接大佬确认窗口）
-    static float _offRouteStartProgress;    // 偏离起始的路径进度 cm（用于 9 米前进容忍）
     static bool _endReachedSpoken;          // "已到路线尽头"提示只播一次
     static int _endReplanCount;             // 截断续航次数（2026-08-15：防自动续航死循环）
     static volatile bool _needReplan;       // 目标切换旗子：跟随线程下一轮用新目标重新寻路
     static volatile bool _needRepath;       // 玩家主动重询旗子（2026-09-16）：三连上键触发，同一目标重新寻路
     static volatile bool _repathSilent;     // 本次重询不播报（2026-09-18）：剧情 CG 结束后的自动重询用（用户要求静默）
-    static object? _owner;                  // 导航发起者（NavMenu 锁槽引用）：解锁时只停自己发起的导航
 
     // 窄桥横向偏离播报去重/节流（2026-09-26 蛛丝桥；2026-10-29 随整块播报删过，2026-11-02 恢复）：-1=偏左 1=偏右 0=已回中
     static int _narrowWarnSide;
     static long _narrowWarnTick;
 
-    // 弯道播报阈值 TurnAheadCm(15m)/TurnNowCm(3m) 已于 2026-10-03 随 AnnounceTurn 一起删除
-    const float OffRouteCm = 1800f;                 // 偏离 18m 触发（2026-09-03 接大佬，原 40m）
-    const int OffRouteConfirmMs = 3500;             // 偏离持续 3.5 秒才重规划（确认窗口，防误触发）
-    const float OffRouteProgressGraceCm = 900f;     // 偏离期间路径进度前进 ≥9m 视为赶路，不算偏离
     /// <summary>到达判定半径（2026-10-04 用户要求：原来 8 米就算到、太松，改成 3 米才算到）。
     /// 只认"玩家到目标坐标"的距离（2D 平面），不看剩余路径长度。
     /// 3 米这个数的意义：土地庙/宝箱一类的交互距离约 6 米，落进 3 米之内 = 报"已到达"时人
@@ -157,9 +138,6 @@ internal static class RouteFollower
     static float _finalX, _finalY, _finalZ;  // 接力模式下的真目标坐标
     static int _interimHops;                 // 已走过的接力段数
     static float _interimBestCm = float.MaxValue;  // 本段出发时距真目标的距离（进展判定用）
-    const float CgStoryMoveCm = 10000f;      // CG 结束时比 CG 开始时远 100m 以上 = 剧情把玩家挪走了
-    static float _lastGoalDistCm = -1f;      // 上一轮"到目标（接力模式=真目标）"的距离
-    static float _cgStartDistCm = -1f;       // 进 CG 那一刻的距离（CG 结束比对用）
 
     // ── 接力点链（2026-09-20 用户方案：水帘洞-峰回路 → 石卵-天真顶）──
     // 由来：第六章 NavMesh 是运行时生成的（RecastNavMesh RuntimeGeneration=Dynamic），
@@ -194,16 +172,6 @@ internal static class RouteFollower
     static int _relayRejoinIdx = -1;          // 锁定的最近点下标（回头弯两侧离得近，不锁会来回横跳）
     static int _relayRejoinTries;             // 同一个最近点已经试了几次
     static float _relayLegBestCm = float.MaxValue;   // 本段离接力点的历史最好成绩（判断"有没有在靠近"）
-
-    /// <summary>导航被自动收工（不是到达、也不是玩家手动解锁）。参数=原因，仅供日志/上层记账。
-    /// 目前只有一种：剧情 CG 把玩家挪到别处（2026-09-19 王灵官打完后 CG 送到下一站）。</summary>
-    public static event Action<string>? AutoStopped;
-
-    /// <summary>是否正在跟随中（任务引导等入口防重复触发用）。</summary>
-    public static bool IsFollowing => _running;
-
-    /// <summary>当前导航发起者（NavMenu 锁槽引用；系统导航已移除 2026-08-11）。</summary>
-    public static object? CurrentOwner => _owner;
 
     /// <summary>朝向引导的"路线截断"判定门槛（照抄参考包的同名常量 TruncatedCm）：路线末点离目标超过
     /// 25m，而人已经走到末点 8m 以内（下面的 800f）时，算这条路线被 NavMesh 截断——
@@ -240,6 +208,7 @@ internal static class RouteFollower
             }
             FVector pos = default;
             double yaw = 0;
+            bool hasHeading = false;
             FThreading.RunOnGameThread(() =>
             {
                 var player = WkUtils.GetControlledPawn();
@@ -247,8 +216,10 @@ internal static class RouteFollower
                 {
                     pos = player.GetActorLocation();
                     yaw = PathGuidance.GetPlayerYaw();
+                    hasHeading = true;
                 }
             });
+            if (!hasHeading) return;   // 角色未就绪，不能把默认朝向当作真实方向。
             int near = NearestIndex(pos);
             var goal = new FVector(_goalX, _goalY, _goalZ);
 
@@ -489,221 +460,6 @@ internal static class RouteFollower
     /// <summary>到达目标时触发（跟随线程，参数=目标名）。NavMenu 订阅后自动解锁锁定槽。</summary>
     public static event Action<string>? Arrived;
 
-    /// <summary>以指定目标启动路线跟随（左键/右键/剧情锁定调用）：完整跟随循环（弯道/进度/偏离/到达）。
-    /// owner = 导航发起者（锁槽引用），解锁对应锁槽时只有 owner 匹配才会停导航（互不误伤）。
-    /// backup = 备用坐标（可选）：主坐标（Boss 实测活动区，水面/崖下）NavMesh 不可达时重试用（2026-08-14）。
-    /// arriveRadiusM = 本站到达半径覆盖（米，0=默认 ArriveCm 的 3 米）：剧情站的坐标压在过场触发盒正中时收紧它，
-    /// 免得"已到达"落在盒子外面、人停下却触发不了剧情（2026-09-29 铁球路，见 _arriveOverrideCm）。
-    /// 导航进行中再次调用 = 切换目标（2026-08-09 修复"只停不启"：写入新坐标+插重规划旗子，
-    /// 跟随线程下一轮检测到即重新寻路，不断线不重启线程）。</summary>
-    public static void StartFollowTo(string name, float goalX, float goalY, float goalZ, object? owner = null, FVector? backup = null, float arriveRadiusM = 0f)
-    {
-        // 2026-10-27：告诉自动转视角"新的一段导航开始了"——它据此结算"锁怪待 Tab"那道闸
-        // （只管锁怪那一段：换成锁建筑/交互物/剧情站的导航时，镜头该跟信标就跟）。
-        AutoPath.OnNavigationStarting();
-        float arriveOverride = arriveRadiusM > 0f ? arriveRadiusM * 100f : 0f;
-        bool startFollow = false;   // 2026-10-12 §4.2：FollowMain 现在当拍跑，必须"出锁再叫"（见方法尾）
-        lock (Lock)
-        {
-            _owner = owner;
-            _arriveOverrideCm = arriveOverride;
-            if (_running)
-            {
-                // 停止窗口内（StopIfOwner 打旗后旧线程还没退出，最多 600ms）切换目标：
-                // 旧线程醒来会退出，_needReplan 无人消费 → 导航静默丢失（2026-08-11 排查）。
-                // 翻回旗子走全新启动路径，保证新导航有线程在跑。
-                if (_stop)
-                {
-                    _stop = false;
-                    _running = false;
-                }
-                else
-                {
-                    _targetName = name;
-                    _goalX = goalX; _goalY = goalY; _goalZ = goalZ;
-                    _backupGoal = backup;
-                    _needReplan = true;
-                    _offRouteCount = 0;
-                    _offRouteSince = 0L;
-                    _offRouteStartProgress = 0f;
-                    _endReachedSpoken = false;
-                    _endReplanCount = 0;
-                    _interimMode = false;   // 新目标：接力状态清零（2026-09-19）
-                    _interimHops = 0;
-                    _interimBestCm = float.MaxValue;
-                    _relayActive = false; _relayList = null; _relayIndex = 0; _relayLastIndex = -1; _relaySameLegCount = 0;   // 接力点链清零（2026-09-20）
-                    _relayRejoinActive = false; _relayRejoinIdx = -1; _relayRejoinTries = 0; _relayLegBestCm = float.MaxValue;   // 回路线状态清零（2026-09-20）
-                    _cachePath = null; _cacheGoal = default;   // 内置折线续接状态清零（2026-09-29）：新目标是另一回事
-                    _lastGoalDistCm = -1f;
-                    _cgStartDistCm = -1f;
-                    _finalX = goalX; _finalY = goalY; _finalZ = goalZ;
-                    A11yLog.Info($"[路线跟随] 导航中切换目标: {name}");
-                    return;
-                }
-            }
-            _targetName = name;
-            _goalX = goalX; _goalY = goalY; _goalZ = goalZ;
-            _backupGoal = backup;
-            _running = true;
-            _stop = false;
-            _offRouteCount = 0;
-            _offRouteSince = 0L;
-            _offRouteStartProgress = 0f;
-            _endReachedSpoken = false;
-            _endReplanCount = 0;
-            _needReplan = false;
-            _interimMode = false;   // 全新导航：接力状态清零（2026-09-19）
-            _interimHops = 0;
-            _interimBestCm = float.MaxValue;
-            _relayActive = false; _relayList = null; _relayIndex = 0; _relayLastIndex = -1; _relaySameLegCount = 0;   // 接力点链清零（2026-09-20）
-            _relayRejoinActive = false; _relayRejoinIdx = -1; _relayRejoinTries = 0; _relayLegBestCm = float.MaxValue;   // 回路线状态清零（2026-09-20）
-            _cachePath = null; _cacheGoal = default;   // 内置折线续接状态清零（2026-09-29）：全新导航
-            _lastGoalDistCm = -1f;
-            _cgStartDistCm = -1f;
-            _finalX = goalX; _finalY = goalY; _finalZ = goalZ;
-            NavigationBeacon.ResetRoute();   // 声呐信标：全新路线重置锚点（2026-09-03）
-            // 2026-10-12 性能改造 §4.2：不再起跟随线程——起步（首次寻路 + 起步播报）照旧一次性做完，
-            // 之后的"每 200ms 一拍"登记到游戏每帧泵上（见 FollowMain 末尾与 FollowStep）。
-            // ⚠ 必须出了这把锁再叫：FollowMain 里有 FThreading.RunOnGameThread（不在游戏线程时会等
-            // 游戏线程），而它自己的收尾路径要拿同一把锁——持锁等 = 死锁。
-            startFollow = true;
-        }
-        if (startFollow) FThreading.RunOnGameThread(FollowMain);
-    }
-
-    /// <summary>玩家主动向当前目标重新询问一次路线（2026-09-16 用户要求，触发方式：导航中双击左摇杆）。
-    /// 由来：盘丝洞上下交错，NavMesh 实时寻路经常在落差口/未加载瓦片处截断，静态中继点又不可靠，
-    /// 改为把"重新问一次路"交给玩家自己掌握时机。
-    /// 与自动"截断续航"的区别：不受 MaxEndReplans 限制、失败也不中断导航，只播报一句结果。</summary>
-    public static void RequestRepath()
-    {
-        if (!_running)
-        {
-            A11yTolk.Speak("未在导航中", true);
-            return;
-        }
-        _needRepath = true;
-        _repathSilent = false;   // 玩家自己按的：永远要出声（防被 CG 恢复留下的静默标记吞掉播报）
-        A11yLog.Info("[路线跟随] 玩家主动重询路线（左摇杆双击）");
-        // 2026-10-27：锁怪（非原生）之后"镜头先不动、等你按 Tab"的那道闸，唯一的出口就在这一下。
-        // 只管"玩家按的"这一条——CG 结束那种静默自动重询是内部直接置 _needRepath，不走这里。
-        AutoPath.OnPlayerRequestedRepath();
-    }
-
-    /// <summary>仅当导航由该发起者开启时才停止（锁槽解锁专用：长按哪里解锁就只停哪里的导航，不误停别人的）。</summary>
-    public static void StopIfOwner(object? owner)
-    {
-        lock (Lock)
-        {
-            if (owner == null || !_running || !ReferenceEquals(_owner, owner)) return;
-            _stop = true;
-            _running = false;
-            _session = null;   // 2026-10-12 §4.2：作废这一拍（原 _thread = null）
-            GameFrameTick.Unregister(_tickEntry);
-            _tickEntry = null;
-            _owner = null;
-            _backupGoal = null;   // 备用坐标一次性（2026-08-14）
-            // 声呐信标：只挂起本次路线，绝不动 Ctrl+A 总开关（2026-09-18 修复）。
-            // NavigationBeacon.Stop() 内部就是 SetEnabled(false)——那是总开关，不是"停这一条路线"。
-            // 手动解除导航（长按解锁/传送到达/交互物自动解锁）全走这里，于是总开关被悄悄关掉，
-            // 下次发起导航 Update() 直接因 !_enabled 返回：叮声再也不响，只能再按一次 Ctrl+A 才回来。
-            // 到达目标是线程自然收尾、走下面的 SuspendRoute()，所以"自动到达没事、手动解除出事"。
-            NavigationBeacon.SuspendRoute();
-            A11yLog.Debug("[路线跟随] 按发起者停止导航");
-        }
-    }
-
-    /// <summary>停止路线跟随（mod 卸载/重载时调用，防止线程残留继续播报）。</summary>
-    public static void Stop()
-    {
-        lock (Lock)
-        {
-            _stop = true;
-            _running = false;
-            _session = null;   // 2026-10-12 §4.2：作废这一拍（原 _thread = null）
-            GameFrameTick.Unregister(_tickEntry);
-            _tickEntry = null;
-            _owner = null;
-            _backupGoal = null;   // 备用坐标一次性（2026-08-14）
-            NavigationBeacon.SuspendRoute();   // 同上：路线级停止只挂起，不动 Ctrl+A 总开关（2026-09-18）
-            // （mod 卸载/重载时 ModMain.DeInit 紧接着会调 NavigationBeacon.Stop() 关总开关，这里不必也不该代替它关）
-        }
-    }
-
-    static void FollowMain()
-    {
-        try
-        {
-            FVector origin = default;
-            bool hasOrigin = false;
-            FThreading.RunOnGameThread(() =>
-            {
-                var player = WkUtils.GetControlledPawn();
-                if (player == null || player.IsDestroyed) return;
-                origin = player.GetActorLocation();
-                hasOrigin = true;
-            });
-            if (!hasOrigin)
-            {
-                A11yTolk.Speak("未找到目标", true);
-                lock (Lock) _running = false;
-                return;
-            }
-
-            // 2) 首次寻路（NavMesh 实时寻路）
-            if (!ComputeRoute(origin, reason: "发起导航"))
-            {
-                lock (Lock) _running = false;
-                return;
-            }
-            A11yLog.Warning($"[路线跟随] 目标={_targetName}{(_interimMode ? "（接力落脚点）" : "")}"
-                            + $"{(_relayActive ? $"（接力点第 {_relayIndex + 1}/{(_relayList?.Count ?? 0)} 段）" : "")}"
-                            + $"{(_planTransfers > 0 ? $"（规划路线，换乘 {_planTransfers} 次）" : "")}"
-                            + $" 全长={_totalCm / 100f:F0}m 路径点={_path.Count}");
-
-            // 2.5) 起步播报（立即执行，不等循环——避免被进度播报抢占/吞掉）
-            //     排队式（interrupt:false）：不掐断"剧情：下一站…已锁定"等先行播报（2026-08-09 吞播报修复）
-            {
-                // 进度基准初始化为全长 bucket：首次循环 remaining≈全长 时不再报进度（防打断起步播报）
-                _lastProgressM = (int)(_totalCm / (ProgressStepM * 100f)) * ProgressStepM;
-                // 接力模式：这一段不是"前往王灵官"，是"走到落脚点"，别说成全长的距离（2026-09-19）
-                // 接力点链（2026-09-29 用户要求）：过程播报全静音——开始导航只在启用链子时播一句
-                // 「沿内置接力点行走」（在 TryRelayLegPlan 里），这里不再报"第 N 段/多少米/朝哪直行"。
-                // 2026-10-03：句尾的方向词（"右前方直行"）也按用户要求去掉，只剩目标名+全长；
-                // 方向提前一步由"已锁定，XX，方位，N米"那句给过，随时可用短按上键再问。
-                string? startLine = _relayActive
-                    ? null
-                    : _interimMode
-                        ? $"先走到落脚点，{_totalCm / 100f:F0}米"
-                        // 2026-10-24：路线网规划出来的行程，在原来那句后面补一句换乘次数
-                        // （用户口径「播报不要太啰嗦，发起导航的时候在原话上加句换乘x点就好」）。
-                        : $"前往{_targetName}，全长{_totalCm / 100f:F0}米"
-                          + (_planTransfers > 0 ? $"，换乘{_planTransfers}次" : "");
-                if (startLine != null) A11yTolk.Speak(startLine, interrupt: false);
-            }
-
-            // 3) 跟随的每一拍（2026-10-12 性能改造 §4.2）
-            // 原来这里是一支跟随线程里的 while 循环 + Thread.Sleep(200)；现在把循环体原样搬进
-            // FollowStep，由游戏每帧泵按 200ms 节流调用——节拍、判据、播报一个字没改，
-            // 省掉的是那支线程与"每拍往游戏线程投一趟"的往返。
-            // 会话令牌（替原来的"线程身份校验"）：Stop/StopIfOwner/新导航 换掉它，旧的那一拍自己退场。
-            _session = new object();
-            _cgPaused = false;   // 剧情 CG 挂起状态复位（原来是循环里的局部变量）
-            _nextStepAtMs = 0;
-            // 换层闸门状态复位（2026-10-24）：新的一次导航从头计数、也不拿上一次的高度做"单拍跳变"判据
-            _floorReplanCount = 0;
-            _floorReplanTick = 0L;
-            _lastTickZ = float.NaN;
-            _tickEntry = GameFrameTick.Register("[路线跟随] 每 200ms 一拍", 200, FollowStep);
-            A11yLog.Debug("[路线跟随] ✅ 已交给游戏每帧泵驱动（200ms 一拍，不再自起跟随线程）");
-        }
-        catch (Exception ex)
-        {
-            A11yLog.Error($"[路线跟随] 起步异常: {ex}");
-            lock (Lock) { _running = false; _owner = null; _session = null; }
-        }
-    }
-
     /// <summary>跟随的每一拍（游戏每帧泵按 200ms 节流；原来这支线程的循环体逐字搬进来）。
     /// 三处阻塞改成"拍与拍之间"：<c>Thread.Sleep(200)</c> → 由 200ms 节拍本身承担；
     /// CG 分支的 <c>Sleep(600)</c> 与偏离确认窗口的 <c>Sleep(100)</c> → 直接返回、下一拍再看；
@@ -719,51 +475,13 @@ internal static class RouteFollower
             if (Environment.TickCount - _nextStepAtMs < 0) return;   // 静默期没到（原 Sleep(2000)）
             _nextStepAtMs = 0;
         }
+        var previousStep = _stepCall;
+        _stepCall = session;
         try
         {
             {
-                // 剧情 CG 闸门（2026-09-18 用户定稿）：CG 期间导航"暂停"——整轮静默（不读坐标、不播报、
-                // 不重规划、不判到达，线程保活）+ 声呐挂起（连正在响的那一声一起掐掉），别盖住 CG。
-                // CG 结束即恢复；若 CG 里玩家已被演出送到目的地，恢复后第一轮就走原有的到达逻辑收尾结束导航
-                // （用户要求：恢复的前提是"确实还没到目的地"——到了就让它正常报到达）。
-                // 放在战斗闸门之前：两个闸门同时开着时先进 CG 分支，挂起/恢复的记账不会错位。
-                // （战斗闸门 2026-10-07 已整段撤掉，这里只剩 CG 这一道。）
-                if (CgSpeaker.IsInCg)
-                {
-                    if (!_cgPaused)
-                    {
-                        _cgPaused = true;
-                        _cgStartDistCm = _lastGoalDistCm;   // 记住进 CG 那一刻离目标多远（CG 结束比对）
-                        NavigationBeacon.SuspendRoute();   // 声呐立即挂起（含停掉专用声道正在响的样本）
-                        A11yLog.Info("[路线跟随] 进入剧情CG：导航挂起（声呐停、播报静默，CG 结束自动恢复）");
-                    }
-                    return;   // 2026-10-12 §4.2：原来是 Thread.Sleep(600) + continue —— 下一拍（200ms 后）再看
-                }
-                if (_cgPaused)
-                {
-                    _cgPaused = false;
-                    NavigationBeacon.ResetRoute();   // CG 里角色可能被演出挪走：重置声呐锚点，按当前进度重新起叮
-                    // 2026-09-19（王灵官实测）：CG 里剧情可能把玩家送去下一站/另一片地图。若 CG 结束时
-                    // 离目标比 CG 开始时远了 100m 以上，那就不是"走偏"而是"剧情推进"——不恢复导航
-                    // （否则会朝旧目标一路接力，声呐响着把玩家往回带），静默收工。
-                    // 2026-09-20 用户要求：这种「剧情把玩家送走」的场景**一律不播报**——原句
-                    // 「剧情已推进，导航结束，距X还有N米」又长又没用、还跟过场抢耳朵，已删；
-                    // 只留日志 + 解掉锁槽，一个声音都不出。
-                    float nowDist = GetDistToTargetCm();
-                    if (_cgStartDistCm > 0f && nowDist > _cgStartDistCm + CgStoryMoveCm)
-                    {
-                        A11yLog.Warning($"[路线跟随] 剧情CG结束：玩家被剧情挪走"
-                                        + $"（{_cgStartDistCm / 100f:F0}m -> {nowDist / 100f:F0}m），导航不恢复（不播报）");
-                        try { AutoStopped?.Invoke("剧情推进"); } catch { }
-                        FinishFollow(session); return;
-                    }
-                    // 用户要求（2026-09-18）：CG 打断后恢复时，直接对目标重新问一次路、刷新路线——不播报。
-                    // 复用"玩家主动重询"那条通道（失败保持原路线继续跟随，不会把导航问没了）。
-                    _needRepath = true;
-                    _repathSilent = true;
-                    A11yLog.Info("[路线跟随] 剧情CG结束：导航恢复（自动重询路线，不播报）");
-                }
-
+                // 剧情 CG 闸门与恢复集中在 State 职责文件；取角色和刷新界面仍在本拍只投递一次。
+                if (PauseForCgIfNeeded()) return;
                 // 战斗闸门：**2026-10-07 按盲人玩家反馈整段撤掉**。原先（2026-08-22 起）战斗中
                 // 导航保持存活但整轮静默——不读坐标、不播报、不重规划、不判到达，声呐也一起停；
                 // 现在战斗里与战斗外一模一样：声呐照叮、进度照念、偏离照判。玩家原话是
@@ -786,6 +504,21 @@ internal static class RouteFollower
                     // （本来就是每 200ms 取一次玩家坐标），一次投递都不多花。
                     NavigationBeacon.RefreshUiGate();
                 });
+                // 2026-12-23 A1.7：这一拍角色为空或已销毁，pos 仍是 FVector 默认 (0,0,0)。
+                // 不能把它当成玩家真的站在原点：整拍跳过所有依赖位置的计算（到达/重询/换层/偏离/
+                // 信标/标记都要用真坐标），但保留路线、任务、停止与卸载能力；角色恢复后下一拍继续。
+                // 用 hasPos 判断，绝不能用 pos 是否全零判断——有效角色真实站在原点时必须正常处理。
+                if (!hasPos)
+                {
+                    FailureLog.ReportCode("导航", "路线跟随", "读取玩家", "missing-player",
+                        "跳过本拍，保留路线、锁槽与停止能力");
+                    return;
+                }
+                FailureLog.Recover("导航", "路线跟随", "读取玩家", "已重新读到角色");
+                // 剧情结束可能早于角色恢复。第一份有效位置同时用于剧情判断和后续跟随。
+                if (!IsSessionCurrent(session)) return;
+                if (!ResumeAfterCgIfPaused(pos, session)) return;
+
                 if (_path.Count == 0) { FinishFollow(session); return; }   // 2026-10-12 §4.2：原 break
 
                 // 换层判据的"上一拍高度"（2026-10-24）：每拍都记一次，下面那些 return 的分支也不会漏。
@@ -829,7 +562,7 @@ internal static class RouteFollower
                     string who = silent ? "CG恢复自动重询" : "玩家主动重询";
                     var repathGoal = new FVector(_goalX, _goalY, _goalZ);
                     float oldEndGap = _path.Count > 0 ? DistanceCm(_path[_path.Count - 1], repathGoal) : float.MaxValue;
-                    if (ComputeRoute(pos, reason: who))
+                    if (ComputeRoute(pos, reason: who, silentFailure: silent))
                     {
                         near = NearestIndex(pos);
                         walked = _cumCm[near];
@@ -850,310 +583,22 @@ internal static class RouteFollower
                     }
                 }
 
-                // 到达判断（2026-08-09 用户要求：精确走到目标坐标才算到）：
-                // 只认"玩家到目标坐标（2D）<ArriveCm"——不再看剩余路径长度/路径尾部，
-                // 截断路径（瓦片未加载）不再导致提前报"已到达"。
-                // 2026-10-04 用户把 ArriveCm 从 8 米收紧到 3 米（见常量注释）。
-                float goalDist = DistanceCm(pos, new FVector(_goalX, _goalY, _goalZ));
-                // 接力落脚点到达（2026-09-19）：走到落脚点不算到达——把目标换回真目标再问一次路；
-                // 问通了就接着走全程，问不通就再接力一段；连续没进展/到上限就收工（播"没有可走路径"）。
-                if (_interimMode && goalDist < ArriveCm)
-                {
-                    _interimHops++;
-                    float toFinal = DistanceCm(pos, new FVector(_finalX, _finalY, _finalZ));
-                    if (_interimHops > MaxInterimHops || toFinal > _interimBestCm - InterimProgressCm)
-                    {
-                        A11yLog.Warning($"[路线跟随] 接力收工（第{_interimHops}段，距{_targetName}还有 {toFinal / 100f:F0}m，无进展）");
-                        SpeakNoPath(pos, new FVector(_finalX, _finalY, _finalZ));
-                        FinishFollow(session); return;
-                    }
-                    A11yLog.Info($"[路线跟随] 接力第{_interimHops}段落脚点到（距{_targetName}还有 {toFinal / 100f:F0}m），再问一次路");
-                    _interimMode = false;
-                    _goalX = _finalX; _goalY = _finalY; _goalZ = _finalZ;   // 换回真目标
-                    if (!ComputeRoute(pos, fromInterimArrival: true, reason: "接力到达"))
-                    {
-                        A11yLog.Warning("[路线跟随] 接力再问失败，停止");
-                        FinishFollow(session); return;   // ComputeRoute 内部已播"没有可走路径"
-                    }
-                    if (!_interimMode)
-                        A11yTolk.Speak($"路通了，继续前往{_targetName}", interrupt: false);
-                    near = NearestIndex(pos);
-                    walked = _cumCm[near];
-                    remaining = _totalCm - walked;
-                    _endReplanCount = 0;
-                    _endReachedSpoken = false;
-                    _lastProgressM = (int)(remaining / (ProgressStepM * 100f)) * ProgressStepM;
-                    replanned = true;                     // 本轮跳过偏离检查（新路径以当前位置为起点）
-                }
-                // 接力改动过 _goal*（换回真目标或换到新落脚点）→ 距离重新算一次，
-                // 否则会拿"旧落脚点"的近距离误报"已到达"（2026-09-19）
-                goalDist = DistanceCm(pos, new FVector(_goalX, _goalY, _goalZ));
-                // 纵向距离（2026-10-19）：上面那条是**平面**距离，叠层地图里"人在楼下、目标在楼上"也能算 0 ——
-                // 下面到达判定必须同时看这一条，否则浮屠界/盘丝洞会报假到达（见 ArriveZCm 的注释）
-                float goalZCm = Math.Abs(pos.Z - _goalZ);
-                // 记下"到真目标多远"（接力模式取真目标），进 CG 时快照、CG 结束比对用（2026-09-19）
-                _lastGoalDistCm = _interimMode
-                    ? DistanceCm(pos, new FVector(_finalX, _finalY, _finalZ))
-                    : goalDist;
-                // 到达判断：接力点链放宽到 15m（接力点是怪物站位，不必踩正——踩正反而常常够不着）；
-                // 剧情站可用 story.json 的 arriveRadius 覆盖默认半径（坐标压在过场触发盒正中时收紧，2026-09-29）
-                float arriveCm = (_relayActive && !_interimMode)
-                    ? RelayArriveCm
-                    : (_arriveOverrideCm > 0f ? _arriveOverrideCm : ArriveCm);
-                // 内置折线到达闸门（2026-09-27 若仙庵实测，详见 CacheArriveEndCm 注释）：本次导航用过内置折线、
-                // 且折线末点就在目标 ArriveCm 内（这条路真走到目标脚下）→ 必须真的走到折线末点跟前才算到。
-                // 注意盯的是 _cacheEndPt（折线末点），不是当前路径末点——末尾"截断续航"会把路径换成一小段
-                // NavMesh 腿（终点=目标），盯当前路径末点等于只要求走到目标附近 4m，实测就会停在庙外 5~7m。
-                bool cacheEndGate = _cacheRouteNarrow
-                    && DistanceCm(_cacheEndPt, new FVector(_goalX, _goalY, _goalZ)) < ArriveCm;
-                float endPlanCm = cacheEndGate ? DistanceCm(pos, _cacheEndPt) : 0f;
-                float endZCm = cacheEndGate ? Math.Abs(pos.Z - _cacheEndPt.Z) : 0f;
-                bool endHit = cacheEndGate && endPlanCm < CacheArriveEndCm && endZCm < CacheArriveZCm;
-                if (goalDist < arriveCm && goalZCm < ArriveZCm && (!cacheEndGate || endHit || goalDist < CacheArriveGoalCm))
-                {
-                    // ── 接力点链：到了一个点就自动换下一个（2026-09-20 用户方案）──
-                    if (_relayActive && !_interimMode && _relayList != null && _relayList.Count > 0)
-                    {
-                        _relayIndex++;
-                        // 这一脚是"回路线"走完的（目标=链上最近点）→ 播"已回到路线"，不播"第N段到了"
-                        bool rejoined = _relayRejoinActive;
-                        _relayRejoinActive = false; _relayRejoinIdx = -1; _relayRejoinTries = 0;
-                        _relayLegBestCm = float.MaxValue;
-                        // 过程播报静音（2026-09-29 用户要求）：到达每个点／走完全链都只记日志，不出声。
-                        if (_relayIndex < _relayList.Count)
-                        {
-                            if (rejoined)
-                                A11yLog.Warning($"[接力点] 已回到路线（第 {_relayIndex}/{_relayList.Count} 个点），继续往下走");
-                            else
-                                A11yLog.Warning($"[接力点] 第 {_relayIndex}/{_relayList.Count} 个点到达，继续下一段");
-                        }
-                        else
-                        {
-                            _relayActive = false;
-                            _goalX = _relayFinalX; _goalY = _relayFinalY; _goalZ = _relayFinalZ;
-                            A11yLog.Warning($"[接力点] {_relayList.Count} 个点全部走完，最后一段回真目标 {_targetName}");
-                        }
-                        if (!ComputeRoute(pos, reason: "接力点下一段"))
-                        {
-                            A11yLog.Warning("[接力点] 下一段规划失败，停止");
-                            FinishFollow(session); return;
-                        }
-                        replanned = true;   // 本轮跳过偏离检查（新路径以当前位置为起点）
-                        near = NearestIndex(pos);
-                        walked = _cumCm[near];
-                        remaining = _totalCm - walked;
-                        goalDist = DistanceCm(pos, new FVector(_goalX, _goalY, _goalZ));
-                        _lastGoalDistCm = _interimMode
-                            ? DistanceCm(pos, new FVector(_finalX, _finalY, _finalZ))
-                            : goalDist;
-                        _endReplanCount = 0;
-                        _endReachedSpoken = false;   // 换段后允许再播"已到路线尽头"
-                        _lastProgressM = (int)(remaining / (ProgressStepM * 100f)) * ProgressStepM;
-                    }
-                    else
-                    {
-                        // 排队式播报：不掐断"已抵达剧情点/已击败"等打勾播报（2026-08-09 吞播报修复）
-                        A11yTolk.Speak($"已到达{_targetName}", interrupt: false);
-                        // 到达点坐标（2026-09-27 诊断）：盘丝洞叠层图上核对"报到达的地方跟目标是不是同一层"
-                        A11yLog.Warning($"[路线跟随] 已到达 人=({pos.X:F0},{pos.Y:F0},{pos.Z:F0}) 目标=({_goalX:F0},{_goalY:F0},{_goalZ:F0}) 高差={(pos.Z - _goalZ) / 100f:F1}m" + (cacheEndGate ? $" 折线末点=({_cacheEndPt.X:F0},{_cacheEndPt.Y:F0},{_cacheEndPt.Z:F0}) 平面差={endPlanCm / 100f:F1}m" : ""));
-                        try { Arrived?.Invoke(_targetName); } catch { }
-                        FinishFollow(session); return;
-                    }
-                }
-                // 内置折线末端闸门拦下了到达（2026-09-27）：本意是"提示一次就走完最后几米，别让人以为导航卡了"，
-                // 2026-10-30 起这声提示已取消、只留日志（原因见下）；闸门本身不变，到达仍要走到折线末点跟前。
-                // 2026-10-19：纵向闸门（ArriveZCm）拦下的到达也从这里播——两种拦法对用户是同一句话
-                // 2026-10-30（用户实机反馈）：「到了长生大道，播完『还没到』紧接着就播『已到达』」——那一声是
-                //   下面 cacheEnd 分支播的（00:50:01.485 日志「内置折线末端闸门 … 平面差 3.7m 高差 0.0m」，
-                //   218ms 后 00:50:01.703 就「已到达」）。这个分支只在「离目标 <3m、但离折线末点 ≥3m」这条
-                //   一两米的窄带里成立，人再走一步就过，播出来纯属噪音，**改成只记日志、不出声**。
-                //   纵向闸门那一声（目标在你上方/下方 = 真上错层，浮屠界 66.1m 那次）保留：那是持续状态，
-                //   不播的话人不知道「为什么死活不报到达」。
-                else if (goalDist < arriveCm && !_cacheGateSpoke && (cacheEndGate || goalZCm >= ArriveZCm))
-                {
-                    _cacheGateSpoke = true;
-                    if (goalZCm >= ArriveZCm)
-                    {
-                        // 平面已经贴到目标、但差着几十米高 = 人在楼上/楼下（浮屠界 09:18:43 实测 66.1m）
-                        string vdir = pos.Z > _goalZ ? "，目标在你下方" : "，目标在你上方";
-                        A11yLog.Warning($"[路线跟随] 到达纵向闸门：人=({pos.X:F0},{pos.Y:F0},{pos.Z:F0}) 目标=({_goalX:F0},{_goalY:F0},{_goalZ:F0}) 平面差 {goalDist / 100f:F1}m 高差 {goalZCm / 100f:F1}m（阈值 {ArriveZCm / 100f:F0}m），不报到达");
-                        A11yTolk.Speak($"还没到{_targetName}{vdir}，继续朝信标走", interrupt: false);
-                    }
-                    else
-                    {
-                        // 已经站在目标平面 3m 内、但离折线末点还差几步（2026-09-27 若仙庵那类"停在庙外 5~7m"
-                        // 的样本就是这条闸门拦下来的）。闸门继续拦到达，**但不再出声**（2026-10-30 见上）：
-                        // 人跟着信标再走一步就真到了，这里播一句只会和随后的「已到达」撞在一起。
-                        A11yLog.Warning($"[路线跟随] 内置折线末端闸门：人=({pos.X:F0},{pos.Y:F0},{pos.Z:F0}) 折线末点=({_cacheEndPt.X:F0},{_cacheEndPt.Y:F0},{_cacheEndPt.Z:F0}) 平面差 {endPlanCm / 100f:F1}m 高差 {endZCm / 100f:F1}m（目标 {goalDist / 100f:F0}m），到末点再报到达");
-                    }
-                }
-                // 路线走完但目标未到（截断路径）：自动续航（2026-08-15 实测：苍狼林林外约 200m 处
-                // NavMesh 瓦片按玩家位置流式加载，超范围寻路被截断，玩家走到截断处需手动重开导航）。
-                // 现改为：到达截断处自动重规划续航；重规划后若终点没有前进（瓦片仍未加载/目标不可达），
-                // 连续 MaxEndReplans 次后退回原"已到路线尽头"提示（仍继续跟随，不中断方向引导）。
-                // 路线尽头判定（2026-10-25 用户确认改法）：**人真的站到折线末点跟前**才算走完——
-                // 平面 ≤ ArriveCm（3m）且高差 ≤ ArriveZCm（8m）。
-                // 老口径是 `remaining < ArriveCm`，而 remaining = 总长 − **最近路径点**的累计里程，
-                // "最近"是空间概念：末段一长（折线末段 23.8m／30.5m 的现在有好几条），人只要侧偏十几米、
-                // 被打飞、或者掉下半个台阶，最近的点就变成末点，remaining 当场塌到 0 —— 于是"路线走完"提前
-                // 几米到十几米触发。实测 2026-10-24 19:06（#141 一念壁→不白，全长 49.8m）：才走到 33m
-                // 就判完，1.4 秒内连播三声「自动续航」，紧接「已到路线尽头，距目标 13m」，人卡在原地打转。
-                // 改成空间判定后：站不到末点跟前就不算走完，续航/尽头播报只在真到末点时各响一次。
-                if (DistanceCm(pos, _path[_path.Count - 1]) <= ArriveCm
-                    && Math.Abs(pos.Z - _path[_path.Count - 1].Z) <= ArriveZCm)
-                {
-                    if (_endReplanCount < MaxEndReplans)
-                    {
-                        var goalV = new FVector(_goalX, _goalY, _goalZ);
-                        float oldEndGap = _path.Count > 0 ? DistanceCm(_path[_path.Count - 1], goalV) : float.MaxValue;
-                        _endReplanCount++;
-                        A11yTolk.Speak("自动续航", interrupt: true);
+                // 到达判断集中在 Arrival 职责文件：临时落脚、正式接力、最终到达、末端限制与路线尽头续航。
+                if (!HandleArrival(pos, session, ref near, ref walked, ref remaining, ref replanned))
+                    return;
 
-                        // 自动转视角（2026-10-26 用户口径：「续航成功还是要及时转视角，失败了不准转」）：
-                        // 先静默退场、且这一次重规划不算恢复；等算完新终点再看有没有前进 5 米——
-                        // 前进 = 续航成功 → 当场接回镜头；没路/原地打转 → 镜头一直留在玩家手里。
-                        // 老版本把续航也算"路线重算=恢复"，走到截断处 1.4 秒内连甩三次镜头。
-                        AutoPath.NoteRouteTruncated();
-
-                        if (!ComputeRoute(pos, reason: "截断续航"))
-                        {
-                            AutoPath.NoteTruncationContinued(false, oldEndGap / 100.0);   // 没路：不接回
-                            A11yLog.Warning("[路线跟随] 截断续航重规划失败，停止");
-                            FinishFollow(session); return;
-                        }
-                        near = NearestIndex(pos);
-                        walked = _cumCm[near];
-                        remaining = _totalCm - walked;
-                        float newEndGap = _path.Count > 0 ? DistanceCm(_path[_path.Count - 1], goalV) : float.MaxValue;
-                        bool endProgressed = newEndGap < oldEndGap - EndReplanProgressCm;
-                        if (endProgressed)
-                            _endReplanCount = 0;   // 有进展：清零，允许下次截断再续航
-                        A11yLog.Warning($"[路线跟随] 截断续航: 终点距目标 {oldEndGap / 100f:F0}m -> {newEndGap / 100f:F0}m (count={_endReplanCount})");
-                        AutoPath.NoteTruncationContinued(endProgressed, newEndGap / 100.0);
-                        // 抑制续航后的立即进度播报（同初始起步，避免掐断"自动续航"语音）
-                        _lastProgressM = (int)(remaining / (ProgressStepM * 100f)) * ProgressStepM;
-                        replanned = true;   // 本轮跳过偏离检查（新路径以当前位置为起点）
-                    }
-                    else if (!_endReachedSpoken)
-                    {
-                        _endReachedSpoken = true;
-                        // 接力模式：goalDist 是到落脚点的距离，说给用户听要用真目标的距离（2026-09-19）
-                        // 接力点链（2026-09-20）：同理，要报"离天真顶还有多远"，不是离本段接力点
-                        float leftM = _relayActive
-                            ? DistanceCm(pos, new FVector(_relayFinalX, _relayFinalY, _relayFinalZ)) / 100f
-                            : (_interimMode
-                                ? DistanceCm(pos, new FVector(_finalX, _finalY, _finalZ))
-                                : goalDist) / 100f;
-                        A11yTolk.Speak($"已到路线尽头，距{_targetName}还有{leftM:F0}米，继续朝提示方向走", interrupt: true);
-                        A11yLog.Warning($"[路线跟随] 路径尽头但未到目标: 距目标 {leftM:F0}m（可能路径截断）");
-                        // 2026-10-26 崖边落差探测（CliffProbe）按用户要求**先撤下**（源码与恢复说明归档在
-                        // _backup\落差探测-CliffProbe-20261026\）。要用时把那两个文件放回来，这里补一句
-                        // `FThreading.RunOnGameThread(() => CliffProbe.Scan(pos, "路线尽头"));`，
-                        // 另见 ComputeRoute 截断分支里那处（搜索「崖边落差探测」）。
-                    }
-                }
-
-                // 偏离判断（2026-09-03 接大佬确认窗口）：离路线 >18m 先不慌——持续 3.5 秒且没在前进才算偏离。
-                // 前进容忍：偏离期间路径进度又前进 ≥9m 说明在赶路/抄近道，不算偏离。连续 3 次才停；刚切换目标本轮跳过。
-                // 2026-09-08 重写：距离改"到路线的垂直投影距离"、进度改"沿路投影进度"——稀疏内置路线
-                // （寺门↔劫波/寺门↔入口，长直段无中间点）走路段中点时距最近顶点 >18m，旧"距最近点"
-                // 判定把正常走路误判成偏离，每 3.5 秒重规划一次（实测"走反了↔回头"横跳的另一半根因）。
-                ProjectPolyline(_path, pos, out float projWalked, out float projOff, out bool noSameFloor, out float projZGap);
-
-                // ── 换层闸门（2026-10-24）──
-                // 两条触发，都是"脚下的路线已经不作数了"：
-                //   ① 同层投影落空（noSameFloor）、且最近那段差 ≥5m（FloorDriftCm）——人换了一层
-                //      （上楼走的是别的楼梯/从旁边跳上去/掉到下一层），离得最近的那段在另一层；
-                //   ② 单拍 Z 跳 ≥5m：掉下去了/被托上去了/被传送了，路线同样作废。
-                // 以前这两种都得等「偏离 18m 持续 3.5 秒」才重算；这 3.5 秒里信标一直在指楼下那截
-                // （浮屠界 04:08 实录：接回点落到楼下、播"在身后 6 米"）。现在当场重问一次。
-                // 节流：3 秒冷却 + 一轮导航最多 3 次，回到正常同层就清零（防"算完还是找不到同层"每拍重算）。
-                bool zJump = hasPos && !float.IsNaN(prevZ) && Math.Abs(pos.Z - prevZ) >= FloorJumpCm;
-                bool floorLost = noSameFloor && projZGap >= FloorDriftCm;
-                if (!replanned && (floorLost || zJump)
-                    && _floorReplanCount < MaxFloorReplans
-                    && Environment.TickCount - _floorReplanTick >= FloorReplanCooldownMs)
-                {
-                    _floorReplanCount++;
-                    _floorReplanTick = Environment.TickCount;
-                    if (_floorReplanCount == 1) A11yTolk.Speak("换了一层，重新找路", interrupt: true);   // 第二次起静默，只记日志
-                    A11yLog.Warning($"[路线跟随] 换层重算（第 {_floorReplanCount}/{MaxFloorReplans} 次）："
-                                    + (zJump
-                                        ? $"人 z 单拍跳 {Math.Abs(pos.Z - prevZ) / 100f:F1}m（掉下去/被托上去）"
-                                        : $"折线上没有同层路段（±{FloorBandCm / 100f:F0}m），最近那段差 {projZGap / 100f:F1}m 高")
-                                    + $"，人=({pos.X:F0},{pos.Y:F0},{pos.Z:F0})");
-                    if (ComputeRoute(pos, reason: "换层重算"))
-                    {
-                        _offRouteSince = 0L;
-                        _offRouteStartProgress = 0f;
-                        _offRouteCount = 0;
-                        _endReplanCount = 0;
-                        // 800ms 静默：别跟刚播的「沿内置路线行走」抢耳朵（原来是偏离重规划后的 2 秒静默）
-                        _nextStepAtMs = Environment.TickCount + 800;
-                    }
-                    else
-                    {
-                        A11yLog.Warning("[路线跟随] 换层重算失败（NavMesh 无路径），保持原路线继续跟随");
-                    }
-                    return;   // 这一拍收工，下一拍按新路线再看
-                }
-                // 回到正常同层：计数复位（下次真换层还能重算 3 次）
-                if (!floorLost && !zJump) { _floorReplanCount = 0; }
-
-                if (!replanned && projOff > OffRouteCm)
-                {
-                    // 首次触发：记录偏离开始时刻 + 起始进度
-                    if (_offRouteSince == 0L)
-                    {
-                        _offRouteSince = Environment.TickCount;
-                        _offRouteStartProgress = projWalked;
-                    }
-                    // 前进容忍：偏离期间路径进度前进 ≥9m → 清零，当没偏过
-                    if (projWalked - _offRouteStartProgress >= OffRouteProgressGraceCm)
-                    {
-                        _offRouteSince = 0L;
-                        _offRouteCount = 0;
-                        return;   // 2026-10-12 §4.2：原 continue —— 这一拍收工，下一拍再看
-                    }
-                    // 确认窗口：持续不足 3.5 秒 → 继续观察，不重规划
-                    if (Environment.TickCount - _offRouteSince < OffRouteConfirmMs)
-                    {
-                        return;   // 2026-10-12 §4.2：原 Thread.Sleep(100) + continue —— 下一拍（200ms 后）再看
-                    }
-                    // 确认偏离 → 重规划
-                    _offRouteCount++;
-                    if (_offRouteCount >= 3)
-                    {
-                        A11yTolk.Speak("当前位置离路线太远，无法导航，请返回道路上再试", true);
-                        A11yLog.Warning("[路线跟随] 连续偏离 3 次，停止跟随");
-                        FinishFollow(session); return;
-                    }
-                    // 内置路线续接（2026-09-29）：人还在这条内置折线的管辖里（本次导航用过折线、目标没换）
-                    // → 由 ComputeRoute 播报"带你回到路线上最近的点…"，这里别先叠一句"正在重新规划"。
-                    bool toCache = CacheRejoinApplies(pos, new FVector(_goalX, _goalY, _goalZ));
-                    if (!toCache) A11yTolk.Speak("已偏离路线，正在重新规划", true);
-                    if (!ComputeRoute(pos, reason: toCache ? "偏离回到内置路线" : "偏离重规划"))
-                    {
-                        A11yLog.Warning("[路线跟随] 重规划失败，停止");
-                        FinishFollow(session); return;
-                    }
-                    _offRouteSince = 0L;
-                    _offRouteStartProgress = 0f;
-                    _endReplanCount = 0;   // 偏离重规划=全新路线，截断续航计数清零
-                    _nextStepAtMs = Environment.TickCount + 2000;   // 2026-10-12 §4.2：原 Thread.Sleep(2000) 的静默期（时间闸，不占线程）
-                    return;   // 2026-10-12 §4.2：原 continue —— 这一拍收工，下一拍再看
-                }
-                // 未偏离：清空偏离状态
-                _offRouteSince = 0L;
-                _offRouteStartProgress = 0f;
-                _offRouteCount = 0;
+                // 偏离判断（投影、同层换层、9 米前进宽限、确认窗口与等待）集中在 Deviation 职责文件。
+                if (HandleDeviation(pos, prevZ, replanned, session, out float projWalked) == DeviationTickResult.Stop)
+                    return;
 
                 // 窄桥居中引导（2026-09-26 蛛丝桥）：走进关卡数据里抠出来的桥面中线范围就切换"过桥模式"——
                 // 信标改钉中线（NavigationBeacon 内部读 NarrowCenterline），弯道/里程播报让位给横向纠偏。
                 // 不在窄桥上时 NarrowCenterline.Update 只做一次投影，行为与原来完全一致。
                 bool wasNarrow = NarrowCenterline.Inside;
                 string prevSurf = NarrowCenterline.Label;   // 离开时 _active 已清空，名词要在 Update 之前抓
-                bool inNarrow = hasPos && NarrowCenterline.Update(pos, new FVector(_finalX, _finalY, _finalZ));
+                bool prevSilent = NarrowCenterline.Silent;   // 离开时 _active 已清空，静默属性同样要在 Update 之前抓
+                bool inNarrow = NarrowCenterline.Update(pos, new FVector(_finalX, _finalY, _finalZ), _narrowDirectionPending);
+                _narrowDirectionPending = false;
                 // 2026-10-29（用户实测：走到独木桥头**没听到「上独木桥了」**）：进线这一拍如果人已经偏出 1 米以上，
                 // 下面的横向纠偏（interrupt=true）会在同一拍把进线播报抢掉——日志实证 15:52:50.347「进入独木桥」、
                 // .348 就「纠偏 偏左1.9米」，两句话同毫秒。所以进线这一拍先让播报落地，转折/纠偏推迟到下一拍（200ms 后）。
@@ -1172,7 +617,7 @@ internal static class RouteFollower
                     }
                     else
                     {
-                        if (!NarrowCenterline.Silent) A11yTolk.Speak(surf.Length == 0 ? "过桥了" : $"过了{surf}", interrupt: false);
+                        if (!prevSilent) A11yTolk.Speak(surf.Length == 0 ? "过桥了" : $"过了{surf}", interrupt: false);
                         A11yLog.Warning($"[窄桥] 已离开{noun}");
                         _narrowWarnSide = 0;   // 出桥复位：下次上桥还能从"没报过"开始（2026-11-02 随播报恢复）
                     }
@@ -1250,41 +695,18 @@ internal static class RouteFollower
                 // 让声呐真按 500ms 出声）——现在这一拍由游戏每帧泵按 200ms 节流，节拍不变、不占线程。
             }
         }
+        catch (OperationCanceledException) when (!ReferenceEquals(session, _session) || _needReplan)
+        {
+            // 问路期间被停止或换目标，不恢复旧接力，也不清理接管者的任务。
+        }
         catch (Exception ex)
         {
             A11yLog.Error($"[路线跟随] 异常: {ex}");
             FinishFollow(session);
         }
-    }
-
-    /// <summary>导航收尾（原来的 <c>finally</c> 块，2026-10-12 §4.2 搬成方法：一拍式调用里
-    /// "退出"分好几种，收尾集中在这里）。
-    /// <b>只在自己仍是会话主人时做</b>（2026-09-18 的高危修复口径）：<c>StopIfOwner</c> 打旗/换令牌后，
-    /// 旧的那一拍最多还要 200ms 才轮到，这期间玩家若已重新发起导航，旧的再挂起信标、清
-    /// <c>_running/_owner</c>，就会连新路线一起干掉（新导航没叮声）。</summary>
-    static void FinishFollow(object session)
-    {
-        if (!ReferenceEquals(_session, session)) return;   // 已被新会话接管：一个字都不碰
-        GameFrameTick.Unregister(_tickEntry);   // 2026-10-12 §4.2：从每帧泵上摘掉这一拍
-        _tickEntry = null;
-        _session = null;
-        NavigationBeacon.SuspendRoute();   // 声呐信标挂起（2026-09-03）：导航结束/这一路退出后不再响
-        _narrowWarnSide = 0;               // 窄桥纠偏状态复位（2026-09-26；2026-11-02 恢复播报时一并恢复）
-        _cacheRouteNarrow = false;         // 内置折线到达闸门复位（2026-09-27）
-        _cacheGateSpoke = false;
-        _floorReplanCount = 0;             // 换层闸门复位（2026-10-24）
-        _floorReplanTick = 0L;
-        _lastTickZ = float.NaN;
-        _cachePath = null;                 // 内置折线续接状态复位（2026-09-29）
-        _cacheGoal = default;
-        // 自动转视角（2026-10-24）：导航收工→运行时状态清零（不出声；开关与"退出"标记不动，
-        // 下一次导航的第一次路线重算会把它们理顺）。位置在 _running=false 之前无所谓：它只清自己的字段。
-        AutoPath.OnRouteStopped();
-        lock (Lock)
+        finally
         {
-            _running = false;
-            _owner = null;   // 导航结束：发起者解除绑定
-            _backupGoal = null;   // 备用坐标一次性（2026-08-14）
+            _stepCall = previousStep;
         }
     }
 
@@ -1315,31 +737,6 @@ internal static class RouteFollower
     /// <summary>路线网规划器（2026-10-24）用：单独问一次 NavMesh（不播报、不动任何跟随状态）——
     /// 它拿去问"接驳段"能不能顺着走，问不通就按直线带过去。</summary>
     internal static List<FVector>? NavPathForPlan(FVector a, FVector b) => ComputePathOnly(a, b, out _);
-    const float CacheMatchCm = 5000f; // 起点/终点匹配半径上限 50m（2026-08-16：30→50，覆盖广谋Boss场地离NavMesh端点约37m的断口）
-    /// <summary>端点闸门随路线长度收缩（2026-10-25 用户报的"50 米判定"问题）：闸门 = min(50m, max(10m, 0.45×全长))。
-    /// <para><b>为什么</b>：50m 这个固定半径对长路线是"你在这个入口附近"，对**整条不到 50m 的路线就等于没判定**——
-    /// 一条 12.1m 的路线（#126 袁守诚→赤尻马猴）用 50m 半径，等于"你站它 50m 外也算在它头上"。
-    /// 实测 2026-10-24 19:06:06（一念壁→不白 #140，全长 49.8m）：人已经走到起点前方 44m 仍然命中，
-    /// 折线首点还是起点 → 紧接着「起点顺移到脚下 / 全长=51m / 剩余50m」，把走掉的 44m 又还给人，
-    /// 人被迫回头重走 → 用户原话"在中间转圈圈，从而无法到达目的地"。</para>
-    /// <para><b>为什么正好是 0.45</b>：必须 &lt; 0.5。两端相距 L 时，闸门 &lt; L/2 意味着
-    /// 「起点贴着 From」和「起点贴着 To」在三角不等式下不可能同时成立——**正向/反向的歧义分支直接消失**，
-    /// 也就没有"人走到路线中段时方向翻面"这回事（那是老口径的方向判据含玩家位置的病根）。
-    /// 0.45 还顺手留出 0.1L 的中段死区（路线正中间不单独命中任何一头）。</para>
-    /// <para><b>影响面</b>：L ≥ 111.1m 时 0.45L ≥ 50m，**长路线一个字节不变**（广谋那条 #0 长 116.8m、
-    /// 断口 37m，照旧 50m）。145 条里 32 条闸门变小：10 条 ≤50m、22 条 50~110m。最险的是
-    /// #6 黑风山敲钟↔广谋（86.7m，要跨 37.6m 断口 → 新闸门 39.0m，余量 1.4m）——2026-10-25 用户确认可收：
-    /// 「第一和第二章有路线规划器，你放心改就是了」（少了单条直达，规划器还能用接驳+换乘走到）。</para></summary>
-    const float CacheGateRatio = 0.45f;
-    /// <summary>闸门下限 10m（见 <see cref="CacheGateRatio"/>）：再短的路线也不低于这个，留给站点坐标误差
-    /// （实测同图坐标点与路线端点差 0~3.6m）。</summary>
-    const float CacheMinGateCm = 1000f;
-    /// <summary>端点匹配的高度闸门（2026-09-26）：内置路线端点原先只看平面距离，盘丝洞这类叠层图会把
-    /// 「同一 X/Y、差几十米高」的两层误判成同一条路线的两端——实测 10:50/11:19 从落点b（落点a 同样）
-    /// 导航到「猪八戒剧情」，躺在 z≈8781~398 的「碎玉池→花间桥」那条（33 点/313 米）被误命中，
-    /// 播报「沿内置路线行走」并把 313 米折线当成路线走。现有 10 条路线两端跟最近站点的最大高差只有
-    /// 1.1 米，所以 5 米闸门放行全部真命中、挡掉这种几十米的假命中（判定见 EndpointHit）。</summary>
-    const float CacheMatchZCm = 500f; // 端点高度容差 5m（配合上面 50m 平面半径）
     /// <summary>内置折线"走到才算到"闸门（2026-09-27 若仙庵实测）：折线是真人走通的一条路、末点就在目标脚下，
     /// 而当时"到目标平面 8m 就报到达"在盘丝洞这种上下叠层的图上会提前收工——实测：播报「已到达」时人还在若仙庵北
     /// 9.6m，够不着土地庙的交互距离（6.0m）→ 没有上香提示，用户报"播报我到达了，但周围没有土地庙"。
@@ -1362,37 +759,6 @@ internal static class RouteFollower
     /// 而盘丝洞/浮屠界的层间距是 10~33m，8m 挡得住叠层假到达、放得过这些真误差。</summary>
     const float ArriveZCm = 800f;
 
-    // ── 同层判定与换层重算（2026-10-24，用户转达的"先把高度查清楚再指路"落地第一、二步）──
-    /// <summary>同层带（±3m）：路线点跟玩家高度差在这个范围内，才算"脚下这一层"的路段。
-    /// <para><b>由来</b>（2026-10-24 04:08 浮屠界实测）：人在塔里上了一层，折线上"离他最近的点"落到了
-    /// **楼下那层**——层高 33m，但楼下那截就在脚底下；他这一层往上走的那截虽然同层，却在一百多米外。
-    /// 三维最近点选出来在**身后 6 米**，信标一路指后（日志 <c>接回最近点（在身后6m）</c>）。
-    /// 毛病在于**「近」和「同层」不是一回事**：选点只看三维直线距离，上下叠着的图里必然挑错层。
-    /// 现在三处选点（<see cref="NearestIndex"/> / <see cref="ProjectNearestPoint"/> /
-    /// <see cref="ProjectPolyline"/>）先把不同层的路段从候选里剔掉，再比远近。</para>
-    /// <para><b>为什么是 3m</b>：真到过点的实测高差是 0.03~1.6m（见 <see cref="ArriveZCm"/> 的注释），
-    /// 再留出台阶和折线插值的余量；而盘丝洞/浮屠界的层间距是 10~33m——3m 挡得住上下层、放得过
-    /// 同一层里的坡度起伏。</para></summary>
-    const float FloorBandCm = 300f;
-
-    /// <summary>换层重算的 Z 跳变阈值（5m）：单拍（200ms）内玩家高度变了这么多 = 掉下去/跳下去/被托上去，
-    /// 脚下的路线已经不作数，当场重算，不等"偏离持续 3.5 秒"。平地上跳一下约 1.5m、爬 32° 的坡每拍
-    /// 约 1.3m，都够不到 5m。</summary>
-    const float FloorJumpCm = 500f;
-
-    /// <summary>换层重算的高度门槛（5m）：同层投影落空、且最近那段跟自己差这么多高，才算"人真的在另一层"。
-    /// 不只凭"落空"就重算，是因为 NavMesh 把起点吸附到网格上、人站在矮台/箱子上时，同层带也可能落空
-    /// （那种落差一般只有一两米）。盘丝洞/浮屠界的层间距是 10~33m，5m 只放真换层进来。</summary>
-    const float FloorDriftCm = 500f;
-
-    /// <summary>换层重算的节流：冷却 3 秒 + 一轮导航最多 3 次（两条闸门防"重算完还是找不到同层"时每拍都算）。
-    /// 一旦回到正常的同层状态，<see cref="_floorReplanCount"/> 清零、重新计数。</summary>
-    const int FloorReplanCooldownMs = 3000;
-    const int MaxFloorReplans = 3;
-    static int _floorReplanCount;
-    static long _floorReplanTick;
-    /// <summary>上一拍的玩家高度（单拍 Z 跳变的判据；没在导航时是 NaN）。</summary>
-    static float _lastTickZ = float.NaN;
     static bool _cacheRouteNarrow;         // 本次导航用过内置折线（用过就整段收紧到达判定）
     /// <summary>内置路线续接的"走到头了"门槛（2026-09-29）：玩家离折线末点 15m 以内就判折线走完，
     /// 续接让位给正常收尾（末端闸门 / 截断续航换 NavMesh 小腿）。</summary>
@@ -1504,144 +870,8 @@ internal static class RouteFollower
         }
     }
 
-    /// <summary>解析路线文件（bundled-paths.json）→ CachedPath 列表。</summary>
-    static List<CachedPath> ParsePathFile(string filePath)
-    {
-        var result = new List<CachedPath>();
-        if (!File.Exists(filePath)) return result;
-        var text = File.ReadAllText(filePath, System.Text.Encoding.UTF8);
-        var p = new AreasData.JsonParser(text);
-        var arr = p.ParseArray();
-        foreach (var obj in arr)
-        {
-            if (obj is not Dictionary<string, object> od) continue;
-            string map = "";
-            string note = "";
-            FVector from = default, to = default;
-            List<FVector>? pts = null;
-            List<FVector>? relays = null;
-            bool oneWay = false;
-            foreach (var kv in od)
-            {
-                switch (kv.Key)
-                {
-                    case "map": map = kv.Value as string ?? ""; break;
-                    case "note": note = kv.Value as string ?? ""; break;
-                    case "oneway": oneWay = kv.Value is bool ow && ow; break;
-                    case "from":
-                    case "to":
-                        if (kv.Value is Dictionary<string, object> pd)
-                        {
-                            double x = 0, y = 0, z = 0;
-                            foreach (var pk in pd)
-                            {
-                                switch (pk.Key)
-                                {
-                                    case "x": x = Num(pk.Value); break;
-                                    case "y": y = Num(pk.Value); break;
-                                    case "z": z = Num(pk.Value); break;
-                                }
-                            }
-                            if (kv.Key == "from") from = new FVector((float)x, (float)y, (float)z);
-                            else to = new FVector((float)x, (float)y, (float)z);
-                        }
-                        break;
-                    case "points":
-                        if (kv.Value is List<object> lp)
-                        {
-                            pts = new List<FVector>();
-                            foreach (var pv in lp)
-                            {
-                                if (pv is not Dictionary<string, object> pd2) continue;
-                                double x = 0, y = 0, z = 0;
-                                foreach (var pk in pd2)
-                                {
-                                    switch (pk.Key)
-                                    {
-                                        case "x": x = Num(pk.Value); break;
-                                        case "y": y = Num(pk.Value); break;
-                                        case "z": z = Num(pk.Value); break;
-                                    }
-                                }
-                                pts.Add(new FVector((float)x, (float)y, (float)z));
-                            }
-                        }
-                        break;
-                    case "relays":
-                        // 接力点链（2026-09-20）：与 points 同结构，只是语义是"一段一个点"
-                        if (kv.Value is List<object> lr)
-                        {
-                            relays = new List<FVector>();
-                            foreach (var pv in lr)
-                            {
-                                if (pv is not Dictionary<string, object> pd3) continue;
-                                double x = 0, y = 0, z = 0;
-                                foreach (var pk in pd3)
-                                {
-                                    switch (pk.Key)
-                                    {
-                                        case "x": x = Num(pk.Value); break;
-                                        case "y": y = Num(pk.Value); break;
-                                        case "z": z = Num(pk.Value); break;
-                                    }
-                                }
-                                relays.Add(new FVector((float)x, (float)y, (float)z));
-                            }
-                        }
-                        break;
-                }
-            }
-            bool hasPoints = pts != null && pts.Count >= 3;
-            bool hasRelays = relays != null && relays.Count >= 2;
-            if (map == "" || (!hasPoints && !hasRelays)) continue;
-            // 折线平面全长（2026-10-25）：闸门随长度收缩要用，加载时算一次（口径同日志"全长"：平面累加）
-            float lenCm = 0f;
-            if (hasPoints)
-                for (int i = 1; i < pts!.Count; i++) lenCm += DistanceCm(pts[i - 1], pts[i]);
-            result.Add(new CachedPath
-            {
-                Map = map,
-                Note = note,
-                From = from,
-                To = to,
-                Points = pts ?? new List<FVector>(),
-                Relays = relays ?? new List<FVector>(),
-                OneWay = oneWay,
-                LenCm = lenCm,
-            });
-        }
-        return result;
-    }
-
-    /// <summary>
-    /// 接力点链匹配（2026-09-20）：起点/终点与数据条目两端 50m 内命中即启用（正向/反向）。
-    /// 反向命中时把接力点序列反过来（从天真顶往下走）。
-    /// </summary>
-    static bool TryRelayRoute(FVector origin, FVector goal, out List<FVector> relays, out string note)
-    {
-        relays = new List<FVector>();
-        note = "";
-        foreach (var cp in _bundledPaths)
-        {
-            if (cp.Map != GameState.CurrentMapName) continue;
-            if (cp.Relays.Count < 2) continue;
-            bool reverse;
-            if (EndpointHit(origin, cp.From) && EndpointHit(goal, cp.To))
-                reverse = false;
-            else if (EndpointHit(origin, cp.To) && EndpointHit(goal, cp.From))
-            {
-                if (cp.OneWay) continue;   // 单向路线（如六跳落差路）不反向复用（2026-09-26）
-                reverse = true;
-            }
-            else
-                continue;
-            relays = new List<FVector>(cp.Relays);
-            if (reverse) relays.Reverse();
-            note = cp.Note;
-            return true;
-        }
-        return false;
-    }
+    /// <summary>兼容原调用和反射的读取入口；文件读取与解析见 <see cref="BundledPathReader"/>。</summary>
+    static List<CachedPath> ParsePathFile(string filePath) { return BundledPathReader.ParsePathFile(filePath); }
 
     /// <summary>
     /// 接力点链·单段规划（2026-09-20 用户方案）：把关卡数据解包出的接力点一段一段串起来，
@@ -1651,7 +881,8 @@ internal static class RouteFollower
     /// 返回 true 且 path.Count≥2 = 本段目标已定（_goal*）并问出路径；
     /// 返回 true 且 path.Count&lt;2 = 连着顺延 RelaySkipTries 个点都问不通（已播报，该收工了）。
     /// </summary>
-    static bool TryRelayLegPlan(FVector origin, FVector goal, out List<FVector> path, out string mode, out bool usedInterim)
+    static bool TryRelayLegPlan(FVector origin, FVector goal, out List<FVector> path, out string mode,
+                                out bool usedInterim, bool silentFailure = false)
     {
         path = new List<FVector>();
         mode = "";
@@ -1669,19 +900,38 @@ internal static class RouteFollower
                 A11yLog.Info($"[接力点] 已在{_targetName}附近（{toGoalCm / 100f:F0}m），不用接力链，直接问路");
                 return false;
             }
-            _relayList = relays;
-            _relayActive = true;
-            _relayIndex = 0;
-            _relayLastIndex = -1;
-            _relaySameLegCount = 0;
-            _relayFinalX = goal.X; _relayFinalY = goal.Y; _relayFinalZ = goal.Z;   // 真目标（天真顶）
+            lock (Lock)
+            {
+                CheckRouteOwner();
+                _relayList = relays;
+                _relayActive = true;
+                _relayIndex = 0;
+                _relayLastIndex = -1;
+                _relaySameLegCount = 0;
+                _relayFinalX = goal.X; _relayFinalY = goal.Y; _relayFinalZ = goal.Z;   // 真目标（天真顶）
+            }
             A11yLog.Warning($"[接力点] ✅ 启用接力点链：{relays.Count} 个点 → {_targetName}｜{note}");
             // 开始导航只播这一句（2026-09-29 用户要求）：之后整条链的子过程（第 N 段到了、走完链子、
             // 回路线…）一声不吭，只记日志。转弯/进度/到达/偏离这些通用播报照旧，不归接力点链管。
+            CheckRouteOwner();
             A11yTolk.Speak("沿内置接力点行走", interrupt: false);
+            CheckRouteOwner();
         }
         var list = _relayList;
         if (list == null || list.Count == 0) { _relayActive = false; return false; }
+
+        // 顺延、试探回路线都会移动游标。问不通还要沿旧路径走时，不能带走试探的进度。
+        var oldLeg = (_relayIndex, _relayLastIndex, _relaySameLegCount, _relayLegBestCm);
+        var oldRejoin = (_relayRejoinActive, _relayRejoinIdx, _relayRejoinTries);
+        void RestoreLeg()
+        {
+            lock (Lock)
+            {
+                CheckRouteOwner();
+                (_relayIndex, _relayLastIndex, _relaySameLegCount, _relayLegBestCm) = oldLeg;
+                (_relayRejoinActive, _relayRejoinIdx, _relayRejoinTries) = oldRejoin;
+            }
+        }
 
         // ② 已经站在接力点上（15m 内）就跳过，防原地打转
         while (_relayIndex < list.Count && DistanceCm(origin, list[_relayIndex]) < RelayArriveCm) _relayIndex++;
@@ -1767,10 +1017,14 @@ internal static class RouteFollower
                                     + $"落点还差 {DistanceCm(endPt, g) / 100f:F0}m），顺延");
                     continue;
                 }
-                _relayIndex = i;
-                _goalX = endPt.X; _goalY = endPt.Y; _goalZ = endPt.Z;   // 用吸附后的落点当本段目标
-                _interimMode = false;    // 接力点链自己管落脚点
-                _interimHops = 0;        // 新一段 = 落脚点预算重新给（逐段接力的段数上限）
+                lock (Lock)
+                {
+                    CheckRouteOwner();
+                    _relayIndex = i;
+                    _goalX = endPt.X; _goalY = endPt.Y; _goalZ = endPt.Z;   // 用吸附后的落点当本段目标
+                    _interimMode = false;    // 接力点链自己管落脚点
+                    _interimHops = 0;        // 新一段 = 落脚点预算重新给（逐段接力的段数上限）
+                }
                 path = np;
                 mode = "接力点";
                 A11yLog.Warning($"[接力点] 第 {i + 1}/{list.Count} 段 → 原始({g.X:F0},{g.Y:F0},{g.Z:F0})"
@@ -1788,22 +1042,28 @@ internal static class RouteFollower
         //   到达处理那一支本来就有"点走完 → 回真目标"的逻辑，这里把"跳过走完"也补上，两条路殊途同归。
         if (_relayIndex >= list.Count)
         {
-            _relayActive = false;
-            _relayRejoinActive = false; _relayRejoinIdx = -1; _relayRejoinTries = 0;
-            _relayIndex = 0; _relayLastIndex = -1; _relaySameLegCount = 0; _relayLegBestCm = float.MaxValue;
-            _goalX = _relayFinalX; _goalY = _relayFinalY; _goalZ = _relayFinalZ;
-            _interimMode = false;
             var fin = new FVector(_relayFinalX, _relayFinalY, _relayFinalZ);
             A11yLog.Warning($"[接力点] {list.Count} 个点走完（含跳过），最后一段回真目标 {_targetName}，"
                             + $"直线 {DistanceCm(origin, fin) / 100f:F0}m");
             var finPath = ComputePathOnly(origin, fin, out var finMode);
             if (finPath != null && finPath.Count >= 2 && !IsDegeneratePath(finPath, origin, fin))
             {
+                // 只有终点路径真的可用，才能退出接力并接管当前段目标。
+                lock (Lock)
+                {
+                    CheckRouteOwner();
+                    _relayActive = false;
+                    _relayRejoinActive = false; _relayRejoinIdx = -1; _relayRejoinTries = 0;
+                    _relayIndex = 0; _relayLastIndex = -1; _relaySameLegCount = 0; _relayLegBestCm = float.MaxValue;
+                    _goalX = _relayFinalX; _goalY = _relayFinalY; _goalZ = _relayFinalZ;
+                    _interimMode = false;
+                }
                 path = finPath;
                 mode = finMode;
                 return true;
             }
-            A11yLog.Warning("[接力点] 走完了，最后一段回真目标也问不通，收工");
+            RestoreLeg();
+            A11yLog.Warning("[接力点] 最后一段回真目标问不通，保留原接力进度");
             path = new List<FVector>();   // 空路径 = 调用方按"无路径"收尾（别再绕一圈顺延）
             return true;
         }
@@ -1814,9 +1074,13 @@ internal static class RouteFollower
             var rGoal = list[_relayIndex];
             if (TryInterimGoal(origin, rGoal, out var hopPath, out var hop))
             {
-                _finalX = rGoal.X; _finalY = rGoal.Y; _finalZ = rGoal.Z;   // 落脚点再问时问"这个接力点"
-                _goalX = hop.X; _goalY = hop.Y; _goalZ = hop.Z;
-                _interimBestCm = DistanceCm(origin, rGoal);
+                lock (Lock)
+                {
+                    CheckRouteOwner();
+                    _finalX = rGoal.X; _finalY = rGoal.Y; _finalZ = rGoal.Z;   // 落脚点再问时问"这个接力点"
+                    _goalX = hop.X; _goalY = hop.Y; _goalZ = hop.Z;
+                    _interimBestCm = DistanceCm(origin, rGoal);
+                }
                 path = hopPath;
                 mode = "逐段接力";
                 usedInterim = true;
@@ -1838,11 +1102,15 @@ internal static class RouteFollower
             && TryInterimGoal(origin, list[_relayIndex], out var stepPath, out var stepHop, RelayRejoinHopCm))
         {
             var sGoal = list[_relayIndex];
-            _finalX = sGoal.X; _finalY = sGoal.Y; _finalZ = sGoal.Z;
-            _goalX = stepHop.X; _goalY = stepHop.Y; _goalZ = stepHop.Z;
-            _interimBestCm = DistanceCm(origin, sGoal);
-            _interimMode = true;
-            _interimHops = 0;
+            lock (Lock)
+            {
+                CheckRouteOwner();
+                _finalX = sGoal.X; _finalY = sGoal.Y; _finalZ = sGoal.Z;
+                _goalX = stepHop.X; _goalY = stepHop.Y; _goalZ = stepHop.Z;
+                _interimBestCm = DistanceCm(origin, sGoal);
+                _interimMode = true;
+                _interimHops = 0;
+            }
             path = stepPath;
             mode = "小步走";
             usedInterim = true;
@@ -1851,7 +1119,8 @@ internal static class RouteFollower
             return true;
         }
 
-        SpeakNoPath(origin, new FVector(_relayFinalX, _relayFinalY, _relayFinalZ));
+        RestoreLeg();
+        SpeakNoPath(origin, new FVector(_relayFinalX, _relayFinalY, _relayFinalZ), silentFailure);
         A11yLog.Warning($"[接力点] 第 {_relayIndex + 1}/{list.Count} 段：顺延+逐段接力+回路线+小步走都问不通，收工");
         return true;   // path 为空 = 失败（已播报）
     }
@@ -1942,13 +1211,17 @@ internal static class RouteFollower
             var endPt = np[np.Count - 1];
             if (DistanceCm(origin, endPt) >= RelayArriveCm)
             {
-                _relayIndex = nearIdx;
-                _relayLastIndex = _relayIndex;
-                _relayLegBestCm = nearDistCm;
-                _relaySameLegCount = 0;
-                _goalX = endPt.X; _goalY = endPt.Y; _goalZ = endPt.Z;
-                _interimMode = false;
-                _interimHops = 0;
+                lock (Lock)
+                {
+                    CheckRouteOwner();
+                    _relayIndex = nearIdx;
+                    _relayLastIndex = _relayIndex;
+                    _relayLegBestCm = nearDistCm;
+                    _relaySameLegCount = 0;
+                    _goalX = endPt.X; _goalY = endPt.Y; _goalZ = endPt.Z;
+                    _interimMode = false;
+                    _interimHops = 0;
+                }
                 path = np;
                 mode = "回路线";
                 A11yLog.Warning($"[接力点] 回路线 → 第 {nearIdx + 1}/{list.Count} 个点 吸附偏{DistanceCm(endPt, rg) / 100f:F0}m"
@@ -1960,13 +1233,17 @@ internal static class RouteFollower
         // ② 直接问不通 → 朝它方向小步走（步子压到 25m 以内）
         if (TryInterimGoal(origin, rg, out var hopPath, out var hop, RelayRejoinHopCm))
         {
-            _relayIndex = nearIdx;
-            _relayLastIndex = _relayIndex;
-            _finalX = rg.X; _finalY = rg.Y; _finalZ = rg.Z;
-            _goalX = hop.X; _goalY = hop.Y; _goalZ = hop.Z;
-            _interimBestCm = DistanceCm(origin, rg);
-            _interimMode = true;
-            _interimHops = 0;      // 小步走的段数预算重新给（每段最多 MaxInterimHops 步）
+            lock (Lock)
+            {
+                CheckRouteOwner();
+                _relayIndex = nearIdx;
+                _relayLastIndex = _relayIndex;
+                _finalX = rg.X; _finalY = rg.Y; _finalZ = rg.Z;
+                _goalX = hop.X; _goalY = hop.Y; _goalZ = hop.Z;
+                _interimBestCm = DistanceCm(origin, rg);
+                _interimMode = true;
+                _interimHops = 0;      // 小步走的段数预算重新给（每段最多 MaxInterimHops 步）
+            }
             path = hopPath;
             mode = "回路线";
             usedInterim = true;
@@ -1993,24 +1270,31 @@ internal static class RouteFollower
     /// </summary>
     /// <param name="reason">本次寻路的由头（发起导航/截断续航/玩家重询/CG恢复自动重询/偏离重规划…），
     /// 用于播报措辞分流（"偏离"那条走内置路线续接时只播偏离，不叠"沿内置路线行走"）。</param>
-    static bool ComputeRoute(FVector origin, bool fromInterimArrival = false, string reason = "")
+    static bool ComputeRoute(FVector origin, bool fromInterimArrival = false, string reason = "",
+                             bool silentFailure = false)
     {
         // 接力模式下发起的重规划（玩家重询/CG 恢复/截断续航）一律问"真目标"——
         // 用户要的是"现在能不能直接到王灵官"，能就换回全程路线（2026-09-19）
-        var goal = _interimMode
-            ? new FVector(_finalX, _finalY, _finalZ)
-            : new FVector(_goalX, _goalY, _goalZ);
+        FVector goal;
+        lock (Lock)
+        {
+            CheckRouteOwner();
+            goal = _interimMode
+                ? new FVector(_finalX, _finalY, _finalZ)
+                : new FVector(_goalX, _goalY, _goalZ);
+            _planTransfers = 0;   // 新计算不沿用上次换乘次数。
+        }
         bool usedInterim = false;
         string mode = "";
         List<FVector> newPath;
         bool usedCache = false;
         bool rejoinSpoke = false;   // ⓪b 续接且已播过"带你回到路线上最近的点"（下面别叠"沿内置路线行走"）
         bool usedRelay = false;
-        _planTransfers = 0;         // 每一次规划都重算（2026-10-24）：这一轮没走规划器就没有换乘播报
+
 
         // ⓪ 接力点链优先（2026-09-20 用户方案）：命中就把"一次问 1413m"拆成"一段几十米"，
         //    每段都走同一个怪物导航；本段目标由 TryRelayLegPlan 写进 _goal*。
-        if (TryRelayLegPlan(origin, goal, out var relayPath, out var relayMode, out var relayInterim))
+        if (TryRelayLegPlan(origin, goal, out var relayPath, out var relayMode, out var relayInterim, silentFailure))
         {
             if (relayPath.Count < 2) return false;   // 全部接力点都问不通（TryRelayLegPlan 已播报）
             newPath = relayPath;
@@ -2047,14 +1331,18 @@ internal static class RouteFollower
             newPath = cachePath;
             usedCache = true;
             mode = "内置";
-            _cacheRouteNarrow = true;   // 内置折线到达闸门（2026-09-27）：本次导航收紧末尾到达判定
-            _cacheGateSpoke = false;
-            // 记下折线的末点（这条路实际走到的地方）——末尾续航重规划会换掉 _path，闸门必须盯这个点
-            _cacheEndPt = cachePath.Count > 0 ? cachePath[cachePath.Count - 1] : new FVector(goal.X, goal.Y, goal.Z);
-            // 记下这条折线本身（偏离续接用，见 TryCacheRejoin）：存一份拷贝——下面"虚拟起点"那段
-            // 会就地改 newPath（Insert(0)/换首点），续接判定要的是折线的原始几何。
-            _cachePath = new List<FVector>(cachePath);
-            _cacheGoal = goal;
+            lock (Lock)
+            {
+                CheckRouteOwner();
+                _cacheRouteNarrow = true;   // 内置折线到达闸门（2026-09-27）：本次导航收紧末尾到达判定
+                _cacheGateSpoke = false;
+                // 记下折线的末点（这条路实际走到的地方）——末尾续航重规划会换掉 _path，闸门必须盯这个点
+                _cacheEndPt = cachePath.Count > 0 ? cachePath[cachePath.Count - 1] : new FVector(goal.X, goal.Y, goal.Z);
+                // 记下这条折线本身（偏离续接用，见 TryCacheRejoin）：存一份拷贝——下面"虚拟起点"那段
+                // 会就地改 newPath（Insert(0)/换首点），续接判定要的是折线的原始几何。
+                _cachePath = new List<FVector>(cachePath);
+                _cacheGoal = goal;
+            }
             A11yLog.Warning("[路线跟随] 用内置路线（端点命中优先）");
         }
         // ①b 路线网规划（2026-10-24 用户要求）：没有"一条线直达"时，看能不能"接驳 + 换乘"走网内。
@@ -2067,12 +1355,16 @@ internal static class RouteFollower
             newPath = plan.Path;
             usedCache = true;
             mode = "规划";
-            _planTransfers = plan.Transfers;
-            _cacheRouteNarrow = true;   // 与内置折线同口径：末端闸门/偏离续接都照旧生效
-            _cacheGateSpoke = false;
-            _cacheEndPt = newPath.Count > 0 ? newPath[newPath.Count - 1] : new FVector(goal.X, goal.Y, goal.Z);
-            _cachePath = new List<FVector>(newPath);
-            _cacheGoal = goal;
+            lock (Lock)
+            {
+                CheckRouteOwner();
+                _planTransfers = plan.Transfers;
+                _cacheRouteNarrow = true;   // 与内置折线同口径：末端闸门/偏离续接都照旧生效
+                _cacheGateSpoke = false;
+                _cacheEndPt = newPath.Count > 0 ? newPath[newPath.Count - 1] : new FVector(goal.X, goal.Y, goal.Z);
+                _cachePath = new List<FVector>(newPath);
+                _cacheGoal = goal;
+            }
         }
         else
         {
@@ -2093,11 +1385,16 @@ internal static class RouteFollower
                     newPath = hopPath;
                     usedInterim = true;
                     mode = "逐段接力";
-                    _finalX = goal.X; _finalY = goal.Y; _finalZ = goal.Z;
-                    _goalX = hopPoint.X; _goalY = hopPoint.Y; _goalZ = hopPoint.Z;
-                    _interimBestCm = DistanceCm(origin, goal);
+                    lock (Lock)
+                    {
+                        CheckRouteOwner();
+                        _finalX = goal.X; _finalY = goal.Y; _finalZ = goal.Z;
+                        _goalX = hopPoint.X; _goalY = hopPoint.Y; _goalZ = hopPoint.Z;
+                        _interimBestCm = DistanceCm(origin, goal);
+                    }
                     float hopM = DistanceCm(origin, hopPoint) / 100f;
                     float leftM = DistanceCm(hopPoint, goal) / 100f;
+                    CheckRouteOwner();
                     if (fromInterimArrival)
                         A11yTolk.Speak($"落脚点到了，再往前{hopM:F0}米", false);
                     else
@@ -2107,7 +1404,7 @@ internal static class RouteFollower
                 else
                 {
                     // 排队式（2026-08-10 修复）：打断式会掐掉刚播的"已锁定，XX，方位，距离"尾句
-                    SpeakNoPath(origin, goal);
+                    SpeakNoPath(origin, goal, silentFailure);
                     A11yLog.Warning($"[路线跟随] 无路径（NavMesh 寻路失败，且无内置路线/备用坐标）");
                     return false;
                 }
@@ -2125,22 +1422,22 @@ internal static class RouteFollower
                 //       FThreading.RunOnGameThread(() => CliffProbe.Scan(origin, reason));
             }
         }
-        if (!usedInterim)
+        lock (Lock)
         {
-            // 全程路线（内置/实时/备用坐标）：目标就是 goal，接力状态清掉（2026-09-19）
-            _interimMode = false;
-            // 接力点链：_goal* 已在 TryRelayLegPlan 里设成本段接力点，不能拿真目标覆盖（2026-09-20）
-            if (!usedRelay) { _goalX = goal.X; _goalY = goal.Y; _goalZ = goal.Z; }
-        }
-        else
-        {
-            _interimMode = true;
+            CheckRouteOwner();
+            _interimMode = usedInterim;
+            if (!usedInterim && !usedRelay)
+            {
+                _goalX = goal.X; _goalY = goal.Y; _goalZ = goal.Z;
+            }
         }
         if (usedCache)
         {
             // 语音确认（2026-08-13）：排队式不掐起步播报
             // （偏离续接那次已经播过"带你回到路线上最近的点"，不再叠一句，2026-09-29）
+            CheckRouteOwner();
             if (!rejoinSpoke) A11yTolk.Speak("沿内置路线行走", interrupt: false);
+            CheckRouteOwner();
             // 内置路线起点可能离玩家 40m+（如广谋→白雾泽反向：路径起点在玩家 45m 外）——
             // 直接判偏离会误报"离路线太远"停止。把玩家当前位置拼为虚拟起点（限 80m），
             // 第一段直线引导进入路线，导航从脚下开始（2026-08-13）。
@@ -2171,32 +1468,39 @@ internal static class RouteFollower
         }
 
         // 建累计距离
-        _path = newPath;
-        _cumCm = new List<float> { 0f };
+        var cumulative = new List<float>(newPath.Count) { 0f };
         float total = 0;
-        for (int i = 1; i < _path.Count; i++)
+        for (int i = 1; i < newPath.Count; i++)
         {
-            float dx = _path[i].X - _path[i - 1].X, dy = _path[i].Y - _path[i - 1].Y;
+            float dx = newPath[i].X - newPath[i - 1].X, dy = newPath[i].Y - newPath[i - 1].Y;
             total += (float)Math.Sqrt(dx * dx + dy * dy);
-            _cumCm.Add(total);
+            cumulative.Add(total);
         }
-        _totalCm = total;
-        _lastProgressM = 9999;
-        // 到点自动播报的记账（2026-10-05）：起点记在玩家"已经跨过"的那个路径点上（沿线投影口径，
-        // 不是离得最近的那个——玩家正站在两点之间时，最近点可能是身后那个，一进循环就白念一句）。
-        try
+        lock (Lock)
         {
-            ProjectPolyline(_path, origin, out float initWalked, out _);
-            _lastNodeIdx = PassedNodeIndex(initWalked);
-            _lastNodeCm = _cumCm[_lastNodeIdx];
-            _lastNodeTick = 0L;   // 新路线不继承上一条的最小间隔计时
+            CheckRouteOwner();
+            _path = newPath;
+            _cumCm = cumulative;
+            _totalCm = total;
+            _lastProgressM = 9999;
+            // 到点自动播报的记账（2026-10-05）：起点记在玩家"已经跨过"的那个路径点上（沿线投影口径，
+            // 不是离得最近的那个——玩家正站在两点之间时，最近点可能是身后那个，一进循环就白念一句）。
+            try
+            {
+                ProjectPolyline(_path, origin, out float initWalked, out _);
+                _lastNodeIdx = PassedNodeIndex(initWalked);
+                _lastNodeCm = _cumCm[_lastNodeIdx];
+                _lastNodeTick = 0L;   // 新路线不继承上一条的最小间隔计时
+            }
+            catch { _lastNodeIdx = 0; _lastNodeCm = 0f; _lastNodeTick = 0L; }
         }
-        catch { _lastNodeIdx = 0; _lastNodeCm = 0f; _lastNodeTick = 0L; }
         A11yLog.Warning($"[路线跟随] 寻路模式={mode} 全长={total / 100f:F0}m 路径点={_path.Count}");
         // 自动转视角（2026-10-24 用户口径第 6/9/12 条）：**任何一次路线重算都算恢复**——
         // 新导航、刷新路线、偏离重规划、截断续航、换乘下一段…全走这一个出口，所以只挂在这里一处。
         // 它自己负责"只有真退出过才播「转视角恢复」"，同一段导航里连续刷新不重复念。
+        CheckRouteOwner();
         AutoPath.OnRouteRecomputed(mode);
+        CheckRouteOwner();
 #if !WKA_STABLE
         // 开发版路线录制（Ctrl+E 开/关，2026-09-21 用户方案；2026-10-06 从归档分支捞回）：
         // 把这一次问出来并采纳的路线整条落盘，供事后固化成 bundled-paths.json 内置路线
@@ -2213,79 +1517,6 @@ internal static class RouteFollower
         if (v is double d) return (long)d;
         if (v is int i) return i;
         return 0;
-    }
-
-    /// <summary>内置路线端点命中判定（2026-09-26）：平面 ≤ gateCm 且高差 ≤ CacheMatchZCm。
-    /// 只用平面距离是 2026-09-26 之前的老口径，盘丝洞叠层图上会跨层误命中（见 CacheMatchZCm 注释）。
-    /// 无 gate 参数的重载保留 50m 固定半径，给**接力点链**用（<see cref="TryRelayRoute"/>：那一套没有折线、
-    /// 两端是怪物站位，谈不上"路线全长"，不该跟着折线一起收）。折线匹配一律走带 gate 的重载。</summary>
-    static bool EndpointHit(FVector a, FVector b)
-        => EndpointHit(a, b, CacheMatchCm);
-
-    /// <summary>带闸门的端点命中（2026-10-25）：闸门由 <see cref="CacheGateRatio"/> 按折线全长算出来，
-    /// 见 <see cref="CacheMatchCm"/> 上面那段注释。</summary>
-    static bool EndpointHit(FVector a, FVector b, float gateCm)
-        => DistanceCm(a, b) <= gateCm && Math.Abs(a.Z - b.Z) <= CacheMatchZCm;
-
-    /// <summary>端点闸门（2026-10-25）：min(50m, max(10m, 0.45×折线平面全长))。由来见 <see cref="CacheGateRatio"/>。</summary>
-    static float EndpointGateCm(float lenCm)
-    {
-        float g = lenCm * CacheGateRatio;
-        if (g < CacheMinGateCm) g = CacheMinGateCm;
-        return g < CacheMatchCm ? g : CacheMatchCm;
-    }
-
-    /// <summary>内置路线匹配（2026-08-16）：起点/终点与内置路线两端命中即复用（正向/反向）。
-    /// 2026-09-26 加高度闸门（见 EndpointHit）：平面命中之外还要求高差 ≤ 5m，挡掉叠层图的跨层假命中。
-    /// 2026-10-25 两处改口径（用户报"整条不超过 50 米的路线会让玩家在中间转圈圈"）：
-    /// ① 闸门随折线全长收缩（<see cref="EndpointGateCm"/>）：短的路线不再"50m 外也算在它头上"；
-    /// ② 命中多条时按**端点贴合度**挑，长度只做平手时的次判据（老口径"取最短"结构上偏袒短路线）。
-    /// 返回 false = 无匹配。</summary>
-    static bool TryCacheRoute(FVector origin, FVector goal, out List<FVector> path)
-    {
-        path = new List<FVector>();
-        CachedPath? best = null;
-        bool bestReverse = false;
-        double bestFit = double.MaxValue;
-        double bestLen = double.MaxValue;
-        foreach (var cp in _bundledPaths)
-        {
-            if (cp.Map != GameState.CurrentMapName) continue;
-            if (cp.Points.Count < 2) continue;   // 接力点链条目（relays）不走折线匹配（2026-09-20）
-            float gate = EndpointGateCm(cp.LenCm);
-            bool directHit = EndpointHit(origin, cp.From, gate) && EndpointHit(goal, cp.To, gate);
-            bool reverseHit = !cp.OneWay && EndpointHit(origin, cp.To, gate) && EndpointHit(goal, cp.From, gate);
-            if (!directHit && !reverseHit) continue;
-            // 方向只看目标（2026-10-25）：老口径是「起点距+终点距之和最小」，含**玩家位置**——
-            // 玩家一走动这个和就变，短路线两端又都在闸门圈里，人走到路线中段附近方向就有翻面的可能
-            // （翻一次 = 整条折线连同信标、末端闸门一起掉头，用户看到的就是"转圈"）。
-            // 改成只看"目标离哪一头更近"（留 5m 迟滞，防目标正好卡在两头中间时来回翻），
-            // 一次导航里方向恒定。⚠️ 闸门收到 0.45L 之后正向/反向本来就不可能同时成立
-            // （两端相距 L > 2×闸门），下面两行 if 只是兜底，正常走不到。
-            bool reverse = DistanceCm(goal, cp.From) + 500f < DistanceCm(goal, cp.To);
-            if (reverse && !reverseHit) reverse = false;
-            if (!reverse && !directHit) reverse = true;
-            // 贴合度（2026-10-25）：这一方向下"起点离线头多远 + 终点离线尾多远"，越小越贴。
-            // 老口径是 `if (len < bestLen)`（取最短折线）——一条 12m 的线只要挨着，就能顶掉
-            // 一条 300m、端点正好对得上的正路，短路线因此特别容易被错误地认下来。
-            double fit = reverse
-                ? DistanceCm(origin, cp.To) + DistanceCm(goal, cp.From)
-                : DistanceCm(origin, cp.From) + DistanceCm(goal, cp.To);
-            double len = cp.LenCm;
-            bool better = fit < bestFit - 100.0                           // 贴合度差 1m 以上：比贴合
-                       || (Math.Abs(fit - bestFit) <= 100.0 && len < bestLen);   // 贴合度打平：比长短
-            if (better)
-            {
-                bestFit = fit;
-                bestLen = len;
-                best = cp;
-                bestReverse = reverse;
-            }
-        }
-        if (best == null || best.Points.Count < 2) return false;
-        path = new List<FVector>(best.Points);
-        if (bestReverse) path.Reverse();
-        return true;
     }
 
     /// <summary>本次重规划会不会走"内置路线续接"（只做纯数学判定、不寻路）：偏离播报据此选用词
@@ -2425,18 +1656,28 @@ internal static class RouteFollower
     static bool TryBackupGoal(FVector origin, ref FVector goal, out List<FVector> path)
     {
         path = new List<FVector>();
-        if (!_backupGoal.HasValue) return false;
-        var bk = _backupGoal.Value;
-        _backupGoal = null;   // 一次性（无论成败）
+        FVector bk;
+        lock (Lock)
+        {
+            CheckRouteOwner();
+            if (!_backupGoal.HasValue) return false;
+            bk = _backupGoal.Value;
+            _backupGoal = null;   // 一次性（无论成败）
+        }
         // 与主坐标几乎相同（<1m）：没有重试意义
         if (Math.Abs(bk.X - goal.X) < 100 && Math.Abs(bk.Y - goal.Y) < 100 && Math.Abs(bk.Z - goal.Z) < 100)
             return false;
         var retry = ComputePathOnly(origin, bk, out _);
         if (retry == null || retry.Count < 2) return false;
-        _goalX = bk.X; _goalY = bk.Y; _goalZ = bk.Z;
-        goal = bk;
+        lock (Lock)
+        {
+            CheckRouteOwner();
+            _goalX = bk.X; _goalY = bk.Y; _goalZ = bk.Z;
+            goal = bk;
+        }
         path = retry;
         // 排队式（不掐"已锁定，XX，方位，距离"尾句，2026-08-10 同款）
+        CheckRouteOwner();
         A11yTolk.Speak("主目标不可达，改用备用位置", false);
         return true;
     }
@@ -2521,7 +1762,7 @@ internal static class RouteFollower
 
     /// <summary>无路径播报（2026-08-14 增强）：带目标大致方位/距离——盲人至少能判断往哪边走
     /// （如湖心 Boss：沿湖绕到对岸）。</summary>
-    static void SpeakNoPath(FVector origin, FVector goal)
+    static void SpeakNoPath(FVector origin, FVector goal, bool silent = false)
     {
         try
         {
@@ -2530,17 +1771,20 @@ internal static class RouteFollower
             double dx = goal.X - origin.X, dy = goal.Y - origin.Y;
             double distM = Math.Sqrt(dx * dx + dy * dy) / 100.0;
             var dirWord = EnvironmentScanner.AzimuthToWord(az);
-            A11yTolk.Speak($"到{_targetName}没有可走路径，目标大致在{dirWord}{distM:F0}米", false);
+            CheckRouteOwner();
+            if (!silent) A11yTolk.Speak($"到{_targetName}没有可走路径，目标大致在{dirWord}{distM:F0}米", false);
         }
-        catch
+        catch (Exception) when (_startupCall == null || IsSessionCurrent(_startupCall))
         {
-            A11yTolk.Speak($"到{_targetName}没有可走路径", false);
+            CheckRouteOwner();
+            if (!silent) A11yTolk.Speak($"到{_targetName}没有可走路径", false);
         }
     }
 
     /// <summary>寻路核心（NavMesh 实时寻路）：返回路径点列表，null=无路径。</summary>
     static List<FVector>? ComputePathOnly(FVector origin, FVector goal, out string mode)
     {
+        CheckRouteOwner();
         var newPath = new List<FVector>();
         bool ok = false;
         var modeBox = "";
@@ -2569,6 +1813,8 @@ internal static class RouteFollower
             }
             // 网格 A* 兜底已于 2026-08-09 按用户要求移除（RouteSolver/GridScanner 一并清理）
         });
+        // 成功、空路径及引擎异常都必须先确认归属，再把结果交给上层。
+        CheckRouteOwner();
         mode = modeBox;
         if (!ok || newPath.Count < 2) return null;
         return newPath;
@@ -2678,99 +1924,14 @@ internal static class RouteFollower
         return (float)Math.Sqrt(dx * dx + dy * dy);
     }
 
-    /// <summary>读玩家当前位置到"当前目标"（接力模式=真目标）的 2D 距离（游戏线程取值；取不到返回 -1）。
+    /// <summary>用本拍已确认的玩家位置计算到当前目标（接力模式为真目标）的 2D 距离。
     /// CG 结束判断"剧情是否把玩家挪走"用（2026-09-19）。</summary>
-    static float GetDistToTargetCm()
+    static float GetDistToTargetCm(FVector pos)
     {
-        FVector pos = default;
-        bool ok = false;
-        FThreading.RunOnGameThread(() =>
-        {
-            var p = WkUtils.GetControlledPawn();
-            if (p != null && !p.IsDestroyed) { pos = p.GetActorLocation(); ok = true; }
-        });
-        if (!ok) return -1f;
         var goal = _interimMode
             ? new FVector(_finalX, _finalY, _finalZ)
             : new FVector(_goalX, _goalY, _goalZ);
         return DistanceCm(pos, goal);
     }
 
-    /// <summary>
-    /// 沿路投影（2026-09-08 重写偏离判定）：玩家位置向折线作垂直投影，输出 沿路进度 progressCm
-    /// （落点距路径首端的累计距离）与 偏离量 offCm。
-    /// 稀疏内置路线（寺门↔入口这类几百米长直段没有中间点）下，走路段中点时"距最近顶点"就
-    /// 会超过 18m——旧判定把正常走路误判成偏离，每 3.5 秒重规划一次，判定必须用投影。
-    /// <para><b>2026-10-19 改三维</b>（原来只有 2D）：浮屠界「下层→上层」那条 1168m 螺旋里，同一平面位置
-    /// 上下叠着两段（相差 33.6m），2D 投影会挑中另一层的那一段——实测 09:15:23 起开始走、才 35 秒就报
-    /// <c>「到点播报（第 87/121 点，沿线 843m）」</c>，而同一时刻 <c>「进度: 剩余1100m」</c>（NearestIndex 是
-    /// 三维的，只走了 68m）。两个口径打架，播出来的方位是"另一层那段路"的方位 → 玩家照着走就是撞墙。
-    /// 三维之后同一平面位置的上下两层靠 Z 分开（同 <see cref="NearestIndex"/> 2026-09-26 那次改动）。</para>
-    /// </summary>
-    static void ProjectPolyline(List<FVector> path, FVector pos, out float progressCm, out float offCm)
-    {
-        ProjectPolylineCore(path, pos, 0f, out progressCm, out offCm, out _);
-    }
-
-    /// <summary>同层版沿路投影（2026-10-24）：先只让同层（±<see cref="FloorBandCm"/>）的路段参与比远近；
-    /// 一段同层都没有时退回全路径最近（保持老口径的偏离判定不会失灵），并置
-    /// <paramref name="noSameFloor"/> = 人换了一层、<paramref name="zGapCm"/> = 最近那段差多少高。
-    /// 调用方（<see cref="FollowStep"/>）拿它触发"当场重算"，不再等偏离 3.5 秒。
-    /// <para>为什么进度也要按同层算：<c>projWalked</c> 是"到点播报/进度播报"的里程口径，挑到楼下那截
-    /// 会凭空跨过几十上百个点（2026-10-19 实测两个口径打架：一个报 843m、一个报 68m）。</para></summary>
-    static void ProjectPolyline(List<FVector> path, FVector pos, out float progressCm, out float offCm,
-                                out bool noSameFloor, out float zGapCm)
-    {
-        noSameFloor = !ProjectPolylineCore(path, pos, FloorBandCm, out progressCm, out offCm, out zGapCm);
-        if (noSameFloor) ProjectPolylineCore(path, pos, 0f, out progressCm, out offCm, out zGapCm);
-    }
-
-    /// <summary>沿路投影核心：bandCm &gt; 0 时只让同层（插值后高差 ≤bandCm）的路段参与；
-    /// 返回 false = 没有任何路段可用（band 下没找到，调用方自己决定要不要退回全路径）。
-    /// <paramref name="zGapCm"/> = 选中那段投影点跟玩家差多少高（band 命中时 ≤bandCm，退回全路径时
-    /// 就是"另一层差多高"）。</summary>
-    static bool ProjectPolylineCore(List<FVector> path, FVector pos, float bandCm,
-                                    out float progressCm, out float offCm, out float zGapCm)
-    {
-        progressCm = 0f;
-        offCm = 0f;
-        zGapCm = 0f;
-        if (path == null || path.Count < 2) return false;
-        float bestOff = float.MaxValue;
-        float bestZGap = 0f;
-        float segStart = 0f;
-        for (int i = 0; i + 1 < path.Count; i++)
-        {
-            float ax = path[i + 1].X - path[i].X, ay = path[i + 1].Y - path[i].Y;
-            float len2 = ax * ax + ay * ay;
-            float segLen = len2 > 0f ? (float)Math.Sqrt(len2) : 0f;
-            float t = 0f;
-            if (len2 > 0.01f)
-            {
-                t = ((pos.X - path[i].X) * ax + (pos.Y - path[i].Y) * ay) / len2;
-                if (t < 0f) t = 0f;
-                else if (t > 1f) t = 1f;
-            }
-            float fx = path[i].X + ax * t, fy = path[i].Y + ay * t;
-            float fz = path[i].Z + (path[i + 1].Z - path[i].Z) * t;
-            if (bandCm > 0f && Math.Abs(fz - pos.Z) > bandCm)
-            {
-                segStart += segLen;
-                continue;   // 不同层：不参战（里程照常累加，别把后面的段位错位）
-            }
-            float dx = pos.X - fx, dy = pos.Y - fy, dz = pos.Z - fz;
-            float d = (float)Math.Sqrt(dx * dx + dy * dy + dz * dz);
-            if (d < bestOff)
-            {
-                bestOff = d;
-                bestZGap = Math.Abs(dz);
-                progressCm = segStart + segLen * t;
-            }
-            segStart += segLen;
-        }
-        if (bestOff == float.MaxValue) { progressCm = 0f; offCm = 0f; return false; }
-        offCm = bestOff;
-        zGapCm = bestZGap;
-        return true;
-    }
 }

@@ -352,6 +352,21 @@ public static class CombatGate
     /// 兜底老路径照跑，不会出现"事件没了、轮询也停了"的空窗。</summary>
     public static void Reset()
     {
+        // BGW/BGS 事件集在换图时可能复用同一对象；先退订，再清引用，避免下一轮把同一处理函数挂第二遍。
+        try { UnsubscribeBossBarList(); } catch { }
+        try { UnsubscribeBarActiveEvents(); } catch { }
+        try { UnsubscribeUnitSignals(); } catch { }
+        if (_battleEventsSubscribed && _battleEvents != null)
+        {
+            try
+            {
+                if (_onPlayerInBattle != null) _battleEvents.Evt_NotifyPlayerInBattle -= _onPlayerInBattle;
+                if (_onPlayerLeaveBattle != null) _battleEvents.Evt_NotifyPlayerLeaveBattle -= _onPlayerLeaveBattle;
+            }
+            catch { }
+        }
+        _onPlayerInBattle = null;
+        _onPlayerLeaveBattle = null;
         _lastSeenInBattleMs = 0;
         _lastPollMs = 0;
         _bossBarData = null;
@@ -880,7 +895,8 @@ public static class CombatGate
         //    玩家 IsInBattle 只是"仇恨"标志，远处怪亮血条也会置位——必须加距离门槛，
         //    远处仇恨不算战斗（2026-08-30 修复：独木桥/悬崖边远处怪误禁键）。
         //    枚举用 cached=true（场景缓存由 AttackAlertMonitor 每 3 秒刷新，够新且省性能）。
-        FVector? playerPos = havePlayer ? player.GetActorLocation() : (FVector?)null;
+        FVector? playerPos = null;
+        if (player != null && !player.IsDestroyed) playerPos = player.GetActorLocation();
         foreach (var actor in WorldEntityScanner.GetEnemyActors(cached: true))
         {
             if (actor == null || actor.IsDestroyed) continue;
@@ -1014,7 +1030,7 @@ public static class CombatGate
     static BossJudge ScanBossUnits(List<AActor> units, bool allFlagged, bool logDiag)
     {
         bool anyFlag = false, anyReal = false;
-        string names = null;
+        string? names = null;
         int live = 0;   // 排除"已销毁 + 刚被打死"之后还剩几条：全被排掉时不能再说"有人认领标志"
         foreach (var actor in units)
         {

@@ -23,18 +23,24 @@ public static class TalentOverviewSpeaker
     /// <summary>mod 生命周期标志（2026-08-11）：DeInit 置 false，延迟修正任务据此放弃执行，
     /// 防 mod 卸载/重载后残留任务开口播报。</summary>
     static volatile bool _alive = true;
+    static int _lifecycleVersion;
 
     /// <summary>入口修正任务去重（2026-08-11）：反复聚焦同一入口会排队多个 800ms 修正任务，
     /// 每个都 interrupt 播同一句还掐断新播报——同入口 1.5s 内只允许一个待执行修正。</summary>
     static readonly Dictionary<string, long> _lastRetryAt = new();
 
     /// <summary>mod 重载/卸载时调用（ModMain.DeInit）。</summary>
-    public static void Stop() => _alive = false;
+    public static void Stop()
+    {
+        _alive = false;
+        _lifecycleVersion++;
+    }
 
     /// <summary>mod 初始化时调用（ModMain.Init）——热重载程序集复用静态字段，必须复位。</summary>
     public static void SetAlive()
     {
         _alive = true;
+        _lifecycleVersion++;
         _lastRetryAt.Clear();
     }
 
@@ -151,6 +157,7 @@ public static class TalentOverviewSpeaker
     /// 2026-08-11：同入口 1.5s 内只排一个修正任务（反复聚焦入口不再排队刷屏）；mod 卸载后放弃。</summary>
     static void ScheduleSpentRetry(string key)
     {
+        int version = _lifecycleVersion;
         long now = Environment.TickCount;
         lock (_lastRetryAt)
         {
@@ -162,9 +169,10 @@ public static class TalentOverviewSpeaker
             try
             {
                 await System.Threading.Tasks.Task.Delay(800);
+                if (version != _lifecycleVersion) return;
                 FThreading.RunOnGameThread(() =>
                 {
-                    if (!_alive) return;   // mod 已卸载：放弃修正（2026-08-11）
+                    if (!_alive || version != _lifecycleVersion) return;   // mod 已卸载/重载：放弃修正
                     var v = ReadSpent(key);
                     if (v.HasValue && v.Value != 0)
                     {

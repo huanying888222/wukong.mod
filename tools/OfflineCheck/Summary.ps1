@@ -1,7 +1,7 @@
 ﻿#requires -Version 5.1
 # OfflineCheck 的汇总判断逻辑。
-# 本文件只读取工具已经写出的自测汇总和三份正式报告，不读取三套工具的控制台日志，
-# 也不自行重做路线匹配、语音送达、补丁所有权或回调时序判断。
+# 本文件只读取工具已经写出的自测汇总和四份正式报告，不读取四套工具的控制台日志，
+# 也不自行重做路线匹配、语音送达、补丁所有权、回调时序或传送结果判断。
 
 $script:FormalStatusDescriptions = @{
     0 = '通过'
@@ -381,7 +381,7 @@ function Test-ScenarioEvidence {
 
     # 场景是测试合同的一部分。已知问题数量可以随正式修复减少。
     $speech = $Report.Kind -eq 'SpeechCheck'
-    $required = if ($speech) { 'N01','N02','N03','I01','F01','R01','F02','R02' } else { 'H01','H02','T01','T02','T03','T04' }
+    $required = if ($speech) { 'N01','N02','N03','I01','F01','R01','F02','R02' } else { 'H01','H02','T01','T02','T03','T04','T05' }
     Test-ReportFields $Lines @('仓库根目录：','工具目录：','退出码：','结论：','场景结果：','已知问题（已复现）：','各场景明细：','真实源码与替身的边界：') $Problems
     if ($speech) {
         Test-ReportFields $Lines @('正式编译源码：','场景执行：','已知问题复现：','已知问题（未复现）：') $Problems
@@ -878,6 +878,209 @@ function Get-LifecycleFormalReport {
     return $r
 }
 
+function New-TeleportReportResult {
+    return [pscustomobject]@{
+        Kind = 'TeleportCheck'
+        Path = ''
+        ReadOk = $false
+        Title = ''
+        TitleOk = $false
+        IdentityOk = $false
+        RepoRoot = ''
+        ToolDir = ''
+        SourceFile = ''
+        ExitCode = -1
+        ExitCodeKnown = $false
+        UnexpectedExitCode = $false
+        Complete = $false
+        ScenarioExecuted = $null
+        ScenarioTotal = $null
+        HealthyCount = $null
+        KnownCount = 0
+        KnownScenarioCount = 0
+        NewCount = $null
+        NewScenarioCount = 0
+        UnexecutedCount = $null
+        ScenarioResults = @()
+        KnownIssues = @()
+        NewIssues = @()
+        UnexecutedItems = @()
+        Problems = @()
+    }
+}
+
+function Get-TeleportFormalReport {
+    param([string]$Path)
+
+    $r = New-TeleportReportResult
+    $r.Path = $Path
+    $read = Read-TextFileSafe $Path
+    if (-not $read.Ok) {
+        $r.Problems = @("正式报告无法读取：$($read.Error)")
+        return $r
+    }
+
+    $r.ReadOk = $true
+    $lines = @($read.Text -split '\r?\n')
+    if ($lines.Count -gt 0) { $r.Title = $lines[0].TrimStart([char]0xFEFF).Trim() }
+    $problems = New-Object System.Collections.ArrayList
+
+    if ($r.Title -ceq 'TeleportCheck 传送结果离线检查报告') { $r.TitleOk = $true }
+    else { [void]$problems.Add("传送报告标题不正确：$($r.Title)") }
+
+    $repo = Get-LineValue $lines '仓库根目录：'
+    $tool = Get-LineValue $lines '工具目录：'
+    $source = Get-LineValue $lines '正式源码：'
+    if ($null -ne $repo) { $r.RepoRoot = $repo }
+    if ($null -ne $tool) { $r.ToolDir = $tool }
+    if ($null -ne $source) { $r.SourceFile = $source }
+
+    $statusText = Get-RegexValue $read.Text '(?m)^退出码：(\d+)（[^\r\n]*）[ \t]*$'
+    if ($null -ne $statusText) {
+        $code = 0
+        if ([int]::TryParse($statusText, [ref]$code)) {
+            $r.ExitCode = $code
+            $r.ExitCodeKnown = $true
+        }
+    }
+    else { [void]$problems.Add('传送报告缺少可识别的退出码。') }
+
+    $conclusion = [regex]::Match($read.Text, '(?m)^结论：场景\s*(\d+)/(\d+)\s*完成，健康\s*(\d+)，已知问题\s*(\d+)\s*项，新增问题\s*(\d+)\s*项，未完成\s*(\d+)\s*项。\s*$')
+    if ($conclusion.Success) {
+        $r.ScenarioExecuted = [int]$conclusion.Groups[1].Value
+        $r.ScenarioTotal = [int]$conclusion.Groups[2].Value
+        $r.HealthyCount = [int]$conclusion.Groups[3].Value
+        $r.KnownCount = [int]$conclusion.Groups[4].Value
+        $r.NewCount = [int]$conclusion.Groups[5].Value
+        $r.UnexecutedCount = [int]$conclusion.Groups[6].Value
+    }
+
+    $scenarioLines = @(Get-BlockLines $lines '场景结果：')
+    $scenarioList = New-Object System.Collections.ArrayList
+    $seenScenarios = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::OrdinalIgnoreCase)
+    foreach ($line in $scenarioLines) {
+        $m = [regex]::Match($line, '^([A-Z]\d+)：(通过|失败|未完成)\s*$')
+        if (-not $m.Success) { continue }
+        $id = $m.Groups[1].Value
+        if (-not $seenScenarios.Add($id)) { [void]$problems.Add("传送报告的场景结果重复：$id") }
+        [void]$scenarioList.Add([pscustomobject]@{ Id = $id; Status = $m.Groups[2].Value })
+    }
+    $r.ScenarioResults = @($scenarioList.ToArray())
+
+    $knownLines = @(Get-BlockLines $lines '已知问题（已复现）：')
+    foreach ($line in $knownLines) {
+        if ($line.Trim() -ne '' -and $line.Trim() -ne '无') {
+            [void]$problems.Add("传送报告仍登记了已知问题：$($line.Trim())")
+        }
+    }
+
+    $newLines = @(Get-BlockLines $lines '新增问题：')
+    $newList = New-Object System.Collections.ArrayList
+    foreach ($line in $newLines) {
+        if ($line.Trim() -ceq '无') { continue }
+        if ($line.Trim() -eq '') { continue }
+        $trimmed = $line.Trim()
+        $m = [regex]::Match($trimmed, '^(S\d+)：')
+        if ($m.Success) {
+            [void]$newList.Add([pscustomobject]@{
+                Identity = $m.Groups[1].Value + '/FAIL'
+                Scenario = $m.Groups[1].Value
+                Code = 'FAIL'
+                Text = $trimmed
+            })
+        }
+        else {
+            [void]$newList.Add([pscustomobject]@{
+                Identity = 'THRESHOLD/THRESHOLD'
+                Scenario = '阈值样本'
+                Code = 'THRESHOLD'
+                Text = $trimmed
+            })
+        }
+    }
+    $r.NewIssues = @($newList.ToArray())
+
+    $unexecLines = @(Get-BlockLines $lines '未执行项：')
+    $unexecList = New-Object System.Collections.ArrayList
+    foreach ($line in $unexecLines) {
+        if ($line.Trim() -ceq '无') { continue }
+        if ($line.Trim() -ne '') { [void]$unexecList.Add($line.Trim()) }
+    }
+    $r.UnexecutedItems = @($unexecList.ToArray())
+
+    if ($r.ExitCodeKnown -and @(0, 2, 3, 4) -notcontains $r.ExitCode) {
+        $r.UnexpectedExitCode = $true
+        [void]$problems.Add("传送报告退出码 $($r.ExitCode) 无法识别。")
+        $r.Problems = @($problems.ToArray())
+        return $r
+    }
+    if (-not $r.ExitCodeKnown) {
+        $r.Problems = @($problems.ToArray())
+        return $r
+    }
+
+    if (-not $conclusion.Success) {
+        [void]$problems.Add('传送报告缺少可识别的结论行。')
+    }
+    else {
+        if ($r.ScenarioTotal -le 0 -or $r.ScenarioExecuted -ne $r.ScenarioTotal) {
+            [void]$problems.Add("传送报告未完整执行场景：$($r.ScenarioExecuted)/$($r.ScenarioTotal)。")
+        }
+        if ($r.ScenarioResults.Count -ne $r.ScenarioExecuted) {
+            [void]$problems.Add("传送报告场景结果行数 $($r.ScenarioResults.Count) 与声明已完成 $($r.ScenarioExecuted) 不一致。")
+        }
+        if ($r.UnexecutedCount -ne 0 -or $r.UnexecutedItems.Count -ne 0) {
+            [void]$problems.Add("传送报告仍有未完成项：结论 $($r.UnexecutedCount) 项，明细 $($r.UnexecutedItems.Count) 项。")
+        }
+        if ($r.KnownCount -ne 0) {
+            [void]$problems.Add("传送报告不应登记已知问题：$($r.KnownCount) 项。")
+        }
+        if ($r.NewIssues.Count -ne $r.NewCount) {
+            [void]$problems.Add("新增问题数量 $($r.NewCount) 与新增问题条目 $($r.NewIssues.Count) 不一致。")
+        }
+
+        $counts = @{'通过' = 0; '失败' = 0; '未完成' = 0}
+        foreach ($sr in $r.ScenarioResults) {
+            if ($counts.ContainsKey($sr.Status)) { $counts[$sr.Status]++ }
+            else { [void]$problems.Add("传送报告包含未知场景状态：$($sr.Id) $($sr.Status)") }
+        }
+        if ($r.HealthyCount -ne $counts['通过']) {
+            [void]$problems.Add("健康场景数量 $($r.HealthyCount) 与场景结果 $($counts['通过']) 不一致。")
+        }
+        $r.NewScenarioCount = $counts['失败']
+        if ($r.UnexecutedCount -ne $counts['未完成']) {
+            [void]$problems.Add("未完成场景数量 $($r.UnexecutedCount) 与场景结果 $($counts['未完成']) 不一致。")
+        }
+
+        if ($r.ExitCode -eq 0 -and ($counts['通过'] -ne $r.ScenarioTotal -or $r.NewCount -ne 0 -or $r.UnexecutedCount -ne 0)) {
+            [void]$problems.Add('传送报告退出码 0，但场景或结论不是全部健康。')
+        }
+        elseif ($r.ExitCode -eq 3 -and $r.NewCount -le 0) {
+            [void]$problems.Add('传送报告退出码 3，但结论没有新增问题。')
+        }
+        elseif ($r.ExitCode -eq 2) {
+            [void]$problems.Add('传送工具不产生“仅有已知问题”的退出码 2。')
+        }
+    }
+
+    if ((Find-LineIndexPrefix $lines '阈值样本核对：') -lt 0) {
+        [void]$problems.Add('传送报告缺少“阈值样本核对”章节。')
+    }
+    if ((Find-LineIndexExact $lines '已知问题登记：') -lt 0) {
+        [void]$problems.Add('传送报告缺少“已知问题登记”章节。')
+    }
+    if ($null -eq $repo) { [void]$problems.Add('传送报告缺少仓库根目录。') }
+    if ($null -eq $tool) { [void]$problems.Add('传送报告缺少工具目录。') }
+    if ($null -eq $source) { [void]$problems.Add('传送报告缺少正式源码路径。') }
+    if ($r.ExitCode -ne 4) {
+        Test-ReportFields $lines @('仓库根目录：','工具目录：','正式源码：','退出码：','结论：','场景结果：','已知问题（已复现）：','新增问题：','未执行项：','已知问题登记：','各场景明细：','退出码说明：') $problems
+    }
+
+    $r.Problems = @($problems.ToArray())
+    $r.Complete = ($r.Problems.Count -eq 0)
+    return $r
+}
+
 function Get-FormalReport {
     param([string]$Tool, [string]$Path)
 
@@ -885,6 +1088,7 @@ function Get-FormalReport {
         'RouteCheck' { return Get-RouteFormalReport $Path }
         'SpeechCheck' { return Get-SpeechFormalReport $Path }
         'LifecycleCheck' { return Get-LifecycleFormalReport $Path }
+        'TeleportCheck' { return Get-TeleportFormalReport $Path }
         default { throw "未知工具：$Tool" }
     }
 }
@@ -935,6 +1139,17 @@ function Test-FormalReportIdentity {
             }
             if (-not (Test-SamePath $Report.ToolDir (Join-Path $CopyRoot 'tools\LifecycleCheck'))) {
                 [void]$problems.Add("卸载与调度器报告的工具目录不是本轮副本：$($Report.ToolDir)")
+            }
+        }
+        'TeleportCheck' {
+            if (-not (Test-SamePath $Report.RepoRoot (Join-Path $CopyRoot ''))) {
+                [void]$problems.Add("传送报告的仓库根目录不是本轮副本：$($Report.RepoRoot)")
+            }
+            if (-not (Test-SamePath $Report.ToolDir (Join-Path $CopyRoot 'tools\TeleportCheck'))) {
+                [void]$problems.Add("传送报告的工具目录不是本轮副本：$($Report.ToolDir)")
+            }
+            if (-not (Test-SamePath $Report.SourceFile (Join-Path $CopyRoot 'csharp\WkAccess\BM\Navigation\TeleportHelper.cs'))) {
+                [void]$problems.Add("传送报告的正式源码路径不是本轮副本：$($Report.SourceFile)")
             }
         }
     }
@@ -999,6 +1214,20 @@ function Get-ReportSignature {
                 "Unexecuted=$($Report.UnexecutedCount)",
                 "ScenarioStatus=$scenarios",
                 "Known=$known",
+                "New=$new"
+            ) -join "`n"
+        }
+        'TeleportCheck' {
+            $scenarios = @($Report.ScenarioResults | Sort-Object Id | ForEach-Object { "$($_.Id)=$($_.Status)" }) -join ';'
+            $new = @($Report.NewIssues | Sort-Object Identity | ForEach-Object { $_.Identity }) -join ';'
+            return @(
+                "Exit=$($Report.ExitCode)",
+                "Scenarios=$($Report.ScenarioExecuted)/$($Report.ScenarioTotal)",
+                "Healthy=$($Report.HealthyCount)",
+                "KnownCount=$($Report.KnownCount)",
+                "NewCount=$($Report.NewCount)",
+                "Unexecuted=$($Report.UnexecutedCount)",
+                "ScenarioStatus=$scenarios",
                 "New=$new"
             ) -join "`n"
         }
@@ -1123,6 +1352,7 @@ function Get-SummaryReport {
         'RouteCheck' = 'RouteCheck 验证记录'
         'SpeechCheck' = 'SpeechCheck 验证记录'
         'LifecycleCheck' = 'LifecycleCheck 验证记录'
+        'TeleportCheck' = 'TeleportCheck 验证记录'
     }
     $result = [pscustomobject]@{
         Kind = $Tool
@@ -1189,7 +1419,7 @@ function Get-SummaryReport {
             [void]$problems.Add("自测汇总的工具目录不是本轮副本：$($result.ToolDir)")
         }
     }
-    elseif ($null -ne $ExpectedToolDir -and $ExpectedToolDir -ne '' -and $Tool -in @('SpeechCheck', 'LifecycleCheck')) {
+    elseif ($null -ne $ExpectedToolDir -and $ExpectedToolDir -ne '' -and $Tool -in @('SpeechCheck', 'LifecycleCheck', 'TeleportCheck')) {
         $result.ToolDirOk = $false
         [void]$problems.Add('自测汇总缺少工具目录。')
     }

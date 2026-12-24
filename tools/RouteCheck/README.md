@@ -46,7 +46,7 @@ dotnet run --project tools\RouteCheck\RouteCheck.csproj
 | 退出状态 | 含义 |
 |---|---|
 | `0` | 通过：没有失败，也没有警告。 |
-| `2` | 仅有已知异常或警告：没有新增失败；可能只有已知问题（例如当前两条未加载路线）或几何/结构警告。任何警告（包括完全重复路线）都会使退出状态至少为 2。 |
+| `2` | 仅有已知异常或警告：没有新增失败；可能只有已知问题（例如同坐标路线按设计跳过）或几何/结构警告。任何警告（包括完全重复路线）都会使退出状态至少为 2。 |
 | `3` | 发现新增异常：存在不在 `known-issues.json` 中的失败（加载失败、端点匹配失败、单向限制失效、边界测试失败、合法性失败、原始路线为空或实际加载为零等）。 |
 | `4` | 工具执行失败：数据文件无法读取/JSON 损坏、源码提取或编译失败、文件缺失、参数错误等。`run.bat` 把构建/提取失败也映射为 4。 |
 
@@ -56,13 +56,13 @@ dotnet run --project tools\RouteCheck\RouteCheck.csproj
 
 ## 正式源码复用方式
 
-检查不另写一套简化版路线解析/匹配算法。构建前由 `Extract-ModSources.ps1` 从正式源码中**按类名、方法名和完整签名**提取下列真实代码，写入 `generated\ModSources.g.cs` 并参与编译（不依赖行号，不修改正式源码）：
+检查不另写一套简化版路线解析/匹配算法。构建前由 `Extract-ModSources.ps1` 从正式源码中**按类名、方法名和完整签名**提取下列真实代码，写入 `generated\ModSources.g.cs` 并参与编译（不依赖行号，不修改正式源码）；其中 `BundledPathReader.cs` 由项目直接链接编译，不复制实现：
 
-- `csharp\WkAccess\BM\Navigation\RouteFollower.cs`
+- `csharp\WkAccess\BM\Navigation\RouteFollower.cs` 与 `csharp\WkAccess\BM\Navigation\RouteFollower.Matching.cs`（同一 partial 类；提取器在所有职责文件中定位，缺失或重复定义都停止）
   - 嵌套类 `CachedPath`
   - 字段 `_bundledPaths` 与常量 `CacheMatchCm`、`CacheMatchZCm`、`CacheGateRatio`、`CacheMinGateCm`
   - 字段 `_bundledLoaded`
-  - 方法 `ParsePathFile(string filePath)`
+  - 方法 `ParsePathFile(string filePath)`：保留原名和签名，只做单行转发，实际读取由 `BundledPathReader.cs` 完成
   - 方法 `LoadBundledPaths()`：提取并编译真实方法体，工具实际调用它来把解析结果加入 `_bundledPaths`（不是由工具自行填充集合）
   - 方法 `TryCacheRoute(FVector origin, FVector goal, out List<FVector> path)`
   - 方法 `EndpointHit(FVector a, FVector b)` 与 `EndpointHit(FVector a, FVector b, float gateCm)`
@@ -74,10 +74,15 @@ dotnet run --project tools\RouteCheck\RouteCheck.csproj
   - `TryCacheRoute` 提取后在 `path = new List<FVector>(best.Points);` 之前插入两行观察赋值，记录本次实际选中的 `CachedPath` 与方向；只观察选择结果，不改变选择逻辑。工具用它核对“真实选中的是不是预期路线”。
 - `csharp\WkAccess\BM\Navigation\AreasData.cs`
   - 嵌套类 `JsonParser`
+- `csharp\WkAccess\BM\Navigation\BundledPathReader.cs`
+  - 直接链接进 RouteCheck 编译，提供实际的 `BundledPathReader.ParsePathFile(string filePath)` 读取实现；不另存解析器或路线缓存。
+  - 提取器会核对 `RouteFollower.ParsePathFile` 只转发到 `BundledPathReader.ParsePathFile(filePath)`，并核对新文件存在、声明 partial 类、包含读取方法、真实调用 `File.ReadAllText` 和 `AreasData.JsonParser`；新文件缺失或转发中混入业务规则时停止构建。来源清单记录新文件 SHA-256。
 
 构建时如果哪个类、方法、签名找不到，或加载入口校验不通过，`Extract-ModSources.ps1` 会以中文报错并返回非零，构建停止，不会带着旧代码或缺代码继续检查。提取器开始时会先删除旧生成文件，失败后不会留下旧文件给后续编译/运行误用。运行时再用反射按方法名和参数类型调用这些提取成员；缺少任何一个也会作为“工具执行失败”退出。
 
-正式数据统计（原始路线数、未加载原因等）使用独立的 .NET JSON 解析器读取原始文件，再与模组实际 `ParsePathFile` 的结果逐条对照；对照不上会明确报错，而不是悄悄按独立解析结果冒充模组结果。
+正式数据统计使用独立的 .NET JSON 解析器读取原始文件，再与模组实际 `LoadBundledPaths` 的结果逐条对照。检查按身份找回原始条目，再核对可加载条目的相对顺序。输入文件可以重新排序，读取器自行调换顺序会报错。
+
+读取自测还会在三个独立副本里故意调换两条结果、忽略起终点的高度差、错误要求接力路线必须有 `points` 字段。每个副本都要编译成功、保持原有正反向匹配统计，且由对应的读取检查报出新增异常。只改变高度的两点应保留，平面长度为零。省略 `points` 和提供空数组分别验证。
 
 ## 模拟的游戏环境
 
@@ -86,7 +91,7 @@ dotnet run --project tools\RouteCheck\RouteCheck.csproj
 - `WkAccess.BM.GameState.CurrentMapName`：正式模组里是只读属性；离线检查需要一个可写的“当前地图名”来驱动 `TryCacheRoute` 的地图过滤。
 - `WkAccess.BM.Navigation.FVector`：只保留 `X/Y/Z` 三个字段和三参数构造函数。
 
-没有引入任何 Unreal/游戏宿主类型。`LoadBundledPaths` 所需的 `BundledPathFile`（可指向临时/正式路线文件）、`BundledNarrowFile`、`A11yLog` 和 `NarrowCenterline`/`ParseNarrowFile` 也由最小离线替身提供。检查边界条件时构造的路线数据写在系统临时目录，用完即删，不写入正式路线文件。
+没有引入任何 Unreal/游戏宿主类型。`LoadBundledPaths` 所需的 `BundledPathFile`（可指向临时/正式路线文件）、`BundledNarrowFile`、`A11yLog` 和 `NarrowCenterline`/`ParseNarrowFile` 也由最小离线替身提供。检查边界条件时构造的路线数据写在系统临时目录，用完即删，不写入正式路线文件。`BundledPathFile` 和 `BundledNarrowFile` 可指向临时文件；`A11yLog`、`ParseNarrowFile` 和 `NarrowCenterline.SetLines` 的替身会记录调用、日志和顺序，用来核对主路线先加入、窄桥随后调用，以及窄桥异常时主路线保留。
 
 ## 检查内容
 
@@ -96,7 +101,8 @@ dotnet run --project tools\RouteCheck\RouteCheck.csproj
 4. **反向端点匹配**：对所有双向折线路线做反向测试，确认得到反向排列的路径点，并同样按身份、方向、实际路径三项检查。
 5. **单向路线限制**：对 `oneway=true` 的路线同时做单条路线隔离测试和完整路线库测试；反向不得复用本单向路线，若命中其他合法返回路线则单独记录，不算单向失效。识别路线身份时同时限定当前地图、核对路径方向与单向限制；在判断“无法唯一确定”之前，先按当前查询方向、端点闸门和单向限制筛掉不可能被 `TryCacheRoute` 返回的候选，被排除的候选不会制造歧义。同一路径仍有多条可能被返回的同地图路线时，报告会明确写“无法唯一确定”，不会随便取第一条，也不会把别的地图路线当成当前地图的返回路线。
 6. **高度差与边界条件**：独立构造临时数据，测试平面距离内/外、高差内/外、恰好临界值、同平面不同楼层、短路线动态闸门、不同地图、2 点/1 点/空路径点列表等。
-7. **工具自身验证**：见下节。
+7. **文件读取与回放**：直接解析与正式加载入口使用同一批合成文件，逐项核对文件不存在、空文件、空数组、损坏/截断 JSON、非法节点、缺图名、无点/单点/两点/多点、重复名称、顺序变化、缺坐标、坐标类型错误、负数和小数、仅高度不同、单向真假值和非布尔值、仅接力、路径点与接力点并存、同坐标附合法接力点；同时核对返回、异常、日志、缓存、首次加载和重复调用、窄桥调用顺序。用实际 `TryCacheRoute` 回放正向、反向、单向拒绝、同平面多层、相邻路线竞争和连续换目标，逐段记录地图、起终点、候选、最终路线/方向和点列。回放只到端点匹配选中路线，不代表实际导航走完全程。
+8. **工具自身验证**：见下节。
 
 ## 报告与自测
 
@@ -114,7 +120,7 @@ tools\RouteCheck\reports\路线检查报告.txt
 powershell -NoProfile -ExecutionPolicy Bypass -File tools\RouteCheck\Tests\run-self-tests.ps1
 ```
 
-脚本会构建工具、连续运行正式数据两次并比较结果，并用临时数据/临时副本验证：缺失坐标、错误单向路线、合法返回路线、高度超限、文件损坏、空路线库、原始非空但加载为零、正式数据副本注入新增错误、已知与新增混合统计（使用自造临时路线与临时已知清单，不依赖正式数据健康状态）、跨地图相同几何路线身份、同地图多条合法候选无法唯一确定、重复单向去程候选不制造歧义、共享路径点但端点不同的两种排序、输出文件与输入/已知清单相同及目录跳转/目录联接/硬链接别名、经目录联接覆盖受保护目录内已有文件、仓库外硬链接覆盖受保护目录已有文件、禁止向受保护目录输出、加载入口移除解析调用/移除加入集合/解析调用被注释/清空解析结果/重新赋值解析结果/改加其他集合、源码签名变化等。还会用 `Tests\Fixtures` 的六份样本（single、mirror-offset、mirror-offset-swapped、mirror-equal、legitimate、duplicate）验证路线身份/方向/路径，并分别在三个独立源码副本中注入“跳过反转”“删除中间点”“中间点 Z 加 1”故障，确认返回路径点数、顺序和每个坐标都被实际核对。还会确认未启动游戏也能运行、核对正式数据文件 SHA256 和 `csharp\WkAccess` 的 git 状态前后不变。另有元测试在临时 git 仓库中分别验证：正式数据副本追加新增错误、默认数据为空数组、默认数据损坏；确认工具自身测试、正式数据检查、最终验收和脚本退出状态的区分，且空数组追加路线不产生前导逗号。所有运行结果保存在：
+脚本会构建工具、连续运行正式数据两次并比较结果，并用临时数据/临时副本验证：缺失坐标、错误单向路线、合法返回路线、高度超限、文件损坏、空路线库、原始非空但加载为零、正式数据副本注入新增错误、已知与新增混合统计（使用自造临时路线与临时已知清单，不依赖正式数据健康状态）、跨地图相同几何路线身份、同地图多条合法候选无法唯一确定、重复单向去程候选不制造歧义、共享路径点但端点不同的两种排序、输出文件与输入/已知清单相同及目录跳转/目录联接/硬链接别名、经目录联接覆盖受保护目录内已有文件、仓库外硬链接覆盖受保护目录已有文件、禁止向受保护目录输出、加载入口移除解析调用/移除加入集合/解析调用被注释/清空解析结果/重新赋值解析结果/改加其他集合、源码签名变化、新读取文件缺失、转发调用被注释、转发混入业务规则、新读取文件变化后来源指纹变化等。还会用 `Tests\Fixtures` 的六份样本（single、mirror-offset、mirror-offset-swapped、mirror-equal、legitimate、duplicate）验证路线身份/方向/路径，并分别在三个独立源码副本中注入“跳过反转”“删除中间点”“中间点 Z 加 1”故障，确认返回路径点数、顺序和每个坐标都被实际核对。还会确认未启动游戏也能运行、核对正式数据文件 SHA256 和 `csharp\WkAccess` 的 git 状态前后不变。另有元测试在临时 git 仓库中分别验证：正式数据副本追加新增错误、默认数据为空数组、默认数据损坏；确认工具自身测试、正式数据检查、最终验收和脚本退出状态的区分，且空数组追加路线不产生前导逗号。所有运行结果保存在：
 
 ```text
 tools\RouteCheck\reports\verification\
@@ -124,7 +130,7 @@ tools\RouteCheck\reports\verification\
 
 ## 已知问题清单
 
-`known-issues.json` 当前只登记了 v1.8.5 的两条已知未加载路线（第 248 条与第 260 条，均为只有 2 个路径点）。它们按身份信息匹配，不按原始编号写死：
+`known-issues.json` 当前登记了 1 条已知跳过路线。褐铁战车 → 灰烬林-春秋寨已经是有效的两点折线，不再列为问题。红孩儿 → 夜叉王仍按设计跳过，因为两站坐标完全相同，不能作为可行走折线。清单按身份信息匹配，不按原始编号写死：
 
 - 地图 `HYS_PersistentLevel`；
 - 起终点坐标；
@@ -164,6 +170,7 @@ RouteCheck/
 ## 暂未覆盖
 
 - 游戏内实际 NavMesh 寻路、导航跟随和实机路线可走性（需要启动游戏）。
+- 从文件读取到 `TryCacheRoute` 选中为止的本批复放不代表完整导航跟随；`StartFollowTo`、`FollowMain`、`FollowStep`、`FinishFollow` 的坐标、时间、剧情恢复、窄桥、换层、偏离重算、到达和停止重启回放要在下一批移动相应逻辑前建立。
 - 路线规划器 `RoutePlanner` 的完整自动化测试（任务书明确本次暂不要求）。
 - 接力点路线的实际分段导航（当前离线环境无法模拟游戏寻路）。
 - 读屏播报与实机交互。

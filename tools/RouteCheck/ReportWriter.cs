@@ -25,16 +25,19 @@ internal static class ReportWriter
         sb.AppendLine($"仓库版本：{version}");
         sb.AppendLine($"数据文件位置：{a.DataPath}");
         sb.AppendLine($"数据文件 SHA256：{a.DataSha256}");
-        sb.AppendLine("正式源码复用：构建前按类名、方法名和方法签名从正式源码提取并编译，未重写简化算法。");
-        sb.AppendLine("  提取自 RouteFollower.cs：CachedPath、_bundledPaths、_bundledLoaded、CacheMatchCm/CacheMatchZCm/CacheGateRatio/CacheMinGateCm、");
-        sb.AppendLine("    ParsePathFile、LoadBundledPaths、TryCacheRoute、EndpointHit（两个重载）、EndpointGateCm、DistanceCm、Num");
+        sb.AppendLine("正式源码复用：构建前按类名、方法名和方法签名从正式源码提取并编译；读取实现直接链接，未重写简化算法。");
+        sb.AppendLine("  提取自 RouteFollower.cs / RouteFollower.Matching.cs：CachedPath、_bundledPaths、_bundledLoaded、CacheMatchCm/CacheMatchZCm/CacheGateRatio/CacheMinGateCm、");
+        sb.AppendLine("    ParsePathFile（仅单行转发）、LoadBundledPaths、TryCacheRoute、EndpointHit（两个重载）、EndpointGateCm、DistanceCm、Num");
+        sb.AppendLine("  读取实现 BundledPathReader.cs：直接链接参加编译；RouteFollower.ParsePathFile(string filePath) 只转发到 BundledPathReader.ParsePathFile(filePath)。");
         sb.AppendLine("  LoadBundledPaths 是真实调用的加载入口：它把 ParsePathFile 的结果加入 _bundledPaths；工具直接读取该入口实际加载结果。");
         sb.AppendLine("  TryCacheRoute 提取后在路径结果赋值前记录实际选中的 CachedPath 与方向（只加观察字段，不改变选择逻辑）。");
         sb.AppendLine("  提取自 AreasData.cs：JsonParser");
         sb.AppendLine($"  RouteFollower.cs SHA256：{a.RouteFollowerSha256}");
+        sb.AppendLine($"  RouteFollower.Matching.cs SHA256：{a.MatchingSha256}");
         sb.AppendLine($"  AreasData.cs SHA256：{a.AreasDataSha256}");
+        sb.AppendLine($"  BundledPathReader.cs SHA256：{a.BundledPathReaderSha256}");
         sb.AppendLine($"  源码提取清单：{a.ExtractionManifest}");
-        sb.AppendLine("游戏环境模拟：GameState.CurrentMapName（可写静态属性）、FVector（仅 X/Y/Z 与构造函数）、BundledPathFile 路径、A11yLog、NarrowCenterline/ParseNarrowFile 空实现。");
+        sb.AppendLine("游戏环境模拟：GameState.CurrentMapName（可写静态属性）、FVector（仅 X/Y/Z 与构造函数）、路线和窄桥文件路径、A11yLog 记录、NarrowCenterline/ParseNarrowFile 观测替身。");
         sb.AppendLine();
 
         WriteBasicStatistics(sb, a);
@@ -209,7 +212,7 @@ internal static class ReportWriter
     {
         sb.AppendLine("六、高度差与边界条件");
         sb.AppendLine();
-        sb.AppendLine($"使用独立构造的临时测试数据（不写入正式路线文件），共 {a.BoundaryTotal} 项，通过 {a.BoundaryPass} 项，失败 {a.BoundaryTotal - a.BoundaryPass} 项。");
+        sb.AppendLine($"使用独立构造的合成样例、正式库逐条对照、读取入口观测和临时回放（不写入正式路线文件），共 {a.BoundaryTotal} 项，通过 {a.BoundaryPass} 项，失败 {a.BoundaryTotal - a.BoundaryPass} 项。");
         foreach (var r in a.Log.Records.Where(r => r.Name.StartsWith("边界测试", StringComparison.Ordinal)))
         {
             string status = r.Status == CheckStatus.Pass ? "通过" : "失败";

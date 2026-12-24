@@ -63,7 +63,8 @@ public static class BannerHold
     /// <summary>横幅要开口了（<c>DefeatBannerSpeaker</c> 唯一调用点）：关闸 + 念这一句 + 念完放行。</summary>
     public static void SpeakBanner(string text)
     {
-        if (string.IsNullOrEmpty(text)) return;
+        var session = PassiveSpeech.Current;
+        if (!session.Alive || string.IsNullOrEmpty(text)) return;
 
         // 设置菜单的静音闸口径**照旧优先**：开着时横幅照样不出声、照样留痕（与改动前一致）。
         // 不能因为改成直连就绕过它——那会把"菜单里全静音"这条现有承诺弄坏。
@@ -77,6 +78,7 @@ public static class BannerHold
         bool mark;
         lock (_lock)
         {
+            if (!session.Alive) return;
             gen = ++_gen;
             _holding = true;
             _pageMode = false;
@@ -85,11 +87,10 @@ public static class BannerHold
             _estMs = A11yTolk.EstimateSpeechMs(text);
             ArmGuardLocked(gen, _estMs + GuardSlackMs, "护栏超时（既没哨子也没页面收起）");
             mark = MarkReady();
+            A11yTolk.BeginHold();
+            PassiveSpeech.SetBannerHold(true);
+            NvdaDirect.YieldToPriority = true;
         }
-
-        A11yTolk.BeginHold();                 // 主动播报闸
-        PassiveSpeech.SetBannerHold(true);    // 被动通道闸（它绕过 A11yTolk 直接开口，必须单独堵）
-        NvdaDirect.YieldToPriority = true;    // 别人卡在"被掐了就重发"循环里的那一条立刻收手
 
         A11yLog.Info($"{Prefix} 🔒 关闸：横幅开口期间任何播报排队等（这一句=\"{Head(text)}\"）"
                      + $"｜放行判据={(mark ? "NVDA 哨子回调（真念完）" : "页面 24 收起（哨子通道不可用）")}"
@@ -99,6 +100,7 @@ public static class BannerHold
         {
             // 哨子通道没就绪：可能就是"这次会话还没被动播报过、探测还没跑"。顺手把探测踢起来
             // （后台线程做，见 PassiveSpeech.EnsureDirectProbe），本局仍走退化路线，下一次横幅能吃到哨子。
+            if (!session.Alive) return;
             if (A11yTolk.IsNvdaReader()) PassiveSpeech.EnsureDirectProbe();
             SpeakNoMark(text, gen);
             return;
@@ -130,7 +132,9 @@ public static class BannerHold
         if (hit) Release(gen, "页面 24 收起（游戏事件）");
     }
 
-    /// <summary>热重载/卸载（<c>ModMain.DeInit</c>）：撤掉闸、丢掉压着的、废止所有在飞回调。</summary>
+    /// <summary>热重载/卸载（<c>ModMain.DeInit</c>）：撤掉主动播报闸、丢掉压着的、废止所有在飞回调。
+    /// 被动播报闸**保持关闭**：随后执行的 <see cref="PassiveSpeech.Stop"/> 会丢弃旧队列并停线程；
+    /// 若在这里开闸，后台线程会在卸载途中把旧引导送出去。</summary>
     public static void Stop()
     {
         lock (_lock)
@@ -140,10 +144,9 @@ public static class BannerHold
             _pageSeen = false;
             _gen++;
             DisposeTimersLocked();
+            NvdaDirect.YieldToPriority = false;
+            A11yTolk.AbandonHold("mod 卸载");
         }
-        NvdaDirect.YieldToPriority = false;
-        PassiveSpeech.SetBannerHold(false);
-        A11yTolk.AbandonHold("mod 卸载");
     }
 
     // ── 内部 ──────────────────────────────────────────────────────────
@@ -165,9 +168,12 @@ public static class BannerHold
             // 顺序要紧：先把"这次掐断是横幅干的"记在被动通道账上（此刻它那条还在飞），
             // 再 cancelSpeech。反过来的话，它可能已经读完账（记成"哨子没响也没人抢断"），
             // 连着三次就会把整条哨子通道误停用。
+            bool CurrentBanner() => gen == Volatile.Read(ref _gen) && !PassiveSpeech.IsStopped;
+            if (!CurrentBanner()) return;
             PassiveSpeech.NotifyBannerInterrupt();
+            if (!CurrentBanner()) return;
             NvdaDirect.CancelSpeech();
-            var r = NvdaDirect.SpeakWithEndMark(text, out elapsed, out err, out attempts);
+            var r = NvdaDirect.SpeakWithEndMark(text, out elapsed, out err, out attempts, CurrentBanner);
             marked = r == NvdaDirect.SpeakResult.Marked;
             if (!marked)
             {
@@ -196,6 +202,7 @@ public static class BannerHold
     static void SpeakNoMark(string text, int gen)
     {
         EnterPageMode(gen);
+        if (gen != Volatile.Read(ref _gen) || PassiveSpeech.IsStopped) return;
         try { A11yTolk.Speak(text, interrupt: true, bypassBannerHold: true); }
         catch (Exception ex) { A11yLog.Warning($"{Prefix} 横幅开口异常：{ex.Message}"); }
     }
@@ -234,10 +241,11 @@ public static class BannerHold
             _pageMode = false;
             _pageSeen = false;
             DisposeTimersLocked();
+            // 校验与放行不能跨过 Stop 或新横幅。旧回调只释放本轮的两道闸。
+            NvdaDirect.YieldToPriority = false;
+            PassiveSpeech.SetBannerHold(false);
+            A11yTolk.EndHold(reason);
         }
-        NvdaDirect.YieldToPriority = false;
-        PassiveSpeech.SetBannerHold(false);
-        A11yTolk.EndHold(reason);
     }
 
     /// <summary>一次性主护栏表（只在锁内调；可重挂，重挂即换判据）。</summary>

@@ -221,6 +221,52 @@ public static class SelfTests
             t04AfterStop.ExitCode == 3 && t04AfterStop.NewIssues.Any(n => n.Code == "OLD_TASK_AFTER_STOP"),
             t04AfterStop.Status);
 
+        // ── T05 ──────────────────────────────────────────────────────────────
+        var t05Baseline = CheckCase("T05", BuildT05());
+        Check("T05 备用线程到游戏帧的普通/慢任务交接通过",
+            Healthy(t05Baseline), t05Baseline.Status.ToString());
+        var t05Extra = CheckCase("T05", BuildT05(extraPumpTick: true));
+        Check("T05 首帧前多一次正常回调只改变动态记录",
+            Healthy(t05Extra) && t05Baseline.StableLines.SequenceEqual(t05Extra.StableLines)
+            && !t05Baseline.DynamicLines.SequenceEqual(t05Extra.DynamicLines),
+            $"常规={t05Baseline.Status}，额外一次={t05Extra.Status}");
+        var t05NoPump = CheckCase("T05", BuildT05(noPump: true));
+        Check("T05 备用线程未接管判为新增",
+            t05NoPump.ExitCode == 3 && t05NoPump.NewIssues.Any(n => n.Code == "PUMP_NOT_TAKEN_OVER"),
+            t05NoPump.Status + "；新增=" + string.Join(",", t05NoPump.NewIssues.Select(n => n.Code)));
+        var t05Early = CheckCase("T05", BuildT05(pumpEarly: true));
+        Check("T05 备用线程在静默阈值前执行判为新增",
+            t05Early.ExitCode == 3 && t05Early.NewIssues.Any(n => n.Code == "FALLBACK_TOO_EARLY"),
+            t05Early.Status);
+        var t05Missed = CheckCase("T05", BuildT05(normalMissed: true));
+        Check("T05 首帧没有接手普通任务判为新增",
+            t05Missed.ExitCode == 3 && t05Missed.NewIssues.Any(n => n.Code == "NORMAL_HANDOFF_MISSED"),
+            t05Missed.Status);
+        var t05Duplicated = CheckCase("T05", BuildT05(normalDuplicated: true));
+        Check("T05 首帧普通任务重复执行判为新增",
+            t05Duplicated.ExitCode == 3 && t05Duplicated.NewIssues.Any(n => n.Code == "NORMAL_HANDOFF_DUPLICATED"),
+            t05Duplicated.Status);
+        var t05Overlap = CheckCase("T05", BuildT05(slowOverlap: true));
+        Check("T05 慢任务被重复进入判为新增",
+            t05Overlap.ExitCode == 3 && t05Overlap.NewIssues.Any(n => n.Code == "SLOW_TASK_OVERLAP"),
+            t05Overlap.Status + "；新增=" + string.Join(",", t05Overlap.NewIssues.Select(n => n.Code)));
+        var t05Continue = CheckCase("T05", BuildT05(pumpContinues: true));
+        Check("T05 交接后备用线程继续触发任务判为新增",
+            t05Continue.ExitCode == 3 && t05Continue.NewIssues.Any(n => n.Code == "PUMP_CONTINUED_AFTER_HANDOFF")
+            && t05Continue.NewIssues.Any(n => n.Code == "BACKUP_NOT_EXITED"),
+            t05Continue.Status + "；新增=" + string.Join(",", t05Continue.NewIssues.Select(n => n.Code)));
+        var t05Wrong = CheckCase("T05", BuildT05(wrongThread: true));
+        Check("T05 交接后任务不在游戏线程判为新增",
+            t05Wrong.ExitCode == 3 && t05Wrong.NewIssues.Any(n => n.Code == "WRONG_THREAD"),
+            t05Wrong.Status);
+        var t05Join = CheckCase("T05", BuildT05(joinFails: true));
+        Check("T05 备用线程未退出判为新增",
+            t05Join.ExitCode == 3 && t05Join.NewIssues.Any(n => n.Code == "BACKUP_NOT_EXITED"),
+            t05Join.Status);
+        Check("T05 备用线程接管等待未等满不能判为新增",
+            CheckCase("T05", BuildT05(incompletePumpWait: true)).ToolFailure,
+            CheckCase("T05", BuildT05(incompletePumpWait: true)).Error);
+
         output.WriteLine($"自测通过 {pass} 项，失败 {fail} 项。");
         return fail == 0 ? 0 : 4;
     }
@@ -658,6 +704,186 @@ public static class SelfTests
             }
             b.Add("frame-after", "F" + i, round: 2, data: Counts("T04-old", oldCount, "T04-new", newCount));
         }
+        return b.Finish();
+    }
+
+    static List<EventRecord> BuildT05(
+        bool noPump = false,
+        bool incompletePumpWait = false,
+        bool pumpEarly = false,
+        bool normalMissed = false,
+        bool normalDuplicated = false,
+        bool slowOverlap = false,
+        bool pumpContinues = false,
+        bool wrongThread = false,
+        bool joinFails = false,
+        bool extraPumpTick = false)
+    {
+        var b = new EvList("T05");
+        int normalCompleted = 0, slowCompleted = 0;
+        long execution = 0;
+
+        long Start(string task, int threadId, string threadName, double ms, bool blocked = false, bool overlap = false)
+        {
+            execution++;
+            b.Add("callback-start", task, ms: ms, threadId: threadId, threadName: threadName,
+                data: D(("execution", I(execution)), ("blocked", B(blocked)), ("overlap", B(overlap))));
+            return execution;
+        }
+
+        void End(string task, int threadId, string threadName, double ms, long id, bool blocked = false, bool overlap = false)
+        {
+            if (task == "T05-normal") normalCompleted++;
+            else slowCompleted++;
+            b.Add("callback-end", task, ms: ms, threadId: threadId, threadName: threadName,
+                data: D(("execution", I(id)), ("blocked", B(blocked)), ("overlap", B(overlap))));
+        }
+
+        void OnFrame(string frameName, double calledAtMs, double returnedAtMs, double ms)
+        {
+            b.Add("call", "onFrame", ms: ms,
+                data: D(
+                    ("frame", frameName),
+                    ("phase", frameName == "Handoff" ? "handoff" : "afterHandoff"),
+                    ("calledAtMs", calledAtMs.ToString("0.###", CultureInfo.InvariantCulture)),
+                    ("returnedAtMs", returnedAtMs.ToString("0.###", CultureInfo.InvariantCulture))));
+        }
+
+        void State(string name, double ms, string mode, int activeNormal, int activeSlow, int activeTotal, long blockedExecution)
+        {
+            b.Add("state", name, ms: ms,
+                data: D(
+                    ("mode", mode),
+                    ("normalCompleted", I(normalCompleted)),
+                    ("slowCompleted", I(slowCompleted)),
+                    ("activeNormal", I(activeNormal)),
+                    ("activeSlow", I(activeSlow)),
+                    ("activeTotal", I(activeTotal)),
+                    ("maxNormal", "1"),
+                    ("maxSlow", "1"),
+                    ("maxTotal", "2"),
+                    ("blockedExecution", I(blockedExecution))));
+        }
+
+        b.Add("call", "reset", ms: 1, data: D(
+            ("phase", "required"), ("statement", "GameFrameTick.Reset();"), ("line", "81"),
+            ("startedAtMs", "0"), ("returnedAtMs", "1")));
+        b.Add("state", "hookMounted", ms: 2, data: D(("value", "true")));
+        b.Add("register", "T05-normal", ms: 3, data: D(("intervalMs", I(ScenarioRunner.T05NormalIntervalMs))));
+        b.Add("register", "T05-slow", ms: 4, data: D(("intervalMs", I(ScenarioRunner.T05SlowIntervalMs))));
+        b.Add("call", "startDriver", ms: 100, data: D(
+            ("phase", "required"), ("statement", "GameFrameTick.StartDriver();"), ("line", "426"),
+            ("startedAtMs", "99"), ("returnedAtMs", "100")));
+
+        if (noPump || incompletePumpWait)
+        {
+            double waited = incompletePumpWait ? 1000 : ScenarioRunner.T05PumpWaitMs;
+            b.Add("wait", "pumpReady", ms: 100 + waited, data: D(
+                ("found", "false"),
+                ("limitMs", I(ScenarioRunner.T05PumpWaitMs)),
+                ("waitedMs", waited.ToString("0.###", CultureInfo.InvariantCulture)),
+                ("startReturnedMs", "100"),
+                ("thresholdMs", I(_facts.SilentThresholdMs))));
+            b.Add("state", "complete", ms: 100 + waited + 1,
+                data: D(("phase", "pump-wait"), ("normalCompleted", "0"), ("slowCompleted", "0")));
+            b.Add("cleanup", "stopPump");
+            b.Add("cleanup", "reset");
+            return b.Finish();
+        }
+
+        double first = pumpEarly ? 5000 : 10500;
+        long n1 = Start("T05-normal", 5, PumpThreadName, first);
+        End("T05-normal", 5, PumpThreadName, first + 10, n1);
+        long s1 = Start("T05-slow", 5, PumpThreadName, first + 15);
+        End("T05-slow", 5, PumpThreadName, first + 20, s1);
+        long n2 = Start("T05-normal", 5, PumpThreadName, first + 40);
+        End("T05-normal", 5, PumpThreadName, first + 50, n2);
+        b.Add("wait", "pumpReady", ms: first + 100, data: D(
+            ("found", "true"),
+            ("limitMs", I(ScenarioRunner.T05PumpWaitMs)),
+            ("waitedMs", (first + 100 - 100).ToString("0.###", CultureInfo.InvariantCulture)),
+            ("startReturnedMs", "100"),
+            ("thresholdMs", I(_facts.SilentThresholdMs))));
+        State("pumpConfirmed", first + 110, "pump", 0, 0, 0, 0);
+        b.Add("state", "slowArmed", ms: first + 120, data: D(("armed", "true")));
+        if (extraPumpTick)
+        {
+            long extra = Start("T05-normal", 5, PumpThreadName, first + 140);
+            End("T05-normal", 5, PumpThreadName, first + 150, extra);
+        }
+
+        double blockMs = first + 200;
+        long blockedId = Start("T05-slow", 5, PumpThreadName, blockMs, blocked: true);
+        b.Add("wait", "slowEntry", ms: blockMs + 0.5, data: D(
+            ("found", "true"), ("limitMs", I(ScenarioRunner.T05SlowEntryWaitMs)), ("waitedMs", "100")));
+        State("beforeHandoff", blockMs + 160, "pump", 0, 1, 1, blockedId);
+
+        b.Add("frame-before", "Handoff", ms: blockMs + 170,
+            data: Counts("T05-normal", normalCompleted, "T05-slow", slowCompleted));
+        double callbackAt = blockMs + 180;
+        if (!normalMissed)
+        {
+            int times = normalDuplicated ? 2 : 1;
+            for (int i = 0; i < times; i++)
+            {
+                long id = Start("T05-normal", 1, MainThreadName, callbackAt + i * 10);
+                End("T05-normal", 1, MainThreadName, callbackAt + i * 10 + 5, id);
+            }
+        }
+        if (slowOverlap)
+        {
+            long id = Start("T05-slow", 1, MainThreadName, callbackAt + 15, blocked: false, overlap: true);
+            End("T05-slow", 1, MainThreadName, callbackAt + 25, id, blocked: false, overlap: true);
+        }
+        OnFrame("Handoff", blockMs + 170, blockMs + 210, blockMs + 205);
+        b.Add("frame-after", "Handoff", ms: blockMs + 215,
+            data: Counts("T05-normal", normalCompleted, "T05-slow", slowCompleted));
+        State("afterHandoff", blockMs + 220, "game-frame", 0, 1, 1, blockedId);
+        State("postHandoffWait", blockMs + 330, "game-frame", 0, 1, 1, blockedId);
+        b.Add("state", "slowRelease", ms: blockMs + 340,
+            data: D(("blockedExecution", I(blockedId)), ("releasedAtMs", "10900")));
+
+        End("T05-slow", 5, PumpThreadName, blockMs + 350, blockedId, blocked: true);
+        b.Add("wait", "slowEnded", ms: blockMs + 360, data: D(
+            ("found", "true"), ("limitMs", I(ScenarioRunner.T05SlowEndWaitMs)), ("waitedMs", "10")));
+        State("afterSlowEnd", blockMs + 370, "game-frame", 0, 0, 0, blockedId);
+
+        if (pumpContinues)
+        {
+            long id = Start("T05-normal", 5, PumpThreadName, blockMs + 430);
+            End("T05-normal", 5, PumpThreadName, blockMs + 440, id);
+        }
+        bool joined = !joinFails && !pumpContinues;
+        b.Add("thread-exit", "T05-pump", ms: blockMs + 450, data: D(
+            ("threadObserved", "true"), ("joined", B(joined)),
+            ("pumpThreadId", "5"), ("pumpThreadName", PumpThreadName)));
+
+        double f2 = blockMs + 600;
+        b.Add("frame-before", "F2", ms: f2,
+            data: Counts("T05-normal", normalCompleted, "T05-slow", slowCompleted));
+        long f2n = Start("T05-normal", 1, MainThreadName, f2 + 5);
+        End("T05-normal", 1, MainThreadName, f2 + 10, f2n);
+        int slowThread = wrongThread ? 6 : 1;
+        string slowThreadName = wrongThread ? "OtherWorker" : MainThreadName;
+        long f2s = Start("T05-slow", slowThread, slowThreadName, f2 + 15);
+        End("T05-slow", slowThread, slowThreadName, f2 + 20, f2s);
+        OnFrame("F2", f2, f2 + 25, f2 + 24);
+        b.Add("frame-after", "F2", ms: f2 + 30,
+            data: Counts("T05-normal", normalCompleted, "T05-slow", slowCompleted));
+
+        double f3 = f2 + 150;
+        b.Add("frame-before", "F3", ms: f3,
+            data: Counts("T05-normal", normalCompleted, "T05-slow", slowCompleted));
+        long f3n = Start("T05-normal", 1, MainThreadName, f3 + 5);
+        End("T05-normal", 1, MainThreadName, f3 + 10, f3n);
+        long f3s = Start("T05-slow", 1, MainThreadName, f3 + 15);
+        End("T05-slow", 1, MainThreadName, f3 + 20, f3s);
+        OnFrame("F3", f3, f3 + 25, f3 + 24);
+        b.Add("frame-after", "F3", ms: f3 + 30,
+            data: Counts("T05-normal", normalCompleted, "T05-slow", slowCompleted));
+        State("final", f3 + 180, "game-frame", 0, 0, 0, blockedId);
+        b.Add("cleanup", "stopPump");
+        b.Add("cleanup", "reset");
         return b.Finish();
     }
 }

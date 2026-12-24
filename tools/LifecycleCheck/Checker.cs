@@ -36,6 +36,7 @@ public static class Checker
                 case "T02": CheckT02(events, facts, result); break;
                 case "T03": CheckT03(events, facts, result); break;
                 case "T04": CheckT04(events, facts, result); break;
+                case "T05": CheckT05(events, facts, result); break;
                 default: throw new IncompleteException("没有配置该场景的判定器：" + spec.Id);
             }
             result.ExitCode = result.NewIssues.Count > 0 ? 3 : result.KnownIssues.Count > 0 ? 2 : 0;
@@ -752,5 +753,338 @@ public static class Checker
             $"动态：T04 第一轮 start={start1.Seq}，stop={stop.Seq}，reset2={reset2.Seq}；"
             + $"第一轮 old 回调总数 {oldCallbacks.Count}，停止前 {oldBeforeStop.Count}、停止过程中 {oldCallbacks.Count - oldBeforeStop.Count - oldAfterStop.Count}、返回后 {oldAfterStop.Count}；"
             + $"第二轮开始调用数 {start2.Count}；new 回调总数 {events.Count(e => e.Kind == "callback" && e.Name == "T04-new")}。");
+    }
+
+    static (bool Found, long Limit, double Waited) T05Wait(EventRecord wait, int minimumLimitMs, string what)
+    {
+        bool found = wait.GetBool("found");
+        long limit = wait.GetLong("limitMs", -1);
+        double waited = wait.GetDouble("waitedMs", -1);
+        if (limit < minimumLimitMs)
+            throw new IncompleteException($"{what}的等待上限 {limit}ms 小于 {minimumLimitMs}ms。");
+        if (waited < 0)
+            throw new IncompleteException($"{what}缺少等待时长。");
+        if (!found && waited < limit - 50)
+            throw new IncompleteException($"{what}未等满 {limit}ms（只等了 {Ms(waited)}ms），不能据此判失败。");
+        return (found, limit, waited);
+    }
+
+    static (long Normal, long Slow) T05CheckFrameCounts(
+        IReadOnlyList<EventRecord> events, (EventRecord Before, EventRecord After) frame, string frameName)
+    {
+        long normalBefore = SnapshotValue(frame.Before, "T05-normal");
+        long normalAfter = SnapshotValue(frame.After, "T05-normal");
+        long slowBefore = SnapshotValue(frame.Before, "T05-slow");
+        long slowAfter = SnapshotValue(frame.After, "T05-slow");
+        long normalEndsBefore = events.Count(e => e.Kind == "callback-end" && e.Name == "T05-normal" && e.Seq < frame.Before.Seq);
+        long normalEndsAfter = events.Count(e => e.Kind == "callback-end" && e.Name == "T05-normal" && e.Seq < frame.After.Seq);
+        long slowEndsBefore = events.Count(e => e.Kind == "callback-end" && e.Name == "T05-slow" && e.Seq < frame.Before.Seq);
+        long slowEndsAfter = events.Count(e => e.Kind == "callback-end" && e.Name == "T05-slow" && e.Seq < frame.After.Seq);
+        if (normalBefore != normalEndsBefore || normalAfter != normalEndsAfter
+            || slowBefore != slowEndsBefore || slowAfter != slowEndsAfter)
+            throw new IncompleteException(
+                $"T05 {frameName} 的完成计数与原始 callback-end 记录不一致"
+                + $"（normal {normalBefore}/{normalEndsBefore}->{normalAfter}/{normalEndsAfter}，"
+                + $"slow {slowBefore}/{slowEndsBefore}->{slowAfter}/{slowEndsAfter}）。");
+        return (normalAfter - normalBefore, slowAfter - slowBefore);
+    }
+
+    static bool T05InFrame(EventRecord ev, (EventRecord Before, EventRecord After) frame)
+    {
+        return ev.Seq > frame.Before.Seq && ev.Seq < frame.After.Seq;
+    }
+
+    static void CheckT05(IReadOnlyList<EventRecord> events, RuntimeFacts facts, ScenarioResult result)
+    {
+        var reset = NeedCall(events, "reset", "required", "T05 的 Reset");
+        var hook = NeedHookMounted(events, 0);
+        if (!hook.GetBool("value")) throw new IncompleteException("T05 没有设置 HookMounted=true。");
+        var start = NeedCall(events, "startDriver", "required", "T05 的 StartDriver");
+        if (events.Count(e => e.Kind == "call" && e.Name == "startDriver" && e.Get("phase") == "required") != 1)
+            throw new IncompleteException("T05 的 StartDriver 调用次数不是 1。");
+        if (events.Any(e => e.Kind == "call" && e.Name == "reset" && e.Seq > reset.Seq)
+            || events.Any(e => e.Kind == "call" && e.Name == "stopPump"))
+            throw new IncompleteException("T05 在观察过程中调用了 Reset 或 StopPump，不符合“不停止、不重置”的交接前提。");
+        NeedOne(events, e => e.Kind == "register" && e.Name == "T05-normal", "T05 普通任务登记项");
+        NeedOne(events, e => e.Kind == "register" && e.Name == "T05-slow", "T05 慢任务登记项");
+        int mainThread = events[0].ThreadId;
+        double startReturned = start.GetDouble("returnedAtMs", -1);
+        if (startReturned < 0) throw new IncompleteException("T05 的 StartDriver 记录缺少返回时刻。");
+        double thresholdAt = EarliestFallback(start, facts);
+
+        var waitPump = NeedOne(events, e => e.Kind == "wait" && e.Name == "pumpReady", "T05 备用线程接管等待记录");
+        var pumpWait = T05Wait(waitPump, ScenarioRunner.T05PumpWaitMs, "T05 备用线程接管等待");
+        if (!pumpWait.Found)
+        {
+            if (events.Any(e => e.Kind == "callback-start" && e.Ms <= waitPump.Ms))
+                throw new IncompleteException("T05 记录称备用线程未接管，但原始事件已有任务回调。");
+            result.StableLines.Add(
+                $"T05 阶段A：HookMounted=true、全程无帧；等待 {Ms(pumpWait.Waited)}ms（上限 {pumpWait.Limit}ms）后备用线程仍未执行任何普通/慢任务。");
+            AddNew(result, "PUMP_NOT_TAKEN_OVER",
+                $"T05 在钩子挂接且无帧的情况下，等待 {pumpWait.Limit}ms 后备用线程没有实际执行任务。");
+            result.DynamicLines.Add(
+                $"动态：T05 StartDriver 返回后等待备用线程接管 {Ms(pumpWait.Waited)}ms；阈值 {facts.SilentThresholdMs}ms；"
+                + $"普通任务完成 {events.Count(e => e.Kind == "callback-end" && e.Name == "T05-normal")}、"
+                + $"慢任务完成 {events.Count(e => e.Kind == "callback-end" && e.Name == "T05-slow")}。");
+            return;
+        }
+
+        if (!events.Any(e => e.Kind == "callback-end" && e.Name == "T05-normal" && e.Seq < waitPump.Seq)
+            || !events.Any(e => e.Kind == "callback-end" && e.Name == "T05-slow" && e.Seq < waitPump.Seq))
+            throw new IncompleteException("T05 的备用线程接管等待记录与原始普通/慢任务完成记录不一致。");
+
+        var waitSlow = NeedOne(events, e => e.Kind == "wait" && e.Name == "slowEntry", "T05 慢任务进入等待记录");
+        var slowWait = T05Wait(waitSlow, ScenarioRunner.T05SlowEntryWaitMs, "T05 慢任务进入等待");
+        if (!slowWait.Found)
+        {
+            if (events.Any(e => e.Kind == "callback-start" && e.Name == "T05-slow" && e.Get("blocked") == "true"))
+                throw new IncompleteException("T05 记录称慢任务未进入，但原始事件已有慢任务阻塞开始记录。");
+            result.StableLines.Add(
+                $"T05 阶段A：备用线程已实际执行任务；阶段C：等待 {Ms(slowWait.Waited)}ms 后慢任务仍未进入门闩。");
+            AddNew(result, "SLOW_TASK_NOT_ENTERED",
+                $"T05 在备用线程接管并等待 {slowWait.Limit}ms 后，慢任务没有进入用于交接的门闩。");
+            result.DynamicLines.Add(
+                $"动态：T05 慢任务进入等待上限 {slowWait.Limit}ms，实际等待 {Ms(slowWait.Waited)}ms。");
+            return;
+        }
+
+        var waitSlowEnd = NeedOne(events, e => e.Kind == "wait" && e.Name == "slowEnded", "T05 慢任务结束等待记录");
+        var slowEndWait = T05Wait(waitSlowEnd, ScenarioRunner.T05SlowEndWaitMs, "T05 慢任务结束等待");
+        if (!slowEndWait.Found)
+        {
+            if (events.Any(e => e.Kind == "callback-end" && e.Name == "T05-slow" && e.Get("blocked") == "true"))
+                throw new IncompleteException("T05 记录称慢任务未结束，但原始事件已有阻塞慢任务的结束记录。");
+            result.StableLines.Add(
+                $"T05 阶段C：慢任务已进入门闩，但释放后等待 {Ms(slowEndWait.Waited)}ms 仍未结束。");
+            AddNew(result, "SLOW_TASK_NOT_ENDED",
+                $"T05 释放慢任务门闩后等待 {slowEndWait.Limit}ms，阻塞中的慢任务仍未结束。");
+            result.DynamicLines.Add(
+                $"动态：T05 慢任务结束等待上限 {slowEndWait.Limit}ms，实际等待 {Ms(slowEndWait.Waited)}ms。");
+            return;
+        }
+
+        var handoff = NeedFrame(events, "Handoff", 0);
+        var f2 = NeedFrame(events, "F2", 0);
+        var f3 = NeedFrame(events, "F3", 0);
+        if (!(handoff.After.Seq < f2.Before.Seq && f2.After.Seq < f3.Before.Seq))
+            throw new IncompleteException("T05 的首帧、F2、F3 顺序不正确。");
+        if (!(waitPump.Seq < handoff.Before.Seq && waitSlow.Seq < handoff.Before.Seq
+            && handoff.After.Seq < waitSlowEnd.Seq))
+            throw new IncompleteException("T05 的备用线程接管、慢任务进入、首帧与慢任务结束次序不正确。");
+
+        var onFrames = events.Where(e => e.Kind == "call" && e.Name == "onFrame").ToList();
+        if (onFrames.Count != 3)
+            throw new IncompleteException($"T05 应发送首帧、F2、F3 三次 OnFrame，实际记录 {onFrames.Count} 次。");
+        var onHandoff = NeedOne(events, e => e.Kind == "call" && e.Name == "onFrame" && e.Get("frame") == "Handoff", "T05 首帧调用记录");
+        var onF2 = NeedOne(events, e => e.Kind == "call" && e.Name == "onFrame" && e.Get("frame") == "F2", "T05 F2 调用记录");
+        var onF3 = NeedOne(events, e => e.Kind == "call" && e.Name == "onFrame" && e.Get("frame") == "F3", "T05 F3 调用记录");
+        if (onFrames.Any(e => e.ThreadId != mainThread))
+            throw new IncompleteException("T05 的 OnFrame 不由主线程调用，不能代表游戏线程恢复。");
+        foreach (var (frameName, frame, call) in new[]
+                 {
+                     ("Handoff", handoff, onHandoff),
+                     ("F2", f2, onF2),
+                     ("F3", f3, onF3),
+                 })
+        {
+            if (!(frame.Before.Seq < call.Seq && call.Seq < frame.After.Seq))
+                throw new IncompleteException($"T05 {frameName} 的 OnFrame 调用记录不在前后快照之间。");
+        }
+
+        var statePump = NeedState(events, "pumpConfirmed", 0, "T05 接管确认状态");
+        var stateArmed = NeedState(events, "slowArmed", 0, "T05 慢任务已准备状态");
+        var stateBefore = NeedState(events, "beforeHandoff", 0, "T05 交接前状态");
+        var stateAfter = NeedState(events, "afterHandoff", 0, "T05 交接后状态");
+        var statePost = NeedState(events, "postHandoffWait", 0, "T05 交接后无帧等待状态");
+        var stateRelease = NeedState(events, "slowRelease", 0, "T05 释放慢任务状态");
+        var stateSlowEnd = NeedState(events, "afterSlowEnd", 0, "T05 慢任务结束状态");
+        var stateFinal = NeedState(events, "final", 0, "T05 最终状态");
+        if (statePump.Get("mode") != "pump" || stateBefore.Get("mode") != "pump"
+            || stateAfter.Get("mode") != "game-frame" || statePost.Get("mode") != "game-frame"
+            || stateSlowEnd.Get("mode") != "game-frame" || stateFinal.Get("mode") != "game-frame")
+            throw new IncompleteException("T05 记录的驱动状态与备用线程/游戏帧交接阶段不一致。");
+        if (statePump.GetLong("normalCompleted", -1) < 1 || statePump.GetLong("slowCompleted", -1) < 1)
+            throw new IncompleteException("T05 接管确认状态缺少普通/慢任务完成次数。");
+        if (stateArmed.Get("armed") != "true")
+            throw new IncompleteException("T05 慢任务准备状态不是 armed=true。");
+        if (!(waitPump.Seq < statePump.Seq && stateArmed.Seq < waitSlow.Seq
+            && stateBefore.Seq < handoff.Before.Seq && stateAfter.Seq > handoff.After.Seq
+            && statePost.Seq > stateAfter.Seq && stateRelease.Seq > statePost.Seq
+            && stateSlowEnd.Seq > stateRelease.Seq && stateFinal.Seq > f3.After.Seq))
+            throw new IncompleteException("T05 的阶段状态记录次序不正确。");
+
+        var preStarts = events.Where(e => e.Kind == "callback-start" && e.Seq < handoff.Before.Seq).ToList();
+        var pumpPreStarts = preStarts.Where(e => IsPumpThread(e, mainThread)).ToList();
+        var pumpNormalStarts = pumpPreStarts.Where(e => e.Name == "T05-normal").ToList();
+        var pumpSlowStarts = pumpPreStarts.Where(e => e.Name == "T05-slow").ToList();
+        if (preStarts.Any(e => !IsPumpThread(e, mainThread)))
+            AddNew(result, "WRONG_THREAD", "T05 备用线程接管阶段、首帧之前出现了非 GameFrameTickPump 的任务回调。",
+                preStarts.Where(e => !IsPumpThread(e, mainThread))
+                    .Select(e => $"{e.Name} 线程 {e.ThreadId}/{e.ThreadName}").ToArray());
+        if (pumpNormalStarts.Count == 0 || pumpSlowStarts.Count == 0)
+            throw new IncompleteException("T05 接管等待已记录，但原始事件中缺少备用线程执行普通/慢任务的开始记录。");
+        var firstPumpStart = pumpPreStarts.OrderBy(e => e.Seq).First();
+        if (preStarts.Any(e => e.Ms < thresholdAt))
+            AddNew(result, "FALLBACK_TOO_EARLY",
+                $"T05 在静默阈值 {facts.SilentThresholdMs}ms 之前就出现了任务回调。",
+                preStarts.Where(e => e.Ms < thresholdAt).Select(e => $"{e.Name} {Ms(e.Ms)}ms").ToArray());
+
+        var blockedStarts = events.Where(e => e.Kind == "callback-start" && e.Name == "T05-slow" && e.Get("blocked") == "true").ToList();
+        if (blockedStarts.Count != 1)
+            throw new IncompleteException($"T05 阻塞慢任务开始记录应恰好 1 次，实际 {blockedStarts.Count} 次。");
+        var blockedStart = blockedStarts[0];
+        if (blockedStart.Seq > waitSlow.Seq)
+            throw new IncompleteException("T05 慢任务进入等待记录早于阻塞慢任务的实际开始。");
+        if (!IsPumpThread(blockedStart, mainThread))
+            AddNew(result, "WRONG_THREAD", "T05 进入门闩的慢任务不是由备用线程执行。");
+        var blockedEnds = events.Where(e => e.Kind == "callback-end" && e.Name == "T05-slow"
+            && e.Get("execution") == blockedStart.Get("execution")).ToList();
+        if (blockedEnds.Count != 1)
+            throw new IncompleteException($"T05 阻塞慢任务 execution={blockedStart.Get("execution")} 应有 1 条结束记录，实际 {blockedEnds.Count} 条。");
+        var blockedEnd = blockedEnds[0];
+        if (blockedEnd.Seq > waitSlowEnd.Seq)
+            throw new IncompleteException("T05 慢任务结束等待记录早于阻塞慢任务的实际结束。");
+        if (blockedStart.Seq >= handoff.Before.Seq || blockedEnd.Seq <= handoff.Before.Seq)
+            throw new IncompleteException("T05 首帧交接时慢任务没有处于“已开始、未结束”的状态。");
+        if (blockedEnd.ThreadId != blockedStart.ThreadId || blockedEnd.ThreadName != blockedStart.ThreadName)
+            throw new IncompleteException("T05 阻塞慢任务的开始和结束线程不一致。");
+        if (stateBefore.GetLong("blockedExecution", -1) != blockedStart.GetLong("execution", -1)
+            || stateBefore.GetLong("activeSlow", -1) < 1
+            || stateRelease.GetLong("blockedExecution", -1) != blockedStart.GetLong("execution", -1))
+            throw new IncompleteException("T05 交接前状态/释放状态与阻塞慢任务记录不一致。");
+        if (stateSlowEnd.GetLong("activeSlow", -1) != 0 || stateFinal.GetLong("activeSlow", -1) != 0
+            || stateFinal.GetLong("activeNormal", -1) != 0 || stateFinal.GetLong("activeTotal", -1) != 0)
+            throw new IncompleteException("T05 慢任务结束或最终状态下仍有任务在执行。");
+
+        var handoffCounts = T05CheckFrameCounts(events, handoff, "Handoff");
+        var f2Counts = T05CheckFrameCounts(events, f2, "F2");
+        var f3Counts = T05CheckFrameCounts(events, f3, "F3");
+        var handoffStarts = events.Where(e => e.Kind == "callback-start" && T05InFrame(e, handoff)).ToList();
+        var handoffNormalStarts = handoffStarts.Where(e => e.Name == "T05-normal").ToList();
+        if (handoffCounts.Normal != 1)
+            AddNew(result, handoffCounts.Normal == 0 ? "NORMAL_HANDOFF_MISSED" : "NORMAL_HANDOFF_DUPLICATED",
+                $"T05 首帧中普通任务完成增量为 {handoffCounts.Normal}，预期为 1。");
+
+        foreach (var (frameName, counts, expectedNormal, expectedSlow) in new[]
+                 {
+                     ("F2", f2Counts, 1L, 1L),
+                     ("F3", f3Counts, 1L, 1L),
+                 })
+        {
+            if (counts.Normal != expectedNormal)
+                AddNew(result, counts.Normal < expectedNormal ? "FRAME_TASK_MISSED" : "FRAME_TASK_DUPLICATED",
+                    $"T05 {frameName} 普通任务完成增量 {counts.Normal}，预期 {expectedNormal}。");
+            if (counts.Slow != expectedSlow)
+                AddNew(result, counts.Slow < expectedSlow ? "FRAME_TASK_MISSED" : "FRAME_TASK_DUPLICATED",
+                    $"T05 {frameName} 慢任务完成增量 {counts.Slow}，预期 {expectedSlow}。");
+        }
+
+        var startsAfterHandoff = events.Where(e => e.Kind == "callback-start" && e.Seq > handoff.Before.Seq).ToList();
+        var pumpStartsAfterHandoff = startsAfterHandoff.Where(e => IsPumpThread(e, mainThread)).ToList();
+        var wrongThreadAfterHandoff = startsAfterHandoff.Where(e => e.ThreadId != mainThread).ToList();
+        if (pumpStartsAfterHandoff.Count > 0)
+            AddNew(result, "PUMP_CONTINUED_AFTER_HANDOFF",
+                "T05 首帧交接后备用线程仍启动了新的任务。",
+                pumpStartsAfterHandoff.GroupBy(e => e.Name)
+                    .Select(g => $"{g.Key} 新开始 {g.Count()} 次，首个时间 {Ms(g.OrderBy(e => e.Seq).First().Ms)}ms").ToArray());
+        if (wrongThreadAfterHandoff.Count > 0)
+            AddNew(result, "WRONG_THREAD",
+                "T05 首帧交接后的任务回调没有全部发生在游戏帧主线程上。",
+                wrongThreadAfterHandoff.GroupBy(e => $"{e.Name}@{e.ThreadId}/{e.ThreadName}")
+                    .Select(g => $"{g.Key} 共 {g.Count()} 次").ToArray());
+        var outsideFrames = startsAfterHandoff
+            .Where(e => !T05InFrame(e, handoff) && !T05InFrame(e, f2) && !T05InFrame(e, f3)).ToList();
+        if (outsideFrames.Count > 0)
+            AddNew(result, "CALLBACK_OUTSIDE_FRAMES",
+                "T05 首帧交接后的无帧时段仍有任务回调开始。",
+                outsideFrames.GroupBy(e => e.Name).Select(g => $"{g.Key} 额外回调 {g.Count()} 次").ToArray());
+
+        var threadExit = NeedOne(events, e => e.Kind == "thread-exit" && e.Name == "T05-pump", "T05 备用线程退出记录");
+        if (!threadExit.GetBool("threadObserved"))
+            throw new IncompleteException("T05 已抓到阻塞慢任务，却没有记录到备用线程。");
+        if (!threadExit.GetBool("joined"))
+            AddNew(result, "BACKUP_NOT_EXITED", "T05 首帧交接后，旧备用线程没有在限定时间内退出。");
+        if (threadExit.GetOrEmpty("pumpThreadName") != PumpThreadName)
+            AddNew(result, "WRONG_THREAD", $"T05 被记录的备用线程名是 {threadExit.GetOrEmpty("pumpThreadName")}，不是 {PumpThreadName}。");
+        if (threadExit.Seq < blockedEnd.Seq)
+            throw new IncompleteException("T05 备用线程退出记录早于阻塞慢任务结束。");
+
+        // 逐项核对开始/结束配对与并发上限。备用线程的阻塞慢任务和游戏帧里的普通任务可以总并发为 2，
+        // 但同一个登记项绝不允许同时出现两个回调。
+        var open = new Dictionary<string, (EventRecord Start, int ThreadId, string ThreadName)>(StringComparer.Ordinal);
+        int activeNormal = 0, activeSlow = 0, activeTotal = 0;
+        int maxNormal = 0, maxSlow = 0, maxTotal = 0;
+        int normalStartsTotal = 0, normalEndsTotal = 0, slowStartsTotal = 0, slowEndsTotal = 0;
+        foreach (var ev in events.OrderBy(e => e.Seq))
+        {
+            if (ev.Kind == "callback-start" && ev.Name is "T05-normal" or "T05-slow")
+            {
+                string execution = ev.GetOrEmpty("execution");
+                if (string.IsNullOrEmpty(execution))
+                    throw new IncompleteException("T05 任务开始记录缺少 execution。");
+                string key = ev.Name + "#" + execution;
+                if (open.ContainsKey(key))
+                    throw new IncompleteException("T05 出现重复的 execution 开始记录：" + key);
+                open[key] = (ev, ev.ThreadId, ev.ThreadName);
+                if (ev.Name == "T05-normal") { normalStartsTotal++; activeNormal++; }
+                else { slowStartsTotal++; activeSlow++; }
+                activeTotal++;
+                maxNormal = Math.Max(maxNormal, activeNormal);
+                maxSlow = Math.Max(maxSlow, activeSlow);
+                maxTotal = Math.Max(maxTotal, activeTotal);
+            }
+            else if (ev.Kind == "callback-end" && ev.Name is "T05-normal" or "T05-slow")
+            {
+                string key = ev.Name + "#" + ev.GetOrEmpty("execution");
+                if (!open.TryGetValue(key, out var opened))
+                    throw new IncompleteException("T05 出现没有对应开始的结束记录：" + key);
+                if (opened.ThreadId != ev.ThreadId || opened.ThreadName != ev.ThreadName)
+                    throw new IncompleteException("T05 同一次执行在线程不同的线程上结束：" + key);
+                open.Remove(key);
+                if (ev.Name == "T05-normal") { normalEndsTotal++; activeNormal--; }
+                else { slowEndsTotal++; activeSlow--; }
+                activeTotal--;
+            }
+        }
+        if (open.Count > 0)
+            AddNew(result, "CALLBACK_INCOMPLETE",
+                $"T05 有 {open.Count} 次任务回调没有完整结束记录。",
+                open.Keys.OrderBy(k => k, StringComparer.Ordinal).ToArray());
+        if (maxNormal > 1)
+            AddNew(result, "NORMAL_TASK_OVERLAP", $"T05 普通任务最大同时执行数为 {maxNormal}，同一个登记项出现重叠。");
+        if (maxSlow > 1)
+            AddNew(result, "SLOW_TASK_OVERLAP", $"T05 慢任务最大同时执行数为 {maxSlow}，同一个登记项出现重叠。");
+
+        result.StableLines.Add(
+            $"T05 阶段A：HookMounted=true、全程无帧；静默阈值 {facts.SilentThresholdMs}ms；"
+            + $"备用线程已执行普通任务和慢任务，首个回调线程={firstPumpStart.ThreadName}，发生在阈值后={firstPumpStart.Ms >= thresholdAt}。");
+        result.StableLines.Add(
+            $"T05 阶段B：主线程发送首帧 Handoff；普通任务完成增量 {handoffCounts.Normal}，该帧普通任务开始 {handoffNormalStarts.Count} 次、线程均为主线程="
+            + $"{handoffNormalStarts.Count > 0 && handoffNormalStarts.All(e => e.ThreadId == mainThread)}；"
+            + $"首帧交接后备用线程新开始 {pumpStartsAfterHandoff.Count} 次。");
+        result.StableLines.Add(
+            $"T05 阶段C：阻塞慢任务在首帧前开始、交接时仍在执行；"
+            + $"开始线程={blockedStart.ThreadName}，结束线程={blockedEnd.ThreadName}；"
+            + $"释放后结束={blockedEnd.Seq > stateRelease.Seq}；同任务最大并发 normal={maxNormal}、slow={maxSlow}、总最大并发={maxTotal}。");
+        result.StableLines.Add(
+            $"T05 延续：F2 完成增量 normal={f2Counts.Normal}、slow={f2Counts.Slow}；F3 完成增量 normal={f3Counts.Normal}、slow={f3Counts.Slow}；"
+            + $"所有首帧后任务回调均在主线程={wrongThreadAfterHandoff.Count == 0}；备用线程退出={threadExit.GetBool("joined")}；"
+            + $"首帧后无帧时段新回调={outsideFrames.Count}。");
+        result.StableLines.Add(
+            $"T05 回调记录：每个开始都有对应结束={open.Count == 0}；驱动状态 pump->game-frame 已由场景状态记录。");
+
+        // 首帧前的备用线程运行次数随调度变化，连带改变累计数和执行编号。逐次核验后只比较交接行为。
+        result.DynamicLines.Add(
+            $"动态：T05 首帧前备用线程 {firstPumpStart.ThreadId}/{firstPumpStart.ThreadName}，普通任务 {pumpNormalStarts.Count} 次、慢任务 {pumpSlowStarts.Count} 次；"
+            + $"主线程 {mainThread} 首帧普通任务完成数 {handoff.Before.GetLong("T05-normal", -1)}->{handoff.After.GetLong("T05-normal", -1)}；"
+            + $"阻塞慢任务 execution={blockedStart.GetOrEmpty("execution")}，开始/结束线程 {blockedStart.ThreadId}/{blockedEnd.ThreadId}；"
+            + $"普通任务开始/结束 {normalStartsTotal}/{normalEndsTotal}，慢任务开始/结束 {slowStartsTotal}/{slowEndsTotal}。");
+        result.DynamicLines.Add(
+            $"动态：T05 StartDriver 返回 {Ms(startReturned)}ms，首次备用线程回调相对返回 {Ms(firstPumpStart.Ms - startReturned)}ms；"
+            + $"等待接管 {Ms(pumpWait.Waited)}ms；首帧 Handoff 调用于 {Ms(onHandoff.GetDouble("calledAtMs", -1))}ms、返回 {Ms(onHandoff.GetDouble("returnedAtMs", -1))}ms；"
+            + $"阻塞慢任务开始 {Ms(blockedStart.Ms)}ms、结束 {Ms(blockedEnd.Ms)}ms；等待慢任务进入 {Ms(slowWait.Waited)}ms、释放后等待结束 {Ms(slowEndWait.Waited)}ms；"
+            + $"F2 调用于 {Ms(onF2.GetDouble("calledAtMs", -1))}ms，F3 调用于 {Ms(onF3.GetDouble("calledAtMs", -1))}ms；"
+            + $"备用线程 {threadExit.GetOrEmpty("pumpThreadId")}/{threadExit.GetOrEmpty("pumpThreadName")}；"
+            + $"普通/慢任务回调次数 {normalStartsTotal}/{slowStartsTotal}，总最大并发 {maxTotal}。");
     }
 }

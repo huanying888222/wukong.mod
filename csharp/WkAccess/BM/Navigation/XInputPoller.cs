@@ -5,6 +5,7 @@ using UnrealEngine.SlateCore;
 using WkAccess.A11y;
 using WkAccess.A11y.UE;
 using WkAccess.A11yMod;
+using WkAccess.BM.Features.Control;
 using WkAccess.BM;
 using WkAccess.BM.Battle;
 using WkAccess.BM.UI;
@@ -236,6 +237,8 @@ public static class XInputPoller
     // ───────── 游戏按键事件订阅（2026-10-10 起开关键的唯一输入来源）─────────
     static BGW_EventCollection? _events;
     static bool _subscribed;
+    static volatile int _binding;
+    static int _session;
     static b1.EventDelDefine.Del_Void_FKeyEvent? _onKeyDown;
     static b1.EventDelDefine.Del_Void_FKeyEvent? _onKeyUp;
     /// <summary>轴/扳机事件（2026-10-12 §六·决策 3 打点，见 <see cref="_seenAnalog"/>）。</summary>
@@ -253,17 +256,18 @@ public static class XInputPoller
     public static void Start()
     {
         if (_running) return;
+        int session = unchecked(++_session);
         _running = true;
         GamepadScheme.LoadFallbackFromIni();   // 2026-10-06：先按存档定住兜底档位
         // 2026-10-10：权威档位不再靠每秒巡检读，启动后补读一次（一次性，替掉原来最迟 1 秒才换口径那段）
-        FThreading.RunOnGameThread(GamepadScheme.RefreshNow);
+        FThreading.RunOnGameThread(() => { if (_running && session == _session) GamepadScheme.RefreshNow(); });
         try { AppDomain.CurrentDomain.SetData(SlotInstance, _token); } catch { }
         // 2026-10-12 §第 4 批：不再起线程——登记到"游戏每帧泵"上，按 33ms 节流跑 <see cref="Tick"/>。
         // 节拍与旧的 Thread.Sleep(33) 同款；钩子万一挂不上，GameFrameTick 会自动退化成
         // 一支 33ms 兜底泵线程驱动同一张表，这里一个字都不用改。
-        _tickEntry = GameFrameTick.Register("[手柄/声呐] 扳机直读 + 声呐 + 锁定巡检（33ms）", 33, Tick);
+        _tickEntry = GameFrameTick.Register("[手柄/声呐] 扳机直读 + 声呐 + 锁定巡检（33ms）", 33, () => { if (_running && session == _session) Tick(); });
         // 开关键的按键事件订阅（2026-10-10 §四.7·7.3）：世界还没起来就等 SceneMonitor 的 2 秒对账重试
-        try { FThreading.RunOnGameThread(() => TryInitKeyEvents(WkUtils.GetWorld())); } catch { }
+        try { FThreading.RunOnGameThread(() => { if (_running && session == _session) TryInitKeyEvents(WkUtils.GetWorld()); }); } catch { }
         A11yLog.Debug("[XInputPoller] ✅ 启动（四套导航按键 + 摇杆/扳机直读；开关键改由按键事件驱动；"
                       + "33ms 节拍改由游戏每帧泵驱动，不再自起线程）");
     }
@@ -273,8 +277,6 @@ public static class XInputPoller
         _running = false;
         GameFrameTick.Unregister(_tickEntry);   // 2026-10-12 §第 4 批：从每帧泵上摘掉这一拍
         _tickEntry = null;
-        StopAllWatches();
-        ClearHeldAll();
         Unbind();
         try
         {
@@ -296,19 +298,17 @@ public static class XInputPoller
         try
         {
             var col = BGW_EventCollection.Get(world);
+            if (_subscribed && ReferenceEquals(col, _events)) return;
+            Unbind();
             if (col == null) return;
-            if (_subscribed)
-            {
-                if (ReferenceEquals(col, _events)) return;
-                Unbind();
-            }
-            _onKeyDown ??= OnKeyDown;
-            _onKeyUp ??= OnKeyUp;
-            _onAnalog ??= OnAnalogInput;
+            int binding = _binding;
+            _events = col;
+            _onKeyDown = e => { if (_subscribed && binding == _binding) OnKeyDown(e); };
+            _onKeyUp = e => { if (_subscribed && binding == _binding) OnKeyUp(e); };
             col.Evt_OnKeyDownEvent += _onKeyDown;
             col.Evt_OnKeyUpEvent += _onKeyUp;
-            col.Evt_OnAnalogInputEvent += _onAnalog;   // 2026-10-12 §六·决策 3：只打点，不改行为
-            _events = col;
+            _onAnalog = e => { if (_subscribed && binding == _binding) OnAnalogInput(e); };
+            col.Evt_OnAnalogInputEvent += _onAnalog;
             _subscribed = true;
             A11yLog.Info("[XInputPoller] ✅ 开关键事件订阅完成（十字键/面键/肩键/L3/Start/Back 都走事件；"
                          + "每一套第一次收到事件会各留一行日志，用来实机确认哪几套真的会来）"
@@ -317,24 +317,30 @@ public static class XInputPoller
         }
         catch (Exception ex)
         {
+            Unbind();
             A11yLog.Warning($"[XInputPoller] 开关键事件订阅失败（下轮重试）: {ex.Message}");
         }
     }
 
     static void Unbind()
     {
-        try
-        {
-            if (_events != null)
-            {
-                if (_onKeyDown != null) _events.Evt_OnKeyDownEvent -= _onKeyDown;
-                if (_onKeyUp != null) _events.Evt_OnKeyUpEvent -= _onKeyUp;
-                if (_onAnalog != null) _events.Evt_OnAnalogInputEvent -= _onAnalog;
-            }
-        }
-        catch { }
-        _events = null;
         _subscribed = false;
+        unchecked { ++_binding; }
+        var old = _events;
+        _events = null;
+        if (old != null)
+        {
+            try { if (_onKeyDown != null) old.Evt_OnKeyDownEvent -= _onKeyDown; } catch { }
+            try { if (_onKeyUp != null) old.Evt_OnKeyUpEvent -= _onKeyUp; } catch { }
+            try { if (_onAnalog != null) old.Evt_OnAnalogInputEvent -= _onAnalog; } catch { }
+        }
+        _onKeyDown = null;
+        _onKeyUp = null;
+        _onAnalog = null;
+        StopAllWatches();
+        ClearHeldAll();
+        _hasPrevPad = _rtDownNow = _chordGate = _ltChordDuringHold = false;
+        _ltDownAt = 0;
     }
 
     static void StopAllWatches()
@@ -351,6 +357,10 @@ public static class XInputPoller
     static void ClearHeldAll()
     {
         _dpUpHeld = _dpDownHeld = _dpLeftHeld = _dpRightHeld = false;
+        _upLongFired = _leftLongFired = _downLongFired = _rightLongFired = _r3LongFired = false;
+        _leftReleasedAt = _downReleasedAt = _rightReleasedAt = _l3FirstPressAt = 0;
+        _r3DownAt = _r3ReleasedAt = _rbDownAt = 0;
+        _xReleasedAt = _xPrevReleasedAt = _rbReleasedAt = _rbPrevReleasedAt = 0;
         _aHeld = _bHeld = _xHeld = _yHeld = _rbHeld = _l3Held = _r3Held = _startHeld = _backHeld = false;
     }
 
@@ -361,33 +371,67 @@ public static class XInputPoller
     /// 其它守卫重挂 <see cref="LONG_RECHECK_MS"/>，与旧轮询"每拍都判一遍"逐字一致）。</summary>
     sealed class LongWatch
     {
+        readonly object _gate = new();
         Timer? _timer;
+        Action? _pending;
 
         public void Arm(Func<bool> tryFire, long delayMs)
         {
-            var next = new Timer(_ => OnTick(tryFire), null, (int)delayMs, Timeout.Infinite);
-            var old = _timer;
-            _timer = next;
-            try { old?.Dispose(); } catch { }
+            lock (_gate)
+            {
+                Stop();
+                Timer? owner = null;
+                _timer = owner = new Timer(_ => OnTick(owner!, tryFire), null, Timeout.Infinite, Timeout.Infinite);
+                owner.Change((int)delayMs, Timeout.Infinite);
+            }
         }
 
-        void OnTick(Func<bool> tryFire)
+        // 长按判定和松手互斥。离开锁以后才向游戏线程投递，避免和松手互等。
+        public void Ready(Action action) => _pending = action;
+
+        void OnTick(Timer owner, Func<bool> tryFire)
         {
             try
             {
-                if (!_running || !IsSlotOwner()) { Stop(); return; }   // 热重载：旧实例的表自行收工
-                if (tryFire()) { Stop(); return; }
-                bool blockedByUi = EnvironmentScanSpeaker.IsInputPageBlocked();
-                Arm(tryFire, blockedByUi ? LONG_PRESS_MS : LONG_RECHECK_MS);
+                Action? action;
+                int binding;
+                int attempt;
+                lock (_gate)
+                {
+                    if (!ReferenceEquals(owner, _timer)) return;
+                    if (!_running || !IsSlotOwner()) { Stop(); return; }
+                    binding = _binding;
+                    attempt = ControlLockAttemptToken.Shared.Snapshot;
+                    if (!tryFire())
+                    {
+                        bool blockedByUi = EnvironmentScanSpeaker.IsInputPageBlocked();
+                        Arm(tryFire, ControlGestureRules.LongWatchRearmDelay(blockedByUi, LONG_PRESS_MS, LONG_RECHECK_MS));
+                        return;
+                    }
+                    action = _pending;
+                    Stop();
+                }
+                if (action == null) return;
+                FThreading.RunOnGameThread(() =>
+                {
+                    if (!_running || binding != _binding || !IsSlotOwner() || !GameState.IsInGame) return;
+                    if ((this == _r3Watch || this == _downWatch) &&
+                        attempt != ControlLockAttemptToken.Shared.Snapshot) return;
+                    action();
+                });
             }
-            catch { }
+            catch (Exception ex) { A11yLog.Warning($"[XInputPoller] 长按处理异常: {ex.Message}"); }
         }
 
         public void Stop()
         {
-            var t = _timer;
-            _timer = null;
-            try { t?.Dispose(); } catch { }
+            lock (_gate)
+            {
+                var t = _timer;
+                _timer = null;
+                _pending = null;
+                try { t?.Dispose(); } catch { }
+            }
         }
     }
 
@@ -505,7 +549,7 @@ public static class XInputPoller
             long now = Environment.TickCount;
             if (_seenDown.Add(name))
                 A11yLog.Info($"[XInputPoller] ✅ 事件收到(按下): {name}");   // 逐套取证：这一套到底会不会来
-            if (now - _lastKeyEventAt > StaleClearMs) { ClearHeldAll(); StopAllWatches(); }
+            if (ControlGestureRules.IsStale(now, _lastKeyEventAt, StaleClearMs)) { ClearHeldAll(); StopAllWatches(); }
             _lastKeyEventAt = now;
 
             // 非游戏内（主菜单/加载）：与旧轮询同款——整段不响应（按键透传给游戏）
@@ -688,7 +732,7 @@ public static class XInputPoller
             return false;
         _leftLongFired = true;
         A11yLog.Debug("[XInputPoller] 左十字长按（建筑锁定）");
-        FThreading.RunOnGameThread(NavMenu.OnLeftLongPress);
+        _leftWatch.Ready(NavMenu.OnLeftLongPress);
         return true;
     }
 
@@ -702,7 +746,7 @@ public static class XInputPoller
             return false;
         _downLongFired = true;
         A11yLog.Debug("[XInputPoller] 下十字长按（怪物锁定）");
-        FThreading.RunOnGameThread(NavMenu.OnDownLongPress);
+        _downWatch.Ready(NavMenu.OnDownLongPress);
         return true;
     }
 
@@ -714,7 +758,7 @@ public static class XInputPoller
             return false;
         _rightLongFired = true;
         A11yLog.Debug("[XInputPoller] 右十字长按（交互物锁定/解锁）");
-        FThreading.RunOnGameThread(NavMenu.OnInteractLongPress);
+        _rightWatch.Ready(NavMenu.OnInteractLongPress);
         return true;
     }
 
@@ -733,7 +777,7 @@ public static class XInputPoller
             return false;
         _r3LongFired = true;
         A11yLog.Info("[XInputPoller] 右摇杆长按（解除所有锁定）");
-        FThreading.RunOnGameThread(NavMenu.UnlockAll);
+        _r3Watch.Ready(NavMenu.UnlockAll);
         return true;
     }
 
@@ -751,9 +795,9 @@ public static class XInputPoller
         bool longFired = _r3LongFired;
         _r3LongFired = false;
         bool inputBlocked = EnvironmentScanSpeaker.IsInputPageBlocked();
-        bool longHold = heldMs < 0 || heldMs > LONG_PRESS_MS;   // 按住不放 / 没记到按下沿 → 不算单击
+        bool longHold = ControlGestureRules.IsLongHold(heldMs, LONG_PRESS_MS);   // 按住不放 / 没记到按下沿 → 不算单击
         bool dbl = !longFired && !longHold && !_chordGate && !inputBlocked && !PlayerAttrMenu.IsOpen
-                   && _r3ReleasedAt != 0 && nowRel - _r3ReleasedAt <= DOUBLE_PRESS_MS;
+                   && ControlGestureRules.IsDoublePress(nowRel, _r3ReleasedAt, DOUBLE_PRESS_MS);
         if (longFired || longHold || _chordGate || inputBlocked || PlayerAttrMenu.IsOpen)
             _r3ReleasedAt = 0;
         else
@@ -773,7 +817,7 @@ public static class XInputPoller
             return false;
         _upLongFired = true;
         A11yLog.Debug("[XInputPoller] 上键长按（剧情导航）");
-        FThreading.RunOnGameThread(NavMenu.OnUpLongPress);
+        _upWatch.Ready(NavMenu.OnUpLongPress);
         return true;
     }
 
@@ -794,8 +838,8 @@ public static class XInputPoller
         // （只挡"先按住 RT、再按 L3"这个顺序，游戏那种组合触发要的就是这个顺序）。
         if (_chordGate || (GamepadScheme.IsTypeA && _rtDownNow)) return;
         long now = Environment.TickCount;
-        bool l3Double = RouteFollower.IsFollowing && _l3FirstPressAt != 0
-                        && now - _l3FirstPressAt <= L3_DOUBLE_MS;
+        bool l3Double = RouteFollower.IsFollowing
+                        && ControlGestureRules.IsDoublePress(now, _l3FirstPressAt, L3_DOUBLE_MS);
         if (l3Double)
         {
             _l3FirstPressAt = 0;
@@ -850,7 +894,7 @@ public static class XInputPoller
         // 满三下那一下才放行招云/落云（见下面的 ConsumeCloudPress）
         bool downDouble = !_chordGate && !_downLongFired && !inputBlocked && !PlayerAttrMenu.IsOpen
                           && NavMenu.CurrentMode == NavMenu.Mode.Idle && NavMenu.EnemyLockUsable
-                          && _downReleasedAt != 0 && nowRel - _downReleasedAt <= DOUBLE_PRESS_MS;
+                          && ControlGestureRules.IsDoublePress(nowRel, _downReleasedAt, DOUBLE_PRESS_MS);
         // 长按/组合/输入页/菜单/属性页里的松开不参与双击计时（防跨场景误判：长按锁定后紧接单击）
         if (_downLongFired || _chordGate || inputBlocked || PlayerAttrMenu.IsOpen || NavMenu.CurrentMode != NavMenu.Mode.Idle)
             _downReleasedAt = 0;
@@ -911,7 +955,7 @@ public static class XInputPoller
         bool inputBlocked = EnvironmentScanSpeaker.IsInputPageBlocked();
         bool leftDouble = !_chordGate && !_leftLongFired && !inputBlocked
                           && NavMenu.CurrentMode == NavMenu.Mode.Idle && NavMenu.IsLandmarkLocked
-                          && _leftReleasedAt != 0 && nowRelL - _leftReleasedAt <= DOUBLE_PRESS_MS;
+                          && ControlGestureRules.IsDoublePress(nowRelL, _leftReleasedAt, DOUBLE_PRESS_MS);
         // 长按/组合/输入页/菜单里的松开不参与双击计时（防跨场景误判：长按锁定后紧接单击）
         if (_leftLongFired || _chordGate || inputBlocked || NavMenu.CurrentMode != NavMenu.Mode.Idle)
             _leftReleasedAt = 0;
@@ -957,7 +1001,7 @@ public static class XInputPoller
         bool rightDouble = !_chordGate && !_rightLongFired && !inputBlocked
                            && !GameState.IsTutorialMap && !PlayerAttrMenu.IsOpen
                            && NavMenu.CurrentMode == NavMenu.Mode.Idle && NavMenu.IsInteractLocked
-                           && _rightReleasedAt != 0 && nowRelR - _rightReleasedAt <= DOUBLE_PRESS_MS;
+                           && ControlGestureRules.IsDoublePress(nowRelR, _rightReleasedAt, DOUBLE_PRESS_MS);
         // 长按/组合/输入页/教学/属性/菜单里的松开不参与双击计时（防跨场景误判）
         if (_rightLongFired || _chordGate || inputBlocked || GameState.IsTutorialMap
             || PlayerAttrMenu.IsOpen || NavMenu.CurrentMode != NavMenu.Mode.Idle)
@@ -1027,7 +1071,7 @@ public static class XInputPoller
     static void StatusKeyReleased(bool typeA, long rbHeldMs)
     {
         string statusKey = typeA ? "RB" : "X";
-        bool statusUp = !typeA || (rbHeldMs >= 0 && rbHeldMs <= RB_TAP_MS);
+        bool statusUp = !typeA || ControlGestureRules.IsShortTap(rbHeldMs, RB_TAP_MS);
         if (statusUp)
         {
             bool inputBlocked = EnvironmentScanSpeaker.IsInputPageBlocked();
@@ -1040,9 +1084,9 @@ public static class XInputPoller
             // 听到半句全量状态、随即被气力/神力那句打断，换来的是单击状态播报零延迟。
             long lastRelease = typeA ? _rbReleasedAt : _xReleasedAt;
             long prevRelease = typeA ? _rbPrevReleasedAt : _xPrevReleasedAt;
-            bool isDouble = lastRelease != 0 && now - lastRelease <= STATUS_DOUBLE_MS;
+            bool isDouble = ControlGestureRules.IsDoublePress(now, lastRelease, STATUS_DOUBLE_MS);
             // 三连（2026-11-12 元气键）：在"双击成立"之上，上一次松开与上上次也得在同一个窗口里。
-            bool isTriple = isDouble && prevRelease != 0 && lastRelease - prevRelease <= STATUS_DOUBLE_MS;
+            bool isTriple = ControlGestureRules.IsTriplePress(now, lastRelease, prevRelease, STATUS_DOUBLE_MS);
             // 长按/组合闸门/输入页/教学/剧情菜单里的松开不参与双击/三连计时（照抄十字键那三个，
             // 防跨场景误判：菜单里那一下不该和回来后的第一下凑成"双击"）。
             long stamp = (!_chordGate && !inputBlocked && !GameState.IsTutorialMap && !storyMenu) ? now : 0;
@@ -1181,8 +1225,16 @@ public static class XInputPoller
                     // 2026-10-05 起这条判据的"大网"在 MenuGate（2026-10-10 起由 Evt_SetInputMode / Evt_UIActived
                     // 触发 MenuGate.OnGateMaybeChanged，事件之后一次性 200ms 确认），
                     // 这里留着的是手柄这一拍的即时反应（更早一点点，两者重复调用是空操作）。
+                    long menuRevision = NavMenu.MenuRevision;
                     if (NavMenu.CurrentMode == NavMenu.Mode.Selecting && inputBlocked)
-                        FThreading.RunOnGameThread(() => NavMenu.ExitMenuOnUiOpen());
+                    {
+                        FThreading.RunOnGameThread(() =>
+                        {
+                            if (menuRevision == NavMenu.MenuRevision && NavMenu.CurrentMode == NavMenu.Mode.Selecting
+                                && EnvironmentScanSpeaker.IsInputPageBlocked())
+                                NavMenu.ExitMenuOnUiOpen();
+                        });
+                    }
 
                     // ── 当前手柄输入类型（2026-10-06）──
                     // 类型二（DS）：法术/技能组合键 = LT、交互键 = X —— 就是本文件原来的那套，一字未改；
@@ -1272,12 +1324,12 @@ public static class XInputPoller
                         bool touched = _ltChordDuringHold || otherButtons || rtDown || comboMask != 0;
                         _ltChordDuringHold = false;
                         // 这一下算不算"干净地短按一下"：按住期间没碰别的键 + 时长在上限内 + 不在组合静默闸门里 + 没开输入型页面。
-                        bool ltTap = !touched && ltHeldMs >= 0 && ltHeldMs <= LT_TAP_MS
+                        bool ltTap = !touched && ControlGestureRules.IsShortTap(ltHeldMs, LT_TAP_MS)
                                      && !_chordGate && !inputBlocked;
                         if (ltTap) FThreading.RunOnGameThread(WaypointSonar.HandleGamepadTap);
                         // 取证（2026-11-05）：本来够得上"短按一下"、却因为碰过组合的另一半被作废时留一行。
                         // 精魄/法宝那几下都该走到这里；日志里看不到这一行 = 组合还没被认出来。
-                        else if (touched && ltHeldMs >= 0 && ltHeldMs <= LT_TAP_MS)
+                        else if (touched && ControlGestureRules.IsShortTap(ltHeldMs, LT_TAP_MS))
                             A11yLog.Debug("[XInputPoller] LT 短按作废：按住期间碰过组合的另一半"
                                           + "（另一根扳机 / R3 / 面键 / 十字 / Start / Back）");
                     }

@@ -364,9 +364,9 @@ try {
         Add-ToolCheck '打断补播故障注入唯一定位' ($anchorCount -eq 1 -and $breakIdx -ge 0) `
             ("锚点次数 " + $anchorCount + "，break位置 " + $breakIdx)
         if ($anchorCount -eq 1 -and $breakIdx -ge 0) {
-            $insert = 'SpeakViaTolk(text);' + $nl + '                    '
+            $insert = 'SpeakViaTolk(session, text);' + $nl + '                    '
             $new = $src.Substring(0, $breakIdx) + $insert + $src.Substring($breakIdx)
-            $hit = ([regex]::Matches($new, [regex]::Escape('SpeakViaTolk(text);' + $nl + '                    break;'))).Count
+            $hit = ([regex]::Matches($new, [regex]::Escape('SpeakViaTolk(session, text);' + $nl + '                    break;'))).Count
             Add-ToolCheck '打断补播故障注入已写入' ($hit -eq 1) ("命中次数 " + $hit)
             Write-Utf8 $copy.Source $new $false
             if (Build-Copy $copy 'interrupt-replay') {
@@ -423,9 +423,10 @@ try {
     try {
         $copy = New-MinimalCopy 'callback'
         $src = Read-Text $copy.Source
-        $anchor = 'FThreading.RunOnGameThread(() => A11yTolk.Speak(text, interrupt: true));'
+        # 2026-12-21：被动播报回调增加了卸载有效性检查，锚点随之改为实际回调行。
+        $anchor = 'if (session.Alive) A11yTolk.Speak(text, interrupt: true);'
         if ([regex]::Matches($src, [regex]::Escape($anchor)).Count -ne 1) { throw '无法唯一定位 Tolk 回调' }
-        $replacement = 'FThreading.RunOnGameThread(() => { A11yTolk.Speak(text, interrupt: true); throw new Exception("callback-test"); });'
+        $replacement = 'if (session.Alive) { A11yTolk.Speak(text, interrupt: true); throw new Exception("callback-test"); }'
         Write-Utf8 $copy.Source ($src.Replace($anchor, $replacement))
         if (Build-Copy $copy 'callback') {
             $run = Invoke-CopyTool $copy 'callback'

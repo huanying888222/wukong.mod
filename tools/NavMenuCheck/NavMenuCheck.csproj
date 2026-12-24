@@ -1,0 +1,51 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <LangVersion>latest</LangVersion>
+    <AssemblyName>NavMenuCheck</AssemblyName>
+    <RootNamespace>WkAccess.NavMenuCheck</RootNamespace>
+    <ModRoot Condition="'$(ModRoot)' == ''">$(MSBuildThisFileDirectory)..\..\csharp\WkAccess</ModRoot>
+    <NavMenuStage Condition="'$(NavMenuStage)' == ''">S2</NavMenuStage>
+    <NavMenuStoryMenuSource Condition="'$(NavMenuStoryMenuSource)' == '' And ('$(NavMenuStage)' == 'S1' Or '$(NavMenuStage)' == 'S2')">$(ModRoot)\BM\Navigation\NavMenu.StoryMenu.cs</NavMenuStoryMenuSource>
+    <NavMenuTeleportSource Condition="'$(NavMenuTeleportSource)' == '' And '$(NavMenuStage)' == 'S2'">$(ModRoot)\BM\Navigation\NavMenu.Teleport.cs</NavMenuTeleportSource>
+    <_NavMenuSourceFiles>$(ModRoot)\BM\Navigation\NavMenu.cs;$(ModRoot)\BM\Navigation\AreasData.cs;$(ModRoot)\BM\Navigation\TeleportHelper.cs;$(ModRoot)\A11y\FailureLog.cs</_NavMenuSourceFiles>
+    <_NavMenuSourceFiles Condition="'$(NavMenuStoryMenuSource)' != ''">$(_NavMenuSourceFiles);$(NavMenuStoryMenuSource)</_NavMenuSourceFiles>
+    <_NavMenuSourceFiles Condition="'$(NavMenuTeleportSource)' != ''">$(_NavMenuSourceFiles);$(NavMenuTeleportSource)</_NavMenuSourceFiles>
+  </PropertyGroup>
+
+  <!--
+    NavMenuStage 是显式源集合：S0=仅主文件；S1=主文件+剧情菜单；S2=主文件+剧情菜单+传送。
+    当前拆分后的默认值是 S2，与最终正式源码一致。S0/S1 回归必须显式传 -p:NavMenuStage=S0/S1。
+    也可以显式覆盖 -p:NavMenuStoryMenuSource=... / -p:NavMenuTeleportSource=...。
+    这里不按文件是否存在自动降级；源文件缺失会直接编译失败。
+  -->
+  <Target Name="ValidateNavMenuStage" BeforeTargets="BeforeBuild">
+    <Error Condition="'$(NavMenuStage)' != 'S0' And '$(NavMenuStage)' != 'S1' And '$(NavMenuStage)' != 'S2'"
+           Text="NavMenuStage 只能是 S0、S1 或 S2（当前为 $(NavMenuStage)）。" />
+  </Target>
+  <ItemGroup>
+    <Compile Include="$(ModRoot)\BM\Navigation\NavMenu.cs" Link="ModSources\NavMenu.cs" />
+    <Compile Include="$(ModRoot)\BM\Navigation\AreasData.cs" Link="ModSources\AreasData.cs" />
+    <Compile Include="$(ModRoot)\BM\Navigation\TeleportHelper.cs" Link="ModSources\TeleportHelper.cs" />
+    <Compile Include="$(ModRoot)\A11y\FailureLog.cs" Link="ModSources\FailureLog.cs" />
+    <Compile Include="$(NavMenuStoryMenuSource)" Condition="'$(NavMenuStoryMenuSource)' != ''" Link="ModSources\NavMenu.StoryMenu.cs" />
+    <Compile Include="$(NavMenuTeleportSource)" Condition="'$(NavMenuTeleportSource)' != ''" Link="ModSources\NavMenu.Teleport.cs" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Compile Remove="reports\**\*.cs" />
+    <Compile Remove="Tests\**\*.cs" />
+  </ItemGroup>
+
+  <Target Name="GenerateNavMenuSourceHashes" BeforeTargets="BeforeCompile">
+    <Exec Command="powershell.exe -NoProfile -ExecutionPolicy Bypass -File &quot;$(MSBuildThisFileDirectory)Generate-SourceHashes.ps1&quot; -Output &quot;$(IntermediateOutputPath)GeneratedSourceInfo.cs&quot; -Files &quot;$(_NavMenuSourceFiles)&quot;" />
+    <ItemGroup>
+      <Compile Include="$(IntermediateOutputPath)GeneratedSourceInfo.cs" />
+    </ItemGroup>
+  </Target>
+
+</Project>

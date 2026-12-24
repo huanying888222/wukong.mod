@@ -125,7 +125,7 @@ function Get-UnexecutedSection([string]$Text) {
 
 function Test-ScenarioLines([string]$Text) {
     $t = $Text -replace "`r`n", "`n"
-    $ids = @('H01', 'H02', 'T01', 'T02', 'T03', 'T04')
+    $ids = @('H01', 'H02', 'T01', 'T02', 'T03', 'T04', 'T05')
     foreach ($id in $ids) {
         if ($t -notmatch ("(?m)^" + $id + "：(通过|已知问题|新增异常|已知问题\+新增异常|未完成)\r?$")) { return $false }
     }
@@ -352,6 +352,15 @@ function Set-DuplicateCallback($Copy) {
     return (([regex]::Matches($new, [regex]::Escape('e.Callback(); e.Callback();'))).Count -eq 1)
 }
 
+function Set-RemoveT05ReentryGuard($Copy) {
+    $src = Read-Text $Copy.GameFrameTick
+    $old = 'if (Interlocked.CompareExchange(ref e.Executing, 1, 0) != 0) continue;'
+    if (([regex]::Matches($src, [regex]::Escape($old))).Count -ne 1) { return $false }
+    $new = $src.Replace($old, '// LifecycleCheck selftest: per-entry reentry guard removed')
+    Set-TextFile $Copy.GameFrameTick $new
+    return (([regex]::Matches($new, [regex]::Escape($old))).Count -eq 0)
+}
+
 function Set-ChildNoResult($Copy) {
     $src = Read-Text (Join-Path $Copy.Tool 'Program.cs')
     $nl = Get-NewLine $src
@@ -440,8 +449,8 @@ function Write-Summary {
     [void]$sb.AppendLine('最终验收状态：' + $finalState)
     [void]$sb.AppendLine('本脚本自身退出状态：' + $scriptExit)
     [void]$sb.AppendLine('')
-    [void]$sb.AppendLine('说明：工具自身测试全部通过、六个场景完整执行且两次正式检查结果一致并都返回 0 或 2 时脚本才退出 0；')
-    [void]$sb.AppendLine('正式检查返回 3 或 4 时脚本必须非零。当前预计 H01 和 T03 两类已知问题，但不把必须恰好检出两项写成成功条件。')
+    [void]$sb.AppendLine('说明：工具自身测试全部通过、七个场景完整执行且两次正式检查结果一致并都返回 0 或 2 时脚本才退出 0；')
+    [void]$sb.AppendLine('正式检查返回 3 或 4 时脚本必须非零。当前基线预计七个场景全部通过；已知问题定义继续保留，不把必须检出已知问题写成成功条件。')
     [void]$sb.AppendLine('临时故障实验只修改本次创建的临时副本，运行结束后仅清理这些临时目录。')
 
     $text = $sb.ToString()
@@ -519,8 +528,8 @@ try {
         Add-FormalCheck '正式检查完整运行两次' $false ("异常：" + $formalRunError)
         Add-FormalCheck '正式检查第一次退出状态为 0 或 2' $false '未运行'
         Add-FormalCheck '正式检查第二次退出状态为 0 或 2' $false '未运行'
-        Add-FormalCheck '第一次六个验收点均已完成' $false '未运行'
-        Add-FormalCheck '第二次六个验收点均已完成' $false '未运行'
+        Add-FormalCheck '第一次七个验收点均已完成' $false '未运行'
+        Add-FormalCheck '第二次七个验收点均已完成' $false '未运行'
         Add-FormalCheck '正式检查结论与退出码一致' $false '未运行'
         Add-FormalCheck '两次正式检查结论一致（忽略检查时间和动态记录）' $false '未运行'
         Add-FormalCheck '正式报告包含结论摘要与全部场景明细章节' $false '未运行'
@@ -538,8 +547,8 @@ try {
         Add-FormalCheck '正式检查完整运行两次' ((Test-ScenarioLines $t1) -and (Test-ScenarioLines $t2)) ("退出状态 " + $script:formal1.Code + " 与 " + $script:formal2.Code)
         Add-FormalCheck '正式检查第一次退出状态为 0 或 2' (Test-FormalAccepted $script:formal1.Code) ("退出状态 " + $script:formal1.Code)
         Add-FormalCheck '正式检查第二次退出状态为 0 或 2' (Test-FormalAccepted $script:formal2.Code) ("退出状态 " + $script:formal2.Code)
-        Add-FormalCheck '第一次六个验收点均已完成' (Test-ScenarioLines $t1) '场景完成行检查'
-        Add-FormalCheck '第二次六个验收点均已完成' (Test-ScenarioLines $t2) '场景完成行检查'
+        Add-FormalCheck '第一次七个验收点均已完成' (Test-ScenarioLines $t1) '场景完成行检查'
+        Add-FormalCheck '第二次七个验收点均已完成' (Test-ScenarioLines $t2) '场景完成行检查'
         Add-FormalCheck '正式检查结论与退出码一致' ((Test-FormalConclusion $script:formal1.Code $t1) -and (Test-FormalConclusion $script:formal2.Code $t2)) ("退出码 " + $script:formal1.Code + " 与 " + $script:formal2.Code)
         Add-FormalCheck '两次正式检查结论一致（忽略检查时间和动态记录）' ((Normalize-Report $t1) -ceq (Normalize-Report $t2)) '比较所有者、命中增量、驱动来源、先后关系、场景状态和问题分类'
         $sectionsOk = ($t1 -match '场景结果：') -and ($t1 -match '已知问题（已复现）：') `
@@ -637,7 +646,7 @@ try {
         }
     }
 
-    # 副本 4：同时应用两种健康对照
+    # 副本 4：当前基线（如仍有已登记问题则应用对应健康对照）整体健康
     if ($script:baselineAccepted) {
         try {
             $copy = New-MinimalCopy 'both-healthy'
@@ -645,27 +654,27 @@ try {
             $okStop = $true
             if ($script:baselineH01Known) { $okUnload = Set-DeInitUnloadScoped $copy }
             if ($script:baselineT03Known) { $okStop = Set-StopPumpFixed $copy }
-            Add-ToolCheck '两种健康对照均已写入副本' ($okUnload -and $okStop) ("限定卸载=" + $okUnload + "，停止后监测失效=" + $okStop)
+            Add-ToolCheck '适用的健康对照已写入副本' ($okUnload -and $okStop) ("限定卸载=" + $okUnload + "，停止后监测失效=" + $okStop)
             if ($okUnload -and $okStop -and (Build-Copy $copy 'both-healthy')) {
                 $run = Invoke-CopyTool $copy 'both-healthy'
                 $known = (Get-KnownSection $run.Text).Trim()
                 $new = (Get-NewSection $run.Text).Trim()
                 $allPass = $true
-                foreach ($id in @('H01', 'H02', 'T01', 'T02', 'T03', 'T04')) {
+                foreach ($id in @('H01', 'H02', 'T01', 'T02', 'T03', 'T04', 'T05')) {
                     if ($run.Text -notmatch ("(?m)^" + $id + "：通过\r?$")) { $allPass = $false }
                 }
-                Add-InjectionCheck '同时修复两种已知缺陷后六个场景自然通过且退出 0' `
+                Add-InjectionCheck '应用适用的对照后七个场景自然通过且退出 0' `
                     ($run.Code -eq 0 -and $allPass -and $known -eq '无' -and $new -eq '无' -and (Test-FormalAccepted $run.Code)) `
-                    ("退出状态 " + $run.Code + "，六场景通过=" + $allPass + "，已知=" + $known + "，新增=" + $new)
+                    ("退出状态 " + $run.Code + "，七场景通过=" + $allPass + "，已知=" + $known + "，新增=" + $new)
             }
         } catch {
-            Add-ToolCheck '同时应用两种健康对照' $false ('异常：' + $_.Exception.Message)
+            Add-ToolCheck '当前基线健康对照' $false ('异常：' + $_.Exception.Message)
         }
     } else {
-        Add-InjectionCheck '同时应用两种健康对照' $false '基线正式检查未通过，副本实验无法作为健康对照'
+        Add-InjectionCheck '当前基线健康对照' $false '基线正式检查未通过，副本实验无法作为健康对照'
     }
 
-    # 副本 5：在保留已知问题的副本中额外注入 TickDue 一次回调变两次
+    # 副本 5：在正式基线上额外注入 TickDue 一次回调变两次
     if ($script:baselineAccepted) {
         try {
             $copy = New-MinimalCopy 'double-callback'
@@ -689,6 +698,28 @@ try {
         }
     } else {
         Add-InjectionCheck '额外重复回调故障副本' $false '基线正式检查未通过，故障副本无法独立判定'
+    }
+
+    # 副本 5b：去掉单个登记项的防重入保护，T05 必须检出慢任务重叠
+    if ($script:baselineAccepted) {
+        try {
+            $copy = New-MinimalCopy 't05-reentry'
+            $ok = Set-RemoveT05ReentryGuard $copy
+            Add-ToolCheck 'T05 单项防重入保护已从副本移除' $ok '移除 Interlocked.CompareExchange 守卫'
+            if ($ok -and (Build-Copy $copy 't05-reentry')) {
+                $run = Invoke-CopyTool $copy 't05-reentry'
+                $t05New = $run.Text -match '(?m)^T05：新增异常\r?$'
+                $overlapEvidence = $run.Text -match 'SLOW_TASK_OVERLAP'
+                $t03Healthy = $run.Text -match '(?m)^T03：通过\r?$'
+                Add-InjectionCheck '移除单项防重入保护后 T05 检出慢任务重叠，T03 仍通过' `
+                    ($run.Code -eq 3 -and $t05New -and $overlapEvidence -and $t03Healthy) `
+                    ("退出状态 " + $run.Code + "，T05新增=" + $t05New + "，含SLOW_TASK_OVERLAP=" + $overlapEvidence + "，T03通过=" + $t03Healthy)
+            }
+        } catch {
+            Add-ToolCheck 'T05 防重入故障副本' $false ('异常：' + $_.Exception.Message)
+        }
+    } else {
+        Add-InjectionCheck 'T05 防重入故障副本' $false '基线正式检查未通过，故障副本无法独立判定'
     }
 
     # 副本 6：报告目录保护、旧 DLL 拒绝运行、缺失链接源码

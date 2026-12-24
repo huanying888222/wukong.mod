@@ -215,6 +215,8 @@ public static class ConfirmSpeaker
     static GSUIBiProp<FText>? _titleProp;
     static GSUIBiProp<FText>? _infoProp;
     static GSUIBiProp<FText>.ValueChangedHandler? _hDialogText;
+    static object? _binding;
+    static object? _watchTicket;
 
     /// <summary>页面构造钩子调用（<c>A11yMod\Patches\UIConfirm.cs</c> 挂 UIConfirm.OnUIPageConstructImpl）：
     /// 订这一页的题面 prop，并按当前值对账一次（值相等不发，不对账会漏"题面早就绑好了"那种）。
@@ -234,7 +236,11 @@ public static class ConfirmSpeaker
             UnbindDialogProps();
             _titleProp = title;
             _infoProp = info;
-            _hDialogText ??= OnDialogTextChanged;
+            var binding = _binding = new object();
+            _hDialogText = (reason, before, after) =>
+            {
+                if (ReferenceEquals(binding, _binding)) OnDialogTextChanged(reason, before, after);
+            };
             if (title != null) title.OnValueChanged += _hDialogText;
             if (info != null) info.OnValueChanged += _hDialogText;
             A11yLog.Info($"[Confirm] 已订题面: Title={title != null} Info={info != null}");
@@ -279,6 +285,8 @@ public static class ConfirmSpeaker
     {
         try { if (_titleProp != null && _hDialogText != null) _titleProp.OnValueChanged -= _hDialogText; } catch { }
         try { if (_infoProp != null && _hDialogText != null) _infoProp.OnValueChanged -= _hDialogText; } catch { }
+        _binding = null;
+        _hDialogText = null;
         _titleProp = null;
         _infoProp = null;
     }
@@ -297,8 +305,7 @@ public static class ConfirmSpeaker
         UnbindDialogProps();
         UnbindOptionButtons();
         _boundPageId = -1;
-        try { _timer?.Dispose(); } catch { }
-        _timer = null;
+        StopTimer();
         _eventDriven = false;   // 热重载复位：新实例重新按"先订事件"那条路走一遍
         _dialog = null;
         _handling = false;
@@ -331,25 +338,35 @@ public static class ConfirmSpeaker
     {
         var page = FindConfirmPage();
         if (page == null) return;
-        if (ReferenceEquals(page, _dialog) && _announced) return;
         if (ReferenceEquals(page, _dialog))
         {
             var now = ReadDialog(page);
-            if (string.IsNullOrEmpty(now) || string.Equals(now, _lastText, StringComparison.Ordinal)) return;
+            if (string.IsNullOrEmpty(now)) return;
+            if (string.Equals(now, _lastText, StringComparison.Ordinal))
+            {
+                if (_handling && !_announced)
+                {
+                    _announced = true;
+                    if (_eventDriven) StopTimer();
+                }
+                return;
+            }
         }
-        StartWatch();
+        StartWatch(page);
     }
 
     /// <summary>开始盯这个弹窗：清状态 + 起表（已在跑的就重置相位）。
     /// 2026-10-12：选项已改事件驱动（<see cref="_eventDriven"/>）时**不再起周期表**——
     /// 选项靠焦点事件；但题面那一次朗读仍在 <see cref="Tick"/> 里，所以放的是一支
     /// <b>只响一次</b>的表（原来这里整支不起表，题面因此一句都不念，见方法内注释）。</summary>
-    static void StartWatch()
+    static void StartWatch(GSUIPage page)
     {
-        _dialog = null;
+        // 同页 Title 和 Info 可连续写入。沿用首次读取窗口，只在最后一次写入后读取整句。
+        // 不提前清除同页已读题面，以便过滤先变更随后又还原的通知。
+        if (!ReferenceEquals(page, _dialog)) _lastText = null;
+        _dialog = page;
         _handling = true;
         _announced = false;
-        _lastText = null;
         _confirmName = null;
         _cancelName = null;
         _backName = null;
@@ -370,10 +387,9 @@ public static class ConfirmSpeaker
         // 整句题面只在 Tick 里念（本文件唯一的整句 Speak）。所以表照起，
         // 由 Tick 在"题面已经念出去"之后自己把表停掉（见 Tick 首句）。
         // 原来这里直接 return，结果选项事件一订上就再也不起表 → 弹窗题面一句都不念（静默弹窗）。
-        if (_timer == null)
-            _timer = new System.Threading.Timer(_ => OnTick(), null, FirstDelayMs, PollIntervalMs);
-        else
-            _timer.Change(FirstDelayMs, PollIntervalMs);
+        StopTimer();
+        var ticket = _watchTicket = new object();
+        _timer = new System.Threading.Timer(_ => OnTick(ticket), null, FirstDelayMs, PollIntervalMs);
     }
 
     static void Reset()
@@ -405,15 +421,18 @@ public static class ConfirmSpeaker
 
     static void StopTimer()
     {
-        try { _timer?.Change(System.Threading.Timeout.Infinite, System.Threading.Timeout.Infinite); } catch { }
+        _watchTicket = null;
+        try { _timer?.Dispose(); } catch { }
+        _timer = null;
     }
 
-    static void OnTick()
+    static void OnTick(object ticket)
     {
         try
         {
             FThreading.RunOnGameThread(() =>
             {
+                if (!ReferenceEquals(ticket, _watchTicket)) return;
                 try { Tick(); } catch { }
             });
         }
@@ -430,8 +449,8 @@ public static class ConfirmSpeaker
         if (_eventDriven && _announced) { StopTimer(); return; }
         if (!_handling) { StopTimer(); return; }
 
-        var page = _dialog ?? FindConfirmPage();
-        if (page == null)
+        var page = FindConfirmPage();
+        if (page == null || !ReferenceEquals(page, _dialog))
         {
             if (++_tries >= RetryMaxTicks) Reset();
             return;
@@ -836,7 +855,11 @@ public static class ConfirmSpeaker
         UnbindOptionButtons();
         try
         {
-            _hBtnFocus ??= OnOptionButtonFocused;
+            var binding = _binding;
+            _hBtnFocus = gsid =>
+            {
+                if (binding != null && ReferenceEquals(binding, _binding)) OnOptionButtonFocused(gsid);
+            };
             int got = 0, tried = 0;
             _gsid1 = BindButton(AsButton(ReflectCache.FieldValue(page, "BtnConfirmRef")), 0, ref _btnW1, ref got, ref tried);
             _gsid2 = BindButton(AsButton(ReflectCache.FieldValue(page, "BtnCancelRef")), 1, ref _btnW2, ref got, ref tried);
@@ -892,6 +915,7 @@ public static class ConfirmSpeaker
         try { if (_btnW1 != null && _hBtnFocus != null) _btnW1.OnGSButtonFocused -= _hBtnFocus; } catch { }
         try { if (_btnW2 != null && _hBtnFocus != null) _btnW2.OnGSButtonFocused -= _hBtnFocus; } catch { }
         try { if (_btnW3 != null && _hBtnFocus != null) _btnW3.OnGSButtonFocused -= _hBtnFocus; } catch { }
+        _hBtnFocus = null;
         _btnW1 = _btnW2 = _btnW3 = null;
         _gsid1 = _gsid2 = _gsid3 = -1;
     }

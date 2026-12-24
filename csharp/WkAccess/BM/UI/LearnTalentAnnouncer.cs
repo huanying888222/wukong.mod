@@ -1,6 +1,6 @@
+using WkAccess.BM.Features.Page;
 using WkAccess.A11y;
 using WkAccess.A11y.UE;
-using WkAccess.A11yMod.Patches;   // GSUIPagePropWatch（2026-10-12 §3.2：订话头页 IsShowing）
 
 namespace WkAccess.BM.UI;
 
@@ -46,6 +46,9 @@ public static class LearnTalentAnnouncer
     static bool _eventDriven;
     static bool _showing;            // 页 30 此刻在不在台上
     static bool _startupReconciled;
+    static int _lifecycleVersion;
+    // 详情跨线程延迟执行，关页和停止都必须作废旧消息。
+    internal static int PageVersion => System.Threading.Volatile.Read(ref _lifecycleVersion);
     static int _recheckCount;        // 同一次进页的"面板还没就绪"兜底对账次数（最多 1 次）
     static GSUIPage? _page;
     static int _lastSpellId;         // 只作日志用：这次是哪一个法术/格子变了
@@ -83,8 +86,9 @@ public static class LearnTalentAnnouncer
             {
                 TryAnnounce(announce: true);
             }
-            else
+            else if (_announced)
             {
+                System.Threading.Interlocked.Increment(ref _lifecycleVersion);
                 _announced = false;
             }
         }
@@ -102,8 +106,9 @@ public static class LearnTalentAnnouncer
         try
         {
             if (page == null || page.PageID != (int)EnPageID.LearnTalent) return;
+            if (_subscribed && ReferenceEquals(_page, page)) return;
+            if (_page != null) Unsubscribe();
             _page = page;
-            if (_subscribed) return;
 
             _showingProp = page.IsShowing;
             _showingProp.OnValueChanged += _hShowing;       // 只能 +=（官方用 Delegate.Combine）
@@ -148,6 +153,7 @@ public static class LearnTalentAnnouncer
         try
         {
             if (page == null || page.PageID != (int)EnPageID.LearnTalent) return;
+            if (_page != null && !ReferenceEquals(page, _page)) return;
             Unsubscribe();
         }
         catch (Exception ex)
@@ -164,7 +170,7 @@ public static class LearnTalentAnnouncer
         _startupReconciled = true;
         try
         {
-            var page = GSUIPagePropWatch.FindPage((int)EnPageID.LearnTalent);
+            var page = PageRules.Current.FindPage((int)EnPageID.LearnTalent);
             if (page == null) return;
             A11yLog.Info("[LearnTalent] 启动对账：学习天赋页已在页账里，补订其 prop");
             NotifyPageBuilt(page);
@@ -176,7 +182,11 @@ public static class LearnTalentAnnouncer
     }
 
     /// <summary>mod 卸载/重载 → 退订、恢复干净。</summary>
-    public static void Stop() => Unsubscribe();
+    public static void Stop()
+    {
+        Unsubscribe();
+        _startupReconciled = false;
+    }
 
     // ── prop 回调 ──────────────────────────────────────────────────────────
 
@@ -252,6 +262,8 @@ public static class LearnTalentAnnouncer
 
     static void Unsubscribe()
     {
+        System.Threading.Interlocked.Increment(ref _lifecycleVersion);
+        _announced = false;
         try { if (_showingProp != null) _showingProp.OnValueChanged -= _hShowing; } catch { }
         try { if (_spellProp != null) _spellProp.OnValueChanged -= _hSpell; } catch { }
         try { if (_talentProp != null) _talentProp.OnValueChanged -= _hTalent; } catch { }
@@ -328,15 +340,18 @@ public static class LearnTalentAnnouncer
     /// <c>FThreading.RunOnGameThread</c>），不是轮询。</summary>
     static void ScheduleRecheck()
     {
+        int version = PageVersion;
         System.Threading.Tasks.Task.Run(async () =>
         {
             try
             {
                 await System.Threading.Tasks.Task.Delay(500);
+                if (version != PageVersion) return;
                 FThreading.RunOnGameThread(() =>
                 {
                     try
                     {
+                        if (version != PageVersion) return;
                         var page = ResolveLearnTalentPage();
                         if (page == null) return;                 // 已经离开这一页 → 放弃
                         if (!page.IsShowing.Value) return;        // 页已关（IsShowing=false）→ 放弃

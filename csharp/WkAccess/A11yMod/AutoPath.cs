@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using WkAccess.A11y;
+using WkAccess.A11yMod.Features.Travel;
 using WkAccess.BM.Battle;
 using WkAccess.BM.Navigation;
 
@@ -25,7 +26,7 @@ namespace WkAccess.A11yMod;
 ///
 /// <para><b>什么时候退场</b>（用户逐条拍的五条，别自行加第六条）：</para>
 /// <list type="number">
-/// <item><b>进战斗</b> → 退出，播「转视角暂停」；总开关保持开，任何一次路线重算都恢复（播「转视角恢复」）；</item>
+/// <item><b>进战斗</b> → 退出，播「转视角暂停」；总开关保持开，单纯因战斗暂停时，脱战且镜头可用就恢复（播「转视角恢复」）；</item>
 /// <item><b>原生锁定</b>（游戏自己的 <c>LockTargetActor</c> 非空：手动锁/技能自动锁/剧情强锁）→ 退出，
 /// 播「转视角暂停」；<b>解锁后也不自动接回</b>，同样等路线重算——那期间镜头归游戏；</item>
 /// <item><b>玩家自己转镜头</b>（方向键、鼠标/右摇杆、分号键视角回中）→ 退出，<b>不出声</b>，
@@ -135,7 +136,7 @@ internal static class AutoPath
     static bool _holdForTab;
 
     /// <summary>落闸之前 <see cref="_paused"/> 是什么样（装锁失败要原样还回去，别把别人的退出状态冲掉）。</summary>
-    static bool _pausedBeforeHold;
+    static (bool Paused, bool Combat, bool Spoke, bool Holding, bool Logged) _beforeHold;
 
     /// <summary>"锁怪待命期间这次重算不算恢复"只记一行日志（重算一段导航里可能来好几次）。</summary>
     static bool _holdLogged;
@@ -174,10 +175,12 @@ internal static class AutoPath
     /// <para>这个判断只读几个 bool（外加信标一把短锁），<b>不拷页面清单</b>——镜头泵 33 拍/秒，
     /// 没导航的时候让它一眼就过（与"没按方向键就空转"那个省法是同一个道理）。</para></summary>
     public static bool Armed
-        => _enabled && !_paused
-           && NavigationBeacon.IsEnabled
-           && RouteFollower.IsFollowing
-           && NavigationBeacon.HasFreshAnchor(AnchorStaleMs);
+        => _enabled && RouteFollower.IsFollowing && TravelAutoPathPolicy.CanRun(
+            paused: _paused,
+            pausedByCombat: _pausedByCombat,
+            combatActive: CombatGate.IsActive,
+            beaconEnabled: NavigationBeacon.IsEnabled,
+            hasFreshAnchor: NavigationBeacon.HasFreshAnchor(AnchorStaleMs));
 
     /// <summary>设置菜单开/关（<c>nav.autopath</c>）。返回 false = 这一下没开成（声呐没开）。
     /// <para>菜单那条路的"驳回话术"由注册表的否决钩子播（「需开启声呐导航」），这里只改状态+日志——
@@ -297,7 +300,7 @@ internal static class AutoPath
     /// <para>静默：不念「转视角暂停」（用户口径「不用加任何奇怪的播报」）。</para></summary>
     public static void NoteMonsterForcedLock()
     {
-        _pausedBeforeHold = _paused;
+        _beforeHold = (_paused, _pausedByCombat, _pauseSpoke, _holdForTab, _holdLogged);
         _holdForTab = true;
         _holdLogged = false;
         _holdAwaitsStart = true;   // 紧接的那一次「开始导航」是它自己的起程，放过去
@@ -316,11 +319,9 @@ internal static class AutoPath
     /// 都在起导航之前返回 false），所以这里只是把状态原样还回去。</summary>
     public static void ReleaseMonsterForcedLock()
     {
-        if (!_holdForTab) return;
-        _holdForTab = false;
-        _holdLogged = false;
+        if (!_holdAwaitsStart) return;  // 已经起程的锁不再接受这次失败回滚
         _holdAwaitsStart = false;
-        _paused = _pausedBeforeHold;
+        (_paused, _pausedByCombat, _pauseSpoke, _holdForTab, _holdLogged) = _beforeHold;
         _engaged = false;
         _prevYawSet = false;
         _fedDeg = 0f;
@@ -362,6 +363,8 @@ internal static class AutoPath
     {
         if (!_paused) return;
         _paused = false;
+        _pausedByCombat = false;
+        _prevMs = Clock.ElapsedMilliseconds;
         _prevYawSet = false;   // 丢过镜头：下一拍只记账不喂（别拿隔了很久的旧偏航当基准）
         _turnSuspect = 0;
         A11yLog.Info($"[自动转视角] 恢复（{why}）");
@@ -388,7 +391,7 @@ internal static class AutoPath
     /// <c>how</c> 是给日志看的由头。</summary>
     public static void NotePlayerTurnedCamera(string how)
     {
-        if (!_enabled || _paused) return;
+        if (!_enabled || !RouteFollower.IsFollowing || _holdForTab || (_paused && !_pausedByCombat)) return;
         Exit($"玩家转镜头（{how}）", speak: false);
     }
 
@@ -407,19 +410,8 @@ internal static class AutoPath
         {
             long now = Clock.ElapsedMilliseconds;
 
-            // ⓪ 2026-10-26：**因为"进战斗"退出的，脱战了要自己回来**。
-            // 老口径是"退出后只等路线重算"——可实机出现过战斗闸门一直挂着（敌人缓存里一只
-            // 已经消失的牛力士还在报交战），于是镜头永远不回来，翻设置里的开关也没用
-            // （开关会清 _paused，但下一拍又被战斗闸门退掉）。
-            // 现在闸门那边是靠游戏自己的"单位脱战/死亡/消失"通知落闸（CombatGate 里那段长注释），
-            // 这里只要读一次字段：战斗一结束就把因战斗退出的那一次收回来。**没有周期核对**。
-            if (_paused && _pausedByCombat && !CombatGate.IsActive)
-            {
-                _paused = false;
-                _pausedByCombat = false;
-                A11yLog.Info("[自动转视角] 恢复（脱战）");
-                Speak("转视角恢复");
-            }
+            // 暂停原因在两拍之间可能已改变，旧调用不得绕过手动接管或锁怪待命。
+            if (!_enabled || !RouteFollower.IsFollowing || _holdForTab || (_paused && !_pausedByCombat)) return false;
 
             // ① 进战斗就退（第 6 条）：战斗中镜头要留给玩家看敌人，拽着它对信标是帮倒忙。
             //    2026-10-26：只读 CombatGate.IsActive 这个 volatile 字段（闸门由游戏事件维护），
@@ -434,6 +426,9 @@ internal static class AutoPath
             // ② 信标这一拍指哪儿（没有锚点 = 信标没在响，这一拍不写任何镜头输入）
             if (!NavigationBeacon.TryGetAnchor(out FVector anchor, out long ageMs, out bool narrow)) return false;
             if (ageMs > AnchorStaleMs) return false;
+
+            // 原生锁仍在或信标失效时不能宣告恢复。战斗暂停的这一拍通过所有条件才交接。
+            if (_pausedByCombat) Resume("脱战");
 
             var me = pawn.GetActorLocation();
             double dx = anchor.X - me.X, dy = anchor.Y - me.Y;

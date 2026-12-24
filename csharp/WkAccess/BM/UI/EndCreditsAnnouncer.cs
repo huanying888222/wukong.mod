@@ -35,6 +35,10 @@ namespace WkAccess.BM.UI;
 /// </summary>
 public static class EndCreditsAnnouncer
 {
+    /// <summary>直连排队模式下逐行发布的整行演职表文本与本行凭据（第三阶段第 3 项第六批及后续 215）。
+    /// 由 ModMain 订阅后原样交 SpeechRouter；无直连备用节奏仍直接走 Tolk(interrupt:false)，不经过此事件。</summary>
+    public static event Action<string, SpeechTicket>? OnAnnounce;
+
     const string T = "[片尾报幕]";
     /// <summary>泵的节拍：一句念完之后最多 100ms 就发下一句（读屏念完到下一句开口的间隔）。</summary>
     const int TickMs = 100;
@@ -45,16 +49,24 @@ public static class EndCreditsAnnouncer
     const int FallbackLineMs = 800;
 
     static bool _installed;
+    /// <summary>本次安装的身份；旧订阅回调释放时即使跨过 Stop/Apply 也只能失效。</summary>
+    static object? _installToken;
+    /// <summary>Apply 实际订到 GSUIPagePropWatch 的委托；Stop 按原委托对称退订，不碰其他订阅者。</summary>
+    static Action<GSUIPage>? _pageBuiltHandler;
     static GSUIPage? _page;
     static GameFrameTick.Entry? _tick;
+    /// <summary>本场片尾的身份；换页、Stop 或重新安装后，旧帧回调不得推进新场。</summary>
+    static object? _sceneToken;
     static List<string>? _lines;
     static int _idx;
     static bool _started;
     static int _speechChars;
     /// <summary>兜底节拍下"下一行什么时候可以发"（TickCount）。只在 <see cref="QueueMode"/> 为假时用。</summary>
     static int _nextDueMs;
-    /// <summary>最后一条交给排队播报的原文——收工时按它把"还没开口"的那条撤掉（见 StopCore）。</summary>
+    /// <summary>最后一条交给逐行播报的原文，仅作日志/兼容观察；收工撤队只按 <see cref="_lastTicket"/>。</summary>
     static string _lastSent = "";
+    /// <summary>本场最后一条直连逐行的独立凭据；只用于精确撤回队列里本场尚未开口的那一项。</summary>
+    static SpeechTicket? _lastTicket;
 
     /// <summary>总开关（2026-11-28 用户要求）：<b>默认关</b>——片尾一出来不再自动念，
     /// 想听的人自己到设置菜单 →「片尾报幕」组第一条打开（用户原话：「默认是关的，只有玩家
@@ -78,8 +90,25 @@ public static class EndCreditsAnnouncer
     public static void Apply()
     {
         if (_installed) return;
+        var install = new object();
+        var handler = new Action<GSUIPage>(page => OnPageBuilt(page, install));
         _installed = true;
-        GSUIPagePropWatch.Subscribe(OnPageBuilt);
+        _installToken = install;
+        _pageBuiltHandler = handler;
+        try
+        {
+            GSUIPagePropWatch.Subscribe(handler);
+        }
+        catch (Exception ex)
+        {
+            // 安装事件若抛错，撤掉可能已经挂上的同一委托并恢复“未安装”，允许以后重新 Apply。
+            _pageBuiltHandler = null;
+            _installToken = null;
+            _installed = false;
+            try { GSUIPagePropWatch.Unsubscribe(handler); } catch { }
+            A11yLog.Warning($"{T} 挂页面构造订阅失败: {ex.GetType().Name}: {ex.Message}");
+            throw;
+        }
         A11yLog.Info(Enabled
             ? $"{T} 已挂：页 71 一开就念演职表（念不完正常，片尾一结束就断）"
             : $"{T} 已挂，但自动播报开关是关的（默认关；设置菜单→片尾报幕→播报片尾演职表 可打开）");
@@ -88,14 +117,26 @@ public static class EndCreditsAnnouncer
     /// <summary>mod 卸载/热重载：把嘴闭上、把表摘了。</summary>
     public static void Stop()
     {
-        if (_page == null && _tick == null) return;
-        StopCore("mod 卸载");
+        var handler = _pageBuiltHandler;
+        _pageBuiltHandler = null;
+        _installToken = null;
+        _installed = false;
+        if (handler != null)
+        {
+            try { GSUIPagePropWatch.Unsubscribe(handler); }
+            catch (Exception ex) { A11yLog.Warning($"{T} 摘页面构造订阅失败: {ex.GetType().Name}: {ex.Message}"); }
+        }
+
+        // 没有页面或任务时也要让安装失效；只有确实存在这一场时才走收尾，空闲停止不误发 Silence。
+        if (_page != null || _tick != null || _started) StopCore("mod 卸载");
+        else _sceneToken = null;
     }
 
-    static void OnPageBuilt(GSUIPage page)
+    static void OnPageBuilt(GSUIPage page, object install)
     {
         try
         {
+            if (!ReferenceEquals(install, _installToken) || !_installed) return;
             if (page == null) return;
             if (!IsCreditsPage(page)) return;
             // 总开关（2026-11-28）：关着就什么都不做——连定时器都不挂，页面上不留任何痕迹，
@@ -107,16 +148,23 @@ public static class EndCreditsAnnouncer
             }
             if (ReferenceEquals(_page, page)) return;
 
+            // 同一模块连续进入两个不同片尾页：先让上一场按原顺序收尾，再为新页建立独立帧身份，
+            // 不能复用旧帧任务，否则已复制出去的旧回调会推进新场。
+            if (_page != null || _tick != null || _started) StopCore("新片尾页");
+
             _page = page;
             _lines = null;
             _idx = 0;
             _started = false;
             _speechChars = 0;
             _lastSent = "";
+            _lastTicket = null;
             _nextDueMs = 0;
+            var scene = new object();
+            _sceneToken = scene;
 
             A11yLog.Info($"{T} 片尾页打开（page{Safe(() => page.PageID, -1)}），等第一拍拿数据");
-            _tick ??= GameFrameTick.Register($"{T} 自动报幕（{TickMs}ms）", TickMs, Tick);
+            _tick = GameFrameTick.Register($"{T} 自动报幕（{TickMs}ms）", TickMs, () => Tick(install, scene));
         }
         catch (Exception ex) { A11yLog.Warning($"{T} 认页异常: {ex.GetType().Name}: {ex.Message}"); }
     }
@@ -128,8 +176,10 @@ public static class EndCreditsAnnouncer
         return Safe(() => page.PageID, -1) == (int)EnPageID.EndCredits;
     }
 
-    static void Tick()
+    static void Tick(object install, object scene)
     {
+        // 已经复制出去的旧页面/旧帧回调可能晚到；重新 Apply 会换安装身份，换页会换场身份。
+        if (!ReferenceEquals(install, _installToken) || !ReferenceEquals(scene, _sceneToken) || !_installed) return;
         if (_page == null) { StopCore("页没了"); return; }
         // 兜底：开关在念到一半时被关掉（设置菜单能改，理论上片尾页里进不去菜单，但热重载/手改
         // WkConfig.json 也能让它变）→ 立刻按"跳过"收工，别把已经关掉的播报念完。
@@ -159,8 +209,11 @@ public static class EndCreditsAnnouncer
                 var line = lines[_idx++];
                 _speechChars += line.Length;
                 _lastSent = line;
-                // 走 mod 现成的排队播报通道：NVDA 直连时它按"哨子响=真念完"排下一条。
-                PassiveSpeech.Announce(line);
+                var ticket = new SpeechTicket();
+                _lastTicket = ticket;
+                // 第三阶段第 3 项第六批：直连排队模式只发布整行，由 ModMain 交 SpeechRouter；
+                // 排队、直连哨子和失败回退仍由 PassiveSpeech 决定。
+                OnAnnounce?.Invoke(line, ticket);
                 return;
             }
 
@@ -168,9 +221,13 @@ public static class EndCreditsAnnouncer
             // 2026-11-08 用户拍板：哨子通道被降级后，原来退回"按字数自估"是一行约 1.3 秒，
             // 比 0.8 秒那版还慢——降级只该丢真信号，不该顺带拖慢节奏。
             if (Environment.TickCount - _nextDueMs < 0) return;
+            // 读屏识别可能先于直连队列变化。上一行还在排队时保留撤回凭据，下一拍再试。
+            if (PassiveSpeech.IsQueued(_lastTicket)) return;
             var fb = lines[_idx++];
             _speechChars += fb.Length;
             _lastSent = fb;
+            // 备用 Tolk 逐行不进入被动队列，不产生可撤回项。
+            _lastTicket = null;
             A11yTolk.Speak(fb, interrupt: false);
             _nextDueMs = Environment.TickCount + FallbackLineMs;
         }
@@ -254,7 +311,7 @@ public static class EndCreditsAnnouncer
             // ② 再给被动通道记一笔"这是被抢断"——否则它会把"哨子没响"当成通道不灵，
             //    连着三次（跳过三回）就整条直连降级成 Tolk 了（见 PassiveSpeech 的 NoMark 分支）；
             // ③ 最后 Silence 掐断正在念的那句。
-            try { PassiveSpeech.TryRemoveQueued(_lastSent); } catch { }
+            try { if (_lastTicket != null) PassiveSpeech.TryRemoveQueued(_lastTicket); } catch { }
             try { PassiveSpeech.NotifyActiveInterrupt(); } catch { }
             try { A11yTolk.Silence(); } catch { }
         }
@@ -271,7 +328,9 @@ public static class EndCreditsAnnouncer
         _started = false;
         _speechChars = 0;
         _lastSent = "";
+        _lastTicket = null;
         _nextDueMs = 0;
+        _sceneToken = null;
     }
 
     static T Safe<T>(Func<T> f, T fallback)

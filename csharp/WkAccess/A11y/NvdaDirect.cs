@@ -111,15 +111,15 @@ public static class NvdaDirect
 
     // ── 能力探测（只在被动播报的后台线程上跑一次）──────────────────────────
     static readonly object _probeLock = new object();
-    static bool _probed;
+    static PassiveSpeech.Session? _probed;
 
     /// <summary>直连现在可用吗（探测通过且没被降级）。<see cref="PassiveSpeech"/> 每次开口前读它。</summary>
-    static volatile bool _directOn;
+    static volatile PassiveSpeech.Session? _directSession;
     /// <summary>探测结论（一行，给日志用）。</summary>
     static string _probeNote = "还没探测";
 
     /// <summary>直连当前可用吗。</summary>
-    public static bool DirectOn => _directOn;
+    public static bool DirectOn => _directSession is PassiveSpeech.Session session && session.Alive;
     // 2026-10-11 清理：这里原来还有一个 ProbeNote 属性（`=> _probeNote`），全仓没人读
     // （探测结论只在下面那行日志里用，读的是 _probeNote 字段本身），已删。
     /// <summary>isSpeaking 可用吗（3.0 / NVDA 2026.3 起；不可用不影响哨子）。</summary>
@@ -134,8 +134,9 @@ public static class NvdaDirect
     {
         lock (_probeLock)
         {
-            if (_probed) return;
-            _probed = true;
+            var session = PassiveSpeech.Current;
+            if (!session.Alive || _probed == session) return;
+            _probed = session;
             try
             {
                 int running = nvdaController_testIfRunning();
@@ -153,7 +154,7 @@ public static class NvdaDirect
                 }
                 int spRc = nvdaController_isSpeaking(out _);
                 _isSpeakingOk = spRc == 0;
-                _directOn = true;
+                _directSession = session;
                 _probeNote = $"NVDA 在跑（PID {pid}）；speakSsml+哨子=可用；"
                              + $"isSpeaking={(_isSpeakingOk ? "可用" : $"不可用（{spRc}，需 NVDA 2026.3）")}";
             }
@@ -164,14 +165,14 @@ public static class NvdaDirect
             }
         }
         A11yLog.Info($"{Prefix} 直连通道探测：{_probeNote}"
-                     + (_directOn ? " → 被动播报启用哨子" : " → 被动播报照旧走 Tolk"));
+                     + (DirectOn ? " → 被动播报启用哨子" : " → 被动播报照旧走 Tolk"));
     }
 
     /// <summary>把直连关掉（降级）。由 <see cref="PassiveSpeech"/> 判断通道不灵时调用。</summary>
     public static void Disable(string reason)
     {
-        if (!_directOn) return;
-        _directOn = false;
+        if (!DirectOn) return;
+        _directSession = null;
         _probeNote = $"已停用（{reason}）";
     }
 
@@ -179,7 +180,7 @@ public static class NvdaDirect
     /// 没直连时返回 false，调用方走 Tolk 老路（老路的 interrupt 自己会清队）。</summary>
     public static bool CancelSpeech()
     {
-        if (!_directOn) return false;
+        if (!DirectOn) return false;
         try { return nvdaController_cancelSpeech() == 0; }
         catch { return false; }
     }
@@ -192,25 +193,33 @@ public static class NvdaDirect
     /// <summary>把原生回调槽清空（热重载/卸载时调，别让旧程序集的回调还挂在桥里）。</summary>
     public static void ClearCallback()
     {
-        try { nvdaController_setOnSsmlMarkReachedCallback(null); } catch { }
+        lock (_callbackLock)
+        {
+            _pending = null;
+            try { nvdaController_setOnSsmlMarkReachedCallback(null); } catch { }
+        }
     }
 
     // ── 哨子 ───────────────────────────────────────────────────────────
     // ★ 这个委托必须是**常驻静态字段**：注册给原生侧之后如果被 GC 收走，NVDA 回调时就会跳进
     //   已释放的委托上——那是一次必崩。所以不 new、不做局部变量、不给它加任何捕获。
     static readonly OnSsmlMarkReached _markCallback = MarkReached;
-    static readonly ManualResetEventSlim _markEvent = new(false);
-    // 2026-10-11 清理：这里原来还有一个 _lastMark（把哨子带上来的 mark 记下来），
-    // 只在回调里赋值、全仓没人读——"这句念完了没"全靠 _markEvent 的信号量，mark 文本本身没人用，已删。
+    // 桥只有一个回调槽。保留常驻委托，每次尝试用独立名字和信号，迟到的旧哨子不能确认新句。
+    sealed class PendingMark
+    {
+        internal readonly string Name = EndMarkName + "-" + Guid.NewGuid().ToString("N");
+        internal readonly ManualResetEventSlim Reached = new(false);
+    }
 
-    /// <summary>哨子回调（NVDA 的线程上调用）：**只做一件最轻的事**（置位信号量），其它一律不碰，
-    /// 免得在原生回调里抛出异常或堵住 NVDA 的说话线程。返回值必须是 0。
-    /// <paramref name="mark"/> 是 SSML 里的哨子名，本类用不到（念没念完只看信号量）。</summary>
+    static readonly object _callbackLock = new();
+    static volatile PendingMark? _pending;
+
     static int MarkReached(string mark)
     {
         try
         {
-            _markEvent.Set();
+            var pending = _pending;
+            if (pending != null && pending.Name == mark) pending.Reached.Set();
         }
         catch { }
         return 0;
@@ -256,20 +265,30 @@ public static class NvdaDirect
     /// <param name="elapsedMs">这句在位时长（毫秒，给日志/调参用）。</param>
     /// <param name="errorCode">最后一次开口的原生返回码（0 = 没失败）。</param>
     /// <param name="attempts">实际开口了几次（1 = 没重发）。</param>
-    public static SpeakResult SpeakWithEndMark(string text, out int elapsedMs, out int errorCode, out int attempts)
+    /// <param name="current">调用方仍属于本轮播报，横幅还需校验本次占用。</param>
+    public static SpeakResult SpeakWithEndMark(string text, out int elapsedMs, out int errorCode, out int attempts,
+                                              Func<bool>? current = null)
     {
         int t0 = Environment.TickCount;
         elapsedMs = 0;
         errorCode = 0;
         attempts = 0;
-        string ssml = BuildSsml(text);
+        var session = PassiveSpeech.Current;
+        bool Active() => session.Alive && (current == null || current());
 
         SpeakResult r;
         while (true)
         {
+            // 第一次调用和 1223 延迟重试都可能跨过卸载。旧会话不再注册回调或重发。
+            if (!Active())
+            {
+                errorCode = ErrorCancelled;
+                r = SpeakResult.Cancelled;
+                break;
+            }
             attempts++;
-            r = TrySpeakOnce(ssml, out errorCode);
-            if (r != SpeakResult.Cancelled || attempts >= MaxAttempts) break;
+            r = TrySpeakOnce(text, Active, out errorCode);
+            if (r != SpeakResult.Cancelled || attempts >= MaxAttempts || !Active()) break;
             // 横幅正在抢（见 YieldToPriority）：这一句不再重发，免得把横幅掐掉。
             if (YieldToPriority)
             {
@@ -292,15 +311,27 @@ public static class NvdaDirect
     }
 
     /// <summary>开口一次：注册哨子 → 同步说 → 注销哨子。**不重发**，重发在 <see cref="SpeakWithEndMark"/>。</summary>
-    static SpeakResult TrySpeakOnce(string ssml, out int err)
+    static SpeakResult TrySpeakOnce(string text, Func<bool> active, out int err)
     {
         err = 0;
+        var pending = new PendingMark();
+        var ssml = BuildSsml(text, pending.Name);
+        lock (_callbackLock)
+        {
+            if (!active()) { err = ErrorCancelled; return SpeakResult.Cancelled; }
+            _pending = pending;
+        }
         try
         {
-            _markEvent.Reset();
+            // 登记本身也可能阻塞，不能持锁等待原生桥。各轮注册的都是同一个常驻委托。
 
             err = nvdaController_setOnSsmlMarkReachedCallback(_markCallback);
             if (err != 0) return SpeakResult.Failed;
+            if (!active() || _pending != pending)
+            {
+                err = ErrorCancelled;
+                return SpeakResult.Cancelled;   // 登记回调期间已卸载，仍由 finally 注销
+            }
 
             // asynchronous = false：官方示例的写法，念完（或被掐断）才返回，哨子在期间回调。
             // priority = NOW：和今天 Tolk 那条路（interrupt:true → 先 cancelSpeech 再开口）口径一致。
@@ -309,14 +340,14 @@ public static class NvdaDirect
             // 哨子响 = 念到了结尾，这是唯一的"真念完"判据——**优先于返回码**：
             // 离线实测出现过"哨子响了、返回码却是 1223"的组合（静音 SSML 上复现），
             // 那种情况这句确实念到了尾，再重发就成了念两遍。
-            if (_markEvent.IsSet) return SpeakResult.Marked;
+            if (pending.Reached.IsSet) return SpeakResult.Marked;
 
             // 返回码非 0 = 这句根本没念出去，不用再等哨子的余量（白等 400ms）
             if (err != 0)
                 return err == ErrorCancelled ? SpeakResult.Cancelled : SpeakResult.Failed;
 
             // 正常情况：回调已经在阻塞期间跑过，事件已置位，这里立即返回。
-            return _markEvent.Wait(MarkGraceMs) ? SpeakResult.Marked : SpeakResult.NoMark;
+            return pending.Reached.Wait(MarkGraceMs) ? SpeakResult.Marked : SpeakResult.NoMark;
         }
         catch (Exception e)
         {
@@ -326,14 +357,17 @@ public static class NvdaDirect
         }
         finally
         {
-            // 注销回调：官方示例的顺序（下次开口前再注册）
-            try { nvdaController_setOnSsmlMarkReachedCallback(null); } catch { }
+            // 旧句晚返回时，不能注销后来那一句的回调。若卸载期间登记才返回，也要清掉。
+            lock (_callbackLock)
+            {
+                if (_pending == pending || _pending == null) ClearCallback();
+            }
         }
     }
 
     /// <summary>把一句纯文本变成 SSML：包 &lt;speak&gt; 根 + 转义 XML 特殊字符 + 句尾挂哨子。
     /// 控制字符换成空格——NVDA 的 SSML 是拿 XML 解析器解的，串里混进非法字符会让整句直接报错。</summary>
-    static string BuildSsml(string text)
+    static string BuildSsml(string text, string mark)
     {
         var sb = new StringBuilder(text.Length + 48);
         sb.Append("<speak>");
@@ -354,7 +388,7 @@ public static class NvdaDirect
                     break;
             }
         }
-        sb.Append("<mark name=\"").Append(EndMarkName).Append("\"/>");
+        sb.Append("<mark name=\"").Append(mark).Append("\"/>");
         sb.Append("</speak>");
         return sb.ToString();
     }

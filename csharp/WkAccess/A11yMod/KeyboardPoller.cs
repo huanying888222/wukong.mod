@@ -1,8 +1,9 @@
-using System.Runtime.InteropServices;
+using WkAccess.A11yMod.Features.Control;
 using UnrealEngine.InputCore;
 using UnrealEngine.SlateCore;
 using WkAccess.A11y;
 using WkAccess.A11y.UE;
+using WkAccess.BM.Features.Control;
 
 namespace WkAccess.A11yMod;
 
@@ -100,6 +101,8 @@ internal static class KeyboardPoller
     // ── 游戏事件订阅（2026-10-10 起本类的唯一输入来源）──
     static BGW_EventCollection? _events;
     static bool _subscribed;
+    static volatile int _binding;
+    static int _session;
     static b1.EventDelDefine.Del_Void_FKeyEvent? _onKeyDown;
     static b1.EventDelDefine.Del_Void_FKeyEvent? _onKeyUp;
 
@@ -120,6 +123,7 @@ internal static class KeyboardPoller
         _upSeen.Clear();
         _repeatLogged = false;
         _warnedUnfocused = false;
+        int session = unchecked(++_session);
         _running = true;
         try { AppDomain.CurrentDomain.SetData(SlotInstance, _token); } catch { }
 
@@ -133,7 +137,7 @@ internal static class KeyboardPoller
         A11yLog.Info("[键位] 事件绑定: " + string.Join(" ", KeyTable.Entries.Select(e => Title(e))));
 
         // 立刻订一次（世界还没起来就等 SceneMonitor 的 2 秒对账重试）
-        try { FThreading.RunOnGameThread(() => TryInit(WkUtils.GetWorld())); } catch { }
+        try { FThreading.RunOnGameThread(() => { if (_running && session == _session) TryInit(WkUtils.GetWorld()); }); } catch { }
     }
 
     /// <summary>日志里怎么称呼一条键位（"O" / "Shift+O" / "F3"）——沿用历史口径。</summary>
@@ -169,39 +173,39 @@ internal static class KeyboardPoller
         try
         {
             var col = BGW_EventCollection.Get(world);
+            if (_subscribed && ReferenceEquals(col, _events)) return;
+            Unbind();
             if (col == null) return;
-            if (_subscribed)
-            {
-                if (ReferenceEquals(col, _events)) return;
-                Unbind();
-            }
-            _onKeyDown ??= OnKeyDown;
-            _onKeyUp ??= OnKeyUp;
+            int binding = _binding;
+            _events = col;
+            _onKeyDown = e => { if (_subscribed && binding == _binding) OnKeyDown(e); };
+            _onKeyUp = e => { if (_subscribed && binding == _binding) OnKeyUp(e); };
             col.Evt_OnKeyDownEvent += _onKeyDown;
             col.Evt_OnKeyUpEvent += _onKeyUp;
-            _events = col;
             _subscribed = true;
             A11yLog.Info("[键位] ✅ 按键事件订阅完成（KeyDown/KeyUp 都在；失焦丢 KeyUp 由陈旧判定兜）");
         }
         catch (Exception ex)
         {
+            Unbind();
             A11yLog.Warning($"[键位] 按键事件订阅失败（下轮重试）: {ex.Message}");
         }
     }
 
     static void Unbind()
     {
-        try
-        {
-            if (_events != null)
-            {
-                if (_onKeyDown != null) _events.Evt_OnKeyDownEvent -= _onKeyDown;
-                if (_onKeyUp != null) _events.Evt_OnKeyUpEvent -= _onKeyUp;
-            }
-        }
-        catch { }
-        _events = null;
         _subscribed = false;
+        unchecked { ++_binding; }
+        var old = _events;
+        _events = null;
+        if (old != null)
+        {
+            try { if (_onKeyDown != null) old.Evt_OnKeyDownEvent -= _onKeyDown; } catch { }
+            try { if (_onKeyUp != null) old.Evt_OnKeyUpEvent -= _onKeyUp; } catch { }
+        }
+        _onKeyDown = null;
+        _onKeyUp = null;
+        _down.Clear();
     }
 
     /// <summary>按下（每个键只认一次：自动重复由 <see cref="_down"/> 表丢掉）。</summary>
@@ -219,7 +223,7 @@ internal static class KeyboardPoller
 
             var key = UGSE_EngineFuncLib.GetInputKey(e);
             long now = Environment.TickCount;
-            if (now - _lastEventAt > StaleClearMs) _down.Clear();   // 陈旧账（切窗口丢 KeyUp）一次性清掉
+            if (ControlGestureRules.IsStale(now, _lastEventAt, StaleClearMs)) _down.Clear();   // 陈旧账（切窗口丢 KeyUp）一次性清掉
             _lastEventAt = now;
 
             // 改键态：每一个按下先归它（返回真 = 这一下归改键管，别的键位一律静默）
@@ -241,6 +245,7 @@ internal static class KeyboardPoller
 
             if (!GameWindow.IsForeground())
             {
+                _down[key] = false;
                 if (!_warnedUnfocused)
                 {
                     _warnedUnfocused = true;
@@ -270,7 +275,7 @@ internal static class KeyboardPoller
             }
 
             A11yLog.Info($"[键位] 按下: {Title(hit)}（{Mods(shift, ctrl, alt)}）");
-            Run(hit.Fn, Title(hit));
+            Run(hit.Fn, Title(hit), hit.Id == "kb.lock.unlockAll");
         }
         catch (Exception ex) { A11yLog.Warning($"[键位] 按下处理异常: {ex.Message}"); }
     }
@@ -290,13 +295,16 @@ internal static class KeyboardPoller
             }
             var key = UGSE_EngineFuncLib.GetInputKey(e);
             // 账本先复位（改键态里按下的那些键也要复位，不然改键结束后"第一下"会被当成自动重复吞掉）
-            if (_down.ContainsKey(key)) _down[key] = false;
+            bool wasHeld = _down.TryGetValue(key, out bool held) && held;
+            if (wasHeld) _down[key] = false;
             // 广播"某个键松开了"（亮度滑条的数值播报用它：按住期间一声不响，松手才报最终值）
             try { OnAnyKeyUp?.Invoke(key); } catch { }
             if (KeyCapture.IsActive) { KeyCapture.ClearPress(); return; }   // 改键态：松开只复位提示
-            if (!_upSeen.Add(key)) return;   // 没绑过/没记过账的键：静默（与按下那条同口径）
-            A11yLog.Info($"[键位] ✅ 首次收到按键松开事件: {key}（自动重复判定靠它复位）");
+            // 只限制日志次数。绑定的松开动作每一轮都要执行。
+            if (_upSeen.Add(key))
+                A11yLog.Info($"[键位] ✅ 首次收到按键松开事件: {key}（自动重复判定靠它复位）");
 
+            if (!wasHeld) return;
             var hold = KeyTable.MatchUp(key);
             if (hold?.FnUp != null) Run(hold.FnUp, Title(hold) + "（松开）");
         }
@@ -306,12 +314,16 @@ internal static class KeyboardPoller
     /// <summary>把动作排队到游戏线程执行。跑完顺带让 <c>J</c>/<c>K</c> 那支复检一次闸门——
     /// 这一下要是把 mod 自己的门开出来了（<c>F3</c> 设置菜单 / <c>F2</c> 剧情菜单），
     /// 正按着的左键必须立刻补松开（§四.7·7.2 的"闸关那一刻"）。</summary>
-    static void Run(Action fn, string what)
+    static void Run(Action fn, string what, bool unlockAll = false)
     {
         try
         {
+            int binding = _binding;
+            int attempt = ControlLockAttemptToken.Shared.Snapshot;
             Utils.TryRunOnGameThread(() =>
             {
+                if (!_running || binding != _binding || !IsSlotOwner()) return;
+                if (unlockAll && attempt != ControlLockAttemptToken.Shared.Snapshot) return;
                 try { fn(); }
                 finally { MouseHoldKeys.RecheckGates(); }
             });
@@ -322,12 +334,5 @@ internal static class KeyboardPoller
     static string Mods(bool shift, bool ctrl, bool alt)
         => $"Shift={(shift ? "是" : "否")} Ctrl={(ctrl ? "是" : "否")} Alt={(alt ? "是" : "否")}";
 
-    static bool KeyDown(int vk)
-    {
-        try { return (GetAsyncKeyState(vk) & 0x8000) != 0; }
-        catch { return false; }
-    }
-
-    [DllImport("user32.dll")]
-    static extern short GetAsyncKeyState(int vKey);
+    static bool KeyDown(int vk) => ControlCameraInput.IsKeyDown(vk);
 }

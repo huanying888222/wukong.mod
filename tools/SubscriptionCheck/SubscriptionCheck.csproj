@@ -1,0 +1,33 @@
+﻿<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <LangVersion>latest</LangVersion>
+    <AllowUnsafeBlocks>false</AllowUnsafeBlocks>
+    <NoWarn>CS0067</NoWarn>
+  </PropertyGroup>
+
+  <PropertyGroup>
+    <ModRoot Condition="'$(ModRoot)' == ''">..\..\csharp\WkAccess</ModRoot>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Compile Remove="reports/**/*.cs" />
+    <Compile Include="$(ModRoot)\BM\Features\Page\PageContracts.cs" Link="PageContracts.cs" />
+    <Compile Include="$(ModRoot)\A11yMod\Features\Page\PageShopCellPolicy.cs" Link="PageShopCellPolicy.cs" />
+    <Compile Include="$(ModRoot)\BM\UI\LoginNoticeAnnouncer.cs" Link="LoginNoticeAnnouncer.cs" />
+  </ItemGroup>
+
+  <Target Name="GenerateSubscriptionSnippet" BeforeTargets="BeforeCompile">
+    <Exec
+      Command="powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File &quot;$(MSBuildProjectDirectory)\Generate-SubscriptionSnippet.ps1&quot; -ModRoot &quot;$(ModRoot)&quot; -Output &quot;$(IntermediateOutputPath)ModMainSubscriptionSnippet.g.cs&quot;" />
+  </Target>
+
+  <ItemGroup>
+    <Compile Include="$(IntermediateOutputPath)ModMainSubscriptionSnippet.g.cs" />
+  </ItemGroup>
+
+</Project>

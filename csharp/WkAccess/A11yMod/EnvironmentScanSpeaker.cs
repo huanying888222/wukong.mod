@@ -24,10 +24,18 @@ public static class EnvironmentScanSpeaker
     static volatile bool _alive = true;
 
     /// <summary>mod 重载/卸载时调用（ModMain.DeInit）。</summary>
-    public static void Stop() => _alive = false;
+    public static void Stop()
+    {
+        _alive = false;
+        SpeechGen++;   // 作废旧扫描的延时与跟随窗口，防止下一次初始化时复活
+    }
 
     /// <summary>mod 初始化时调用（ModMain.Init）——热重载程序集复用静态字段，必须复位。</summary>
-    public static void SetAlive() => _alive = true;
+    public static void SetAlive()
+    {
+        _alive = true;
+        SpeechGen++;   // 新一轮编号：上一轮遗留的延时任务不能借 _alive=true 出声
+    }
 
     /// <summary>取消当前扫描/导航播报（2026-08-30 双击传送时调用）：
     /// 作废所有挂起的延迟语音 + 立刻停掉正在响的叮声，

@@ -9,7 +9,9 @@ if (-not (Test-Path -LiteralPath $Source)) {
     exit 1
 }
 
-$hash = (Get-FileHash -LiteralPath $Source -Algorithm SHA256).Hash
+$hashBytes = [System.Security.Cryptography.SHA256]::Create().ComputeHash(
+    [System.IO.File]::ReadAllBytes($Source))
+$hash = [System.BitConverter]::ToString($hashBytes).Replace('-', '')
 $dir = Split-Path -Parent $Output
 if (-not (Test-Path -LiteralPath $dir)) { [System.IO.Directory]::CreateDirectory($dir) | Out-Null }
 

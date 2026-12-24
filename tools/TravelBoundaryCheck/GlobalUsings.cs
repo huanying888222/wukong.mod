@@ -1,0 +1,17 @@
+global using System;
+global using System.Collections.Generic;
+global using System.IO;
+global using System.Linq;
+global using System.Threading.Tasks;
+global using b1;
+global using BtlShare;
+global using CSharpModBase;
+global using UnrealEngine.Engine;
+global using UnrealEngine.Runtime;
+global using WkAccess.BM;
+global using WkAccess.BM.Battle;
+global using WkAccess.BM.Navigation;
+global using WkAccess.A11y;
+global using WkAccess.A11y.UE;
+global using WkAccess.A11yMod;
+global using WkAccess.TravelBoundaryCheck;

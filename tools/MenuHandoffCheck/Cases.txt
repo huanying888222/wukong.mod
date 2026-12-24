@@ -1,0 +1,52 @@
+    static int Main(){
+        int bad=0,n=0;
+        void Check(bool ok,string label){
+            n++; if(!ok)bad++;
+            Console.WriteLine((ok?"PASS ":"FAIL ")+label);
+        }
+        void Reset(){
+            MenuGate.Stop(); SettingsMenu.Stop(); NavMenu.Prepare(NavMenu.Mode.Idle);
+            EnvironmentScanSpeaker.Block=false; Said.Clear();
+        }
+        bool Idle()=>NavMenu.CurrentMode==NavMenu.Mode.Idle;
+        void Block()=>EnvironmentScanSpeaker.Block=true;
+        void Allow()=>EnvironmentScanSpeaker.Block=false;
+        Action Delay(){Block();MenuGate.OnGateMaybeChanged();return FThreading.Next();}
+        Reset(); OnStoryMenuKey(); Check(!Idle(),"F2 打开剧情菜单");
+        OnMenuKey();Check(Idle() && SettingsMenu.IsOpen && A11yTolk.Suppressed && Said.Count==1,"F2 转 F3 只留设置");
+        OnEscapeKey(); Check(Idle() && !SettingsMenu.IsOpen && !A11yTolk.Suppressed,"ESC 退回游戏");
+        Reset();NavMenu.Prepare(NavMenu.Mode.TeleportConfirm);OnMenuKey();
+        Check(Idle() && !NavMenu.Pending && SettingsMenu.IsOpen && Said.Count==1,"确认中切设置不残留待传送对象");
+        Reset(); OnMenuKey(); OnStoryMenuKey(); NavMenu.OnUpLongPress();
+        Check(Idle() && SettingsMenu.IsOpen && Said.Count==1,"F3 时键盘和手柄不抢菜单");
+        Reset(); Block(); OnStoryMenuKey(); OnMenuKey(); NavMenu.OnUpLongPress();
+        Check(Idle() && !SettingsMenu.IsOpen,"输入页面拦截");
+        Reset(); BGW_EnhancedInputMgrV2.Mode=EGSInputMode.UIAndGame; OnStoryMenuKey();OnMenuKey();
+        Check(Idle() && !SettingsMenu.IsOpen,"UI 输入态拦截"); BGW_EnhancedInputMgrV2.Mode=EGSInputMode.GameOnly;
+        Reset(); GameState.IsBattleMainShowing=false; OnStoryMenuKey();OnMenuKey();
+        Check(Idle() && !SettingsMenu.IsOpen,"非战斗主界面拦截");GameState.IsBattleMainShowing=true;
+        Reset();OnMenuKey();var a=Delay();Reset();OnMenuKey();Block();a();
+        Check(SettingsMenu.IsOpen,"停止重启后旧确认不得关闭新设置");
+        Reset();OnMenuKey();a=Delay();SettingsMenu.Close();Allow();OnMenuKey();Block();a();
+        Check(SettingsMenu.IsOpen,"同轮重开后旧确认不得关闭新设置");
+        Reset();OnStoryMenuKey();a=Delay();Allow();OnStoryMenuKey();OnStoryMenuKey();Block();a();
+        Check(!Idle(),"旧确认不得关闭重开的同模式剧情菜单");
+        Reset();OnStoryMenuKey();a=Delay();MenuGate.OnGateMaybeChanged();a();
+        Check(!Idle(),"旧投递不得绕过新一轮 200ms 确认");FThreading.Next()();Check(Idle(),"当前延迟正常退出");
+        Reset();OnStoryMenuKey();a=Delay();Allow();a();Check(!Idle(),"闸门恢复不退出");
+        Reset();OnStoryMenuKey();Block();TickPad();a=FThreading.Next();Allow();OnStoryMenuKey();OnStoryMenuKey();Block();a();
+        Check(!Idle(),"手柄旧投递不关闭新菜单");
+        Reset();OnStoryMenuKey();Block();TickPad();a=FThreading.Next();Allow();a();
+        Check(!Idle(),"手柄投递后恢复不误关");
+        Reset();OnStoryMenuKey();Block();TickPad();FThreading.Next()();Check(Idle(),"手柄当前投递正常退出");
+        Reset();NavMenu.Prepare(NavMenu.Mode.TeleportConfirm);Block();OnMenuKey();
+        Check(!SettingsMenu.IsOpen && NavMenu.Pending && !Idle(),"F3 被挡时不得提前清理确认");
+        Reset();OnMenuKey();a=Delay();a();Check(!SettingsMenu.IsOpen && !A11yTolk.Suppressed,"当前 F3 确认到期解静音");
+        Reset();OnStoryMenuKey();a=Delay();Allow();OnMenuKey();Block();a();
+        Check(SettingsMenu.IsOpen && Idle() && A11yTolk.Suppressed,"F2 旧延时不影响接手的 F3");
+        Reset();OnMenuKey();a=Delay();SettingsMenu.HandOff();Allow();OnStoryMenuKey();Block();a();
+        Check(!SettingsMenu.IsOpen && !Idle() && !A11yTolk.Suppressed,"F3 旧延时不影响新开的剧情菜单");
+        Reset();ReviewMode.IsOpen=true;OnStoryMenuKey();OnMenuKey();
+        Check(!ReviewMode.IsOpen && !SettingsMenu.IsOpen && Idle(),"复查优先");
+        Reset();Console.WriteLine($"{n-bad}/{n}");return bad==0?0:3;
+    }

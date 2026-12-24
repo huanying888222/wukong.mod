@@ -69,6 +69,11 @@ namespace WkAccess.A11yMod;
 /// </summary>
 static class TalentSpellLayout
 {
+    static int _lifecycleVersion;
+
+    /// <summary>卸载/热重载：作废 150ms 的延迟送焦点/预演任务。</summary>
+    public static void Stop() => _lifecycleVersion++;
+
     /// <summary>游戏找"焦点基准点"用的子控件名（<c>BI_NavigationCS.AddWidget</c> 里那句
     /// <c>GetWidgetFromName(Button, B1GlobalFNames.FocusWidget)</c>）。</summary>
     const string FocusWidgetName = "FocusWidget";
@@ -184,6 +189,7 @@ static class TalentSpellLayout
     /// （与 <c>B1WidgetExtractors.ScheduleSpellChildCorrection</c> 同一个套路）。</summary>
     static void ScheduleFocus(BUI_Button target, string why, string desc)
     {
+        int version = _lifecycleVersion;
         var pageRef = GSG.UIMgr?.GetStackTopUIPage();
         var targetRef = target;
         A11yLog.Info($"[法术整备] {why}：准备送焦点到 {Name(target)}（{desc}）");
@@ -193,10 +199,12 @@ static class TalentSpellLayout
             try
             {
                 await Task.Delay(DeferMs);
+                if (version != _lifecycleVersion) return;
                 FThreading.RunOnGameThread(() =>
                 {
                     try
                     {
+                        if (version != _lifecycleVersion) return;
                         if (targetRef == null || !targetRef.IsValidLowLevel()) return;   // 页面关了/控件重建了
                         if (!Ready(pageRef)) return;                                     // 已经切走/手柄接手了
                         FocusOnNow(targetRef, why, desc);
@@ -522,15 +530,18 @@ static class TalentSpellLayout
     /// 作用是把"用户到底听到了什么"直接落到日志里，下一轮实机不必再靠猜。</summary>
     static void ScheduleSpeechPreview(int spellId)
     {
+        int version = _lifecycleVersion;
         Task.Run(async () =>
         {
             try
             {
                 await Task.Delay(PreviewMs);
+                if (version != _lifecycleVersion) return;
                 FThreading.RunOnGameThread(() =>
                 {
                     try
                     {
+                        if (version != _lifecycleVersion) return;
                         if (!SpellBuildAnnouncer.IsSpellConfigView()) return;
                         var said = SpellBuildAnnouncer.GetChildText();
                         var byId = SpellBuildAnnouncer.ResolveSpellName(spellId);

@@ -1,0 +1,21 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <LangVersion>latest</LangVersion>
+  </PropertyGroup>
+  <PropertyGroup>
+    <FailureLogSource Condition="'$(FailureLogSource)' == ''">..\..\csharp\WkAccess\A11y\FailureLog.cs</FailureLogSource>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="$(FailureLogSource)" Link="ModSources\FailureLog.cs" />
+  </ItemGroup>
+  <Target Name="ExtractMenu" BeforeTargets="BeforeCompile">
+    <Exec Command="powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File &quot;$(MSBuildProjectDirectory)\Extract-Menu.ps1&quot; -Output &quot;$(IntermediateOutputPath)Menu.g.cs&quot;" />
+  </Target>
+  <ItemGroup>
+    <Compile Include="$(IntermediateOutputPath)Menu.g.cs" />
+  </ItemGroup>
+</Project>

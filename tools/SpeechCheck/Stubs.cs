@@ -156,8 +156,9 @@ public static class NvdaDirect
     }
 
     public static SpeakResult SpeakWithEndMark(
-        string text, out int elapsedMs, out int errorCode, out int attempts)
+        string text, out int elapsedMs, out int errorCode, out int attempts, Func<bool>? current = null)
     {
+        if (current != null && !current()) { elapsedMs = attempts = 0; errorCode = 1223; return SpeakResult.Cancelled; }
         elapsedMs = 0;
         errorCode = 0;
         attempts = 1;

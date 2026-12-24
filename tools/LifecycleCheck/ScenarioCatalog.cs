@@ -40,6 +40,12 @@ public static class ScenarioCatalog
             JobKey = "T04",
             Title = "同一进程停止、Reset 后重新启动并逐帧核对",
         },
+        new ScenarioSpec
+        {
+            Id = "T05",
+            JobKey = "T05",
+            Title = "备用线程接管后游戏帧恢复，普通任务与慢任务安全交接",
+        },
     };
 
     public static readonly IReadOnlyList<ChildJob> Jobs = All

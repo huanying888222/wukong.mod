@@ -1,0 +1,33 @@
+{
+  "normalSamples": [
+    { "name": "旧观音禅院-正殿", "category": "普通站点", "horizontalM": 1.0, "verticalM": 0.1, "source": "游戏日志摘录：到达核验距目标1米、高度差0.1米" },
+    { "name": "须弥之间入口", "category": "交互点", "horizontalM": 3.0, "verticalM": 1.1, "source": "游戏日志摘录：落地核验距目标3米、落差1.1米，到达核验高度差1.1米" },
+    { "name": "黄风庙斯哈里国大门", "category": "交互点", "horizontalM": 1.0, "verticalM": 1.1, "source": "游戏日志摘录：落地核验距目标1米、到达核验高度差1.1米" },
+    { "name": "梅山画卷", "category": "交互锚点", "horizontalM": 3.0, "verticalM": 0.0, "source": "游戏日志摘录：落地核验距目标3米、落差0.0米" },
+    { "name": "盘丝洞-千红窟", "category": "普通站点", "horizontalM": 3.0, "verticalM": 1.1, "source": "游戏日志摘录：落地核验距目标3米、落差1.1米" },
+    { "name": "波里个浪", "category": "怪物快速传送", "horizontalM": 2.0, "verticalM": null, "source": "游戏日志摘录：落地核验距目标2米" },
+    { "name": "九叶灵芝精（第一次）", "category": "怪物快速传送", "horizontalM": 5.78, "verticalM": -1.7, "source": "游戏日志摘录：锚点(35417,64431,36242)，落地(35282,63869,36072)" },
+    { "name": "九叶灵芝精（第二次）", "category": "怪物快速传送", "horizontalM": 5.77, "verticalM": -1.9, "source": "游戏日志摘录：锚点(35417,64431,36242)，落地(35780,63982,36053)" },
+    { "name": "九叶灵芝精（第三次）", "category": "怪物快速传送", "horizontalM": 5.79, "verticalM": -1.7, "source": "游戏日志摘录：锚点(35417,64431,36242)，落地(35291,63866,36071)" },
+    { "name": "火灵元母", "category": "带固定偏移的目标", "horizontalM": 0.27, "verticalM": -1.84, "source": "游戏日志摘录：锚点(-6074,-3978,28752)，落地(-6073,-4005,28568)" },
+    { "name": "花果山石卵", "category": "带固定偏移的目标", "horizontalM": 5.0, "verticalM": 0.9, "source": "游戏日志摘录：落地核验距目标5米、落差0.9米；二次落点" },
+    { "name": "浮屠塔土地庙", "category": "普通站点", "horizontalM": 2.0, "verticalM": 0.3, "source": "游戏日志摘录：落地核验距目标2米，0.3秒后到达核验高度差0.3米" },
+    { "name": "苦海-苦海北岸（第一次）", "category": "普通站点", "horizontalM": 5.0, "verticalM": 0.4, "source": "游戏日志摘录：落地核验距目标5米、落差0.4米" },
+    { "name": "苦海-苦海北岸（第二次）", "category": "普通站点", "horizontalM": 5.0, "verticalM": 0.5, "source": "游戏日志摘录：落地核验距目标5米、落差0.5米" },
+    { "name": "沙门村-大门", "category": "交互点", "horizontalM": 2.0, "verticalM": 1.5, "source": "游戏日志摘录：落地核验距目标2米、落差1.5米" },
+    { "name": "通往黑风洞外", "category": "交互锚点", "horizontalM": 2.0, "verticalM": 0.0, "source": "游戏日志摘录：落地核验距目标2米、落差0.0米，到达核验高度差0.0米" },
+    { "name": "水帘洞起跳石台", "category": "普通站点", "horizontalM": 0.5, "verticalM": null, "source": "文档摘录：落地核验距目标0.5米" },
+    { "name": "不白", "category": "普通站点", "horizontalM": 2.0, "verticalM": null, "source": "文档摘录：落地核验距目标2米" }
+  ],
+  "failureSamples": [
+    { "name": "瓜田悬崖棺材（锚点悬空）", "horizontalM": 0.0, "verticalM": -31.7, "source": "游戏日志摘录：到达核验距目标0米、高度差-31.7米" },
+    { "name": "验收样本79米", "horizontalM": 79.0, "verticalM": 0.0, "source": "任务书失败样本" },
+    { "name": "验收样本120米", "horizontalM": 120.0, "verticalM": 0.0, "source": "任务书失败样本" },
+    { "name": "验收样本高度差30米", "horizontalM": 0.0, "verticalM": 30.0, "source": "任务书失败样本" }
+  ],
+  "notes": [
+    "阈值依据：水平 8 米沿用现有路线到达闸门，正常样本水平最大 5.79 米；高度差 5 米沿用现有路线端点高度差闸门，正常样本高度差最大 1.90 米；落空判定沿用既有 2.50 米。",
+    "历史日志中没有找到当前“自动补踢”机制的完整到达核验样本；石卵和梅山画卷的旧日志带有“按住2次站住”的二次落点记录，仅作为二次落点误差参考。",
+    "自动补踢后到达由 TeleportCheck 的 S04 场景确定性覆盖；最终核验对照最后一次实际落点，不把第一次落点误差转嫁给原始目标。"
+  ]
+}

@@ -134,6 +134,7 @@ public static class A11yTolk
     /// 否则一串补念会互相掐掉，只剩最后一句听得见。</summary>
     public static void EndHold(string reason)
     {
+        var session = PassiveSpeech.Current;
         List<HeldLine> batch;
         int dropped;
         lock (_heldLock)
@@ -151,15 +152,17 @@ public static class A11yTolk
         // Tolk 那条路一直是游戏线程在用（见 PassiveSpeech.SpeakViaTolk 的注释）；
         // 而放闸的触发点有三个不在游戏线程（哨子回调线程 / 两张一次性表，只有页面事件那条在），
         // 所以整批补念先挪回游戏线程再开口。
-        try { FThreading.RunOnGameThread(() => FlushHeld(batch)); }
-        catch { FlushHeld(batch); }
+        try { FThreading.RunOnGameThread(() => FlushHeld(session, batch)); }
+        catch { FlushHeld(session, batch); }
     }
 
     /// <summary>把压住的一批按原顺序补念（第一条抢断式、其余排队式）。</summary>
-    static void FlushHeld(List<HeldLine> batch)
+    static void FlushHeld(PassiveSpeech.Session session, List<HeldLine> batch)
     {
         for (int i = 0; i < batch.Count; i++)
         {
+            // EndHold 已把这批从 _heldLines 取走，卸载时 AbandonHold 无法再撤回它。
+            if (!session.Alive) return;
             try { Speak(batch[i].Text, interrupt: i == 0, bypassSuppress: batch[i].BypassSuppress); }
             catch { }
         }

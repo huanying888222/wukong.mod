@@ -117,6 +117,12 @@ static class CloudMoveGate
         }
     }
 
+    /// <summary>卸载/热重载：作废还在等云状态翻转的延时任务。</summary>
+    public static void Stop()
+    {
+        System.Threading.Interlocked.Increment(ref _watchSeq);
+    }
+
     /// <summary>找目标类：优先用"已有补丁打过的同一个程序集"（btlSvr.Main.dll），退一步全 AppDomain 按名字找。</summary>
     static Type? FindTargetType()
     {
@@ -331,7 +337,11 @@ static class CloudMoveGate
                 {
                     _watchSeq++;
                     A11yLog.Info($"[CloudMoveGate] 招云后 {WATCH_MS}ms 云状态没翻（禁飞区/冷却/其它限制）");
-                    FThreading.RunOnGameThread(() => A11yTolk.Speak(before ? "没下云" : "没上云", interrupt: true));
+                    FThreading.RunOnGameThread(() =>
+                    {
+                        if (seq != _watchSeq) return;
+                        A11yTolk.Speak(before ? "没下云" : "没上云", interrupt: true);
+                    });
                 }
             }
             catch (Exception ex) { A11yLog.Warning($"[CloudMoveGate] 云状态看门异常: {ex.Message}"); }

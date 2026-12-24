@@ -1,0 +1,52 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <LangVersion>latest</LangVersion>
+    <AssemblyName>ControlBoundaryCheck</AssemblyName>
+    <RootNamespace>WkAccess.A11y</RootNamespace>
+    <ModRoot Condition="'$(ModRoot)' == ''">$(MSBuildThisFileDirectory)..\..\csharp\WkAccess</ModRoot>
+  </PropertyGroup>
+
+  <!-- 2026-12-24（模块化重构·Control）：只链接本组正式源码里真正参与判定的文件。
+       键盘和手柄链接正式处理代码。设备读取替身只模拟修饰键与方向键，不调用手柄硬件轮询；
+       其余被引用类型一律由 Stubs.cs 提供替身。 -->
+  <ItemGroup>
+    <Compile Remove="reports/**/*.cs" />
+    <Compile Remove="Tests/**/*.cs" />
+    <Compile Include="$(ModRoot)\A11yMod\KeyboardPoller.cs" Link="ModSources\KeyboardPoller.cs" />
+    <Compile Include="$(ModRoot)\BM\Navigation\XInputPoller.cs" Link="ModSources\XInputPoller.cs" />
+    <Compile Include="$(ModRoot)\BM\InteractMonitor.cs" Link="ModSources\InteractMonitor.cs" />
+    <Compile Include="$(ModRoot)\A11yMod\InteractSpeaker.cs" Link="ModSources\InteractSpeaker.cs" />
+    <Compile Include="$(ModRoot)\A11yMod\EnvironmentScanSpeaker.cs" Link="ModSources\EnvironmentScanSpeaker.cs" />
+    <Compile Include="$(ModRoot)\A11yMod\CameraTurnKeys.cs" Link="ModSources\CameraTurnKeys.cs" />
+    <Compile Include="$(ModRoot)\A11yMod\GameTargetLock.cs" Link="ModSources\GameTargetLock.cs" />
+    <Compile Include="$(ModRoot)\BM\Features\Control\ControlGestureRules.cs" Link="ModSources\ControlGestureRules.cs" />
+    <Compile Include="$(ModRoot)\BM\Features\Control\ControlLockAttemptToken.cs" Link="ModSources\ControlLockAttemptToken.cs" />
+    <Compile Include="$(ModRoot)\BM\Battle\AttackAlertMonitor.cs" Link="ModSources\AttackAlertMonitor.cs" />
+    <Compile Include="$(ModRoot)\BM\Features\Control\ControlInteractTypeNames.cs" Link="ModSources\ControlInteractTypeNames.cs" />
+    <Compile Include="$(ModRoot)\BM\Features\Control\ControlAlertGate.cs" Link="ModSources\ControlAlertGate.cs" />
+    <Compile Include="$(ModRoot)\A11yMod\Features\Control\ControlAlertSound.cs" Link="ModSources\ControlAlertSound.cs" />
+    <!-- ControlCameraInput.cs 故意不链接：测试用 TestCameraDevice 同名类型替换，永不读真实键盘 -->
+  </ItemGroup>
+
+  <ItemGroup>
+    <Using Include="WkAccess.A11y" />
+    <Using Include="WkAccess.A11y.UE" />
+    <Using Include="WkAccess.A11yMod" />
+    <Using Include="WkAccess.BM" />
+    <Using Include="WkAccess.BM.Battle" />
+    <Using Include="WkAccess.BM.Navigation" />
+    <Using Include="WkAccess.BM.UI" />
+    <Using Include="WkAccess.A11yMod.Features.Control" />
+    <Using Include="WkAccess.BM.Features.Control" />
+    <Using Include="CSharpModBase" />
+    <Using Include="b1" />
+    <Using Include="System.Collections.Generic" />
+    <Using Include="System.Linq" />
+  </ItemGroup>
+
+</Project>

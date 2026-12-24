@@ -12,7 +12,7 @@ namespace WkAccess.BM;
 public static partial class SceneMonitor
 {
     static Timer? _fallbackTimer;
-    static bool _timerStarted;
+    static volatile object? _fallbackRun;
 
     // ── §0.3 订阅重试闸（2026-10-12 性能改造）─────────────────────────────────
     // 这些模块的 Subscribe/TryInit 原来是"每 2 秒无条件再来一次 + 引用比对"。现在分两态：
@@ -98,16 +98,27 @@ public static partial class SceneMonitor
         _gateRightKeys.Reset();
     }
 
+    // 单位事件未接管时继续补扫。仅全局起手/受击未接好时，沿用原退避表重试。
+    static void PollAttackAlert(UObject? world, long alertNow)
+    {
+        if (world != null && (!AttackAlertMonitor.EventDriven || _gateAttackAlert.Due(alertNow)))
+        {
+            AttackAlertMonitor.TryInit(world);
+            GateTick(_gateAttackAlert, alertNow, AttackAlertMonitor.FullySubscribed);
+        }
+    }
+
     public static void StartFallbackTimer()
     {
-        if (_timerStarted) return;
-        _timerStarted = true;
+        if (_fallbackRun != null) return;
+        var run = _fallbackRun = new object();
         _fallbackTimer = new Timer(_ =>
         {
             try
             {
                 FThreading.RunOnGameThread(() =>
                 {
+                    if (run != _fallbackRun) return;
                     // 2026-10-12 性能改造 §0.2：这一拍只取一次 World，往下传
                     // （WkUtils.GetWorld() 内部是 GCHelper.FindRef(FGlobals.GWorld)，没有缓存）
                     var world = WkUtils.GetWorld();
@@ -121,7 +132,7 @@ public static partial class SceneMonitor
                         XInputPoller.TryInitKeyEvents, () => XInputPoller.Subscribed);
                     TrySubscribe(_gateRightKeys, gateMs, world, "右侧键事件订阅失败",
                         RightSideKeys.TryInit, () => RightSideKeys.Subscribed);
-                    OnTick(1.0f, world);
+                    if (run == _fallbackRun) OnTick(1.0f, world);
                 });
             }
             catch (Exception ex)
@@ -193,8 +204,8 @@ public static partial class SceneMonitor
         BossRushSettlementAnnouncer.Poll();
 
         // 性能测试结果页（页 74，2026-12-07）：热重载后页面早就开着、事件不补发，
-        // 这条腿是唯一能补念的通道。每帧只比一个类型名字符串（见 BenchMarkAnnouncer.Poll）。
-        BenchMarkAnnouncer.Poll();
+        // 这条腿是唯一能补念的通道。沿用本次 2 秒检查机会。
+        BenchMarkPage.Poll();
 
         // 根器页朗读（2026-08-15）：2026-10-10 起 Poll 已删（见上一条注释）
 
@@ -256,11 +267,7 @@ public static partial class SceneMonitor
         // 所以退避闸只在"事件已订上（EventDriven）"时才停表；没订上照旧 2 秒一次。
         try
         {
-            if (world != null && (!AttackAlertMonitor.EventDriven || _gateAttackAlert.Due(gateNowMs)))
-            {
-                AttackAlertMonitor.TryInit(world);
-                GateTick(_gateAttackAlert, gateNowMs, AttackAlertMonitor.EventDriven);
-            }
+            PollAttackAlert(world, AttackAlertMonitor.NowMs);
         }
         catch (Exception ex)
         {

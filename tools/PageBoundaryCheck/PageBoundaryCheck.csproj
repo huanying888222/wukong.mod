@@ -1,0 +1,48 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <LangVersion>latest</LangVersion>
+    <AssemblyName>PageBoundaryCheck</AssemblyName>
+    <RootNamespace>PageBoundaryCheck</RootNamespace>
+  </PropertyGroup>
+
+  <!-- 直接链接本组真实正式源码；游戏侧只有替身，不改写生产逻辑。 -->
+  <ItemGroup>
+    <Compile Include="..\..\csharp\WkAccess\BM\Features\Page\PageContracts.cs" Link="ModSources\PageContracts.cs" />
+    <Compile Include="..\..\csharp\WkAccess\A11yMod\Features\Page\PageComposition.cs" Link="ModSources\PageComposition.cs" />
+    <Compile Include="..\..\csharp\WkAccess\BM\UI\BagItemTracker.cs" Link="ModSources\BagItemTracker.cs" />
+    <Compile Include="..\..\csharp\WkAccess\BM\UI\BagSubTabAnnouncer.cs" Link="ModSources\BagSubTabAnnouncer.cs" />
+    <Compile Include="..\..\csharp\WkAccess\A11y\UI\UIScreenTextProvider.cs" Link="ModSources\UIScreenTextProvider.cs" />
+    <Compile Include="..\..\csharp\WkAccess\BM\UI\LearnTalentAnnouncer.cs" Link="ModSources\LearnTalentAnnouncer.cs" />
+    <!-- 引导弹窗：读取(BM) / 判断(A11yMod) / 呈现(A11yMod) + 兼容门面 -->
+    <Compile Include="..\..\csharp\WkAccess\BM\Features\Page\PageGuidePopboxReader.cs" Link="ModSources\PageGuidePopboxReader.cs" />
+    <Compile Include="..\..\csharp\WkAccess\A11yMod\Features\Page\PageGuidePopboxPolicy.cs" Link="ModSources\PageGuidePopboxPolicy.cs" />
+    <Compile Include="..\..\csharp\WkAccess\A11yMod\Features\Page\PageGuidePopboxPresenter.cs" Link="ModSources\PageGuidePopboxPresenter.cs" />
+    <Compile Include="..\..\csharp\WkAccess\BM\UI\GuidePopboxSpeaker.cs" Link="ModSources\GuidePopboxSpeaker.cs" />
+    <!-- 物品跟踪归属判断；列表页定位真实实现 -->
+    <Compile Include="..\..\csharp\WkAccess\A11yMod\Features\Page\PageItemFocusPolicy.cs" Link="ModSources\PageItemFocusPolicy.cs" />
+    <Compile Include="..\..\csharp\WkAccess\BM\UI\BagGridLocator.cs" Link="ModSources\BagGridLocator.cs" />
+    <!-- 商店格子判重（格子身份，不是整页猜重） -->
+    <Compile Include="..\..\csharp\WkAccess\A11yMod\Features\Page\PageShopCellPolicy.cs" Link="ModSources\PageShopCellPolicy.cs" />
+    <!-- 行囊二级分类：首次只建基线、分类名兜底、吞首格子窗口 -->
+    <Compile Include="..\..\csharp\WkAccess\A11yMod\Features\Page\PageBagTabPolicy.cs" Link="ModSources\PageBagTabPolicy.cs" />
+    <!-- 设置数值行判断 + 亮度滑块检测器真实实现 -->
+    <Compile Include="..\..\csharp\WkAccess\A11yMod\Features\Page\PageSettingsRowPolicy.cs" Link="ModSources\PageSettingsRowPolicy.cs" />
+    <Compile Include="..\..\csharp\WkAccess\BM\UI\SliderPageDetector.cs" Link="ModSources\SliderPageDetector.cs" />
+    <!-- 登录公告真实实现：400ms 等待、旧定时器身份、停止/重启（P17） -->
+    <Compile Include="..\..\csharp\WkAccess\BM\UI\LoginNoticeAnnouncer.cs" Link="ModSources\LoginNoticeAnnouncer.cs" />
+    <!-- 修行页入口去重真实实现 -->
+    <Compile Include="..\..\csharp\WkAccess\BM\UI\TalentEntryDedup.cs" Link="ModSources\TalentEntryDedup.cs" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Using Include="B1UI.GSUI" />
+    <Using Include="UnrealEngine.Runtime" />
+    <Using Include="UnrealEngine.UMG" />
+  </ItemGroup>
+
+</Project>

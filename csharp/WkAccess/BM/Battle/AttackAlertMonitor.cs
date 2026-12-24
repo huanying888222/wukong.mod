@@ -3,6 +3,7 @@ using b1.EventDelDefine;
 using WkAccess.A11y;
 using WkAccess.A11y.UE;
 using WkAccess.A11yMod;
+using WkAccess.BM.Features.Control;
 using WkAccess.BM.Navigation;
 
 namespace WkAccess.BM.Battle;
@@ -86,6 +87,13 @@ public static class AttackAlertMonitor
     static BGW_EventCollection.Del_BGW_UnitCastSkillSuccess? _onCast;
     static Del_Void_ActorActorFloat? _onHurt;
     static bool _globalSubscribed;
+    internal static Action<double, double>? DodgeAlert { get; set; }
+    internal static Action<double, double>? MoveAlert { get; set; }
+
+    // 本模块所有相对时间共用同一单调时钟。避免系统 TickCount 变负后扫描和响铃长期停摆。
+    static readonly System.Diagnostics.Stopwatch Clock = System.Diagnostics.Stopwatch.StartNew();
+    // 0 表示尚未扫描或响铃，第一拍不必等完整的扫描间隔。
+    internal static long NowMs => Clock.ElapsedMilliseconds + UNIT_SCAN_INTERVAL_MS;
 
     // ── 2026-10-12 新增（第 1.2 条）：订"某个单位进战斗" ────────────────────────
     // 替掉什么：原来靠 RefreshUnitSubs 每 3 秒（实际约 4 秒）一次 cached:false 的
@@ -107,12 +115,12 @@ public static class AttackAlertMonitor
     // （BGUIsEnemyTeam + BGUIsUnitDead，与 WorldEntityScanner.IsHostileAlive 同口径）。
     static BGS_GSEventCollection? _battleEvents;          // 一条够用（game state 那条；Get 返回的就是它）
     static Del_UnitInBattle? _onUnitInBattle;
-    static bool _battleEventsSubscribed;
     static bool _eventDriven;                             // 订上了 → RefreshUnitSubs 早退（全场枚举消失）
     static bool _gotUnitInBattleEvent;                    // 第一次真收到（实机对账一行 Info）
 
     /// <summary>本支的订阅扫描是否已被游戏事件接管（SceneMonitor 的 2 秒心跳据此给全场枚举上闸）。</summary>
     public static bool EventDriven => _eventDriven;
+    internal static bool FullySubscribed => _eventDriven && _globalSubscribed;
 
     // ── 单位级预警订阅簿（key = actor.Address 原生指针）────────
     sealed class UnitSub
@@ -262,8 +270,13 @@ public static class AttackAlertMonitor
             EnsureWarningsLoaded();
             EnsureSkeletonsLoaded();   // 预警表优先、它在后：排铃时 _warnings 先查，查不到才落到 _skeletons
             EnsureWavesLoaded();       // 2026-10-19：再往后一张——两张表都没有的弹道招用它（只对 Boss/头目级）
+            var previousBattle = _battleEvents;
+            var previousGlobal = _global;
             SubscribeGlobal(context);
             SubscribeUnitInBattle(context);   // 2026-10-12 第 1.2 条：订"单位进战斗"，替掉 3 秒全场枚举补订
+            if ((previousBattle != null && !ReferenceEquals(previousBattle, _battleEvents)) ||
+                (previousGlobal != null && !ReferenceEquals(previousGlobal, _global)))
+                ClearUnitState();
             RefreshUnitSubs();
             EnsureBellTimer();
         }
@@ -276,62 +289,65 @@ public static class AttackAlertMonitor
     /// <summary>卸载/热重载：退订全部事件、停调度器、清空状态（程序集复用必须复位）。</summary>
     public static void Stop()
     {
-        try
-        {
-            if (_global != null)
-            {
-                if (_onCast != null) _global.Evt_BGW_UnitCastSkillSuccess -= _onCast;
-                if (_onHurt != null) _global.Evt_BGW_BeHurt -= _onHurt;
-            }
-        }
-        catch { }
-        // 2026-10-12：退订"单位进战斗"
-        try
-        {
-            if (_battleEventsSubscribed && _battleEvents != null && _onUnitInBattle != null)
-                _battleEvents.Evt_BGS_UnitInBattle -= _onUnitInBattle;
-        }
-        catch { }
-        _battleEvents = null;
-        _onUnitInBattle = null;
-        _battleEventsSubscribed = false;
-        _eventDriven = false;
-        _gotUnitInBattleEvent = false;
-        foreach (var key in _unitSubs.Keys.ToList()) UnsubscribeUnit(key);
-        _unitSubs.Clear();
-        _lastCastMs.Clear();
-        _skeletonBells.Clear();
-        _skeletonRingsPerCast.Clear();
-        _waveBellsPerCast.Clear();
-        _lastWaveBellMs.Clear();
-        _lastMoveBellMs.Clear();   // 2026-10-22：位移窗铃的同怪间隔账一并清
-        try { _bellTimer?.Dispose(); } catch { }
-        _bellTimer = null;
-        _global = null;
-        _onCast = null;
-        _onHurt = null;
-        _globalSubscribed = false;
+        UnsubscribeGlobal();
+        UnsubscribeUnitInBattle();
+        ClearUnitState();
         _lastUnitScanMs = 0;
     }
 
-    // ════════════════ 订阅管理 ════════════════
+    static void ClearUnitState()
+    {
+        _gotUnitInBattleEvent = false;
+        var timer = _bellTimer;
+        _bellTimer = null;
+        try { timer?.Dispose(); } catch { }
+        foreach (var key in _unitSubs.Keys.ToList()) UnsubscribeUnit(key);
+        ResetBattleState();
+    }
+
+    static void UnsubscribeGlobal()
+    {
+        _globalSubscribed = false;
+        var old = _global;
+        var cast = _onCast;
+        var hurt = _onHurt;
+        _global = null;
+        _onCast = null;
+        _onHurt = null;
+        if (old == null) return;
+        try { if (cast != null) old.Evt_BGW_UnitCastSkillSuccess -= cast; } catch { }
+        try { if (hurt != null) old.Evt_BGW_BeHurt -= hurt; } catch { }
+    }
 
     static void SubscribeGlobal(UObject context)
     {
-        if (_globalSubscribed) return;
         try
         {
-            _global = BGW_EventCollection.Get(context);
-            if (_global == null) return;
-            _onCast = OnUnitCastSkill;
-            _onHurt = OnBeHurt;
-            _global.Evt_BGW_UnitCastSkillSuccess += _onCast;
-            _global.Evt_BGW_BeHurt += _onHurt;
+            var col = BGW_EventCollection.Get(context);
+            if (_globalSubscribed && ReferenceEquals(_global, col)) return;
+            UnsubscribeGlobal();
+            if (col == null) return;
+            BGW_EventCollection.Del_BGW_UnitCastSkillSuccess? cast = null;
+            Del_Void_ActorActorFloat? hurt = null;
+            cast = (actor, skill) =>
+            {
+                if (_globalSubscribed && ReferenceEquals(_onCast, cast)) OnUnitCastSkill(actor, skill);
+            };
+            hurt = (victim, attacker, damage) =>
+            {
+                if (_globalSubscribed && ReferenceEquals(_onHurt, hurt)) OnBeHurt(victim, attacker, damage);
+            };
+            _global = col;
+            _onCast = cast;
+            _onHurt = hurt;
+            col.Evt_BGW_UnitCastSkillSuccess += cast;
+            col.Evt_BGW_BeHurt += hurt;
             _globalSubscribed = true;
             A11yLog.Info("[AttackAlert] ✅ 全局事件订阅完成（起手/命中）");
         }
         catch (Exception ex)
         {
+            UnsubscribeGlobal();
             A11yLog.Warning($"[AttackAlert] 全局订阅失败: {ex.Message}");
         }
     }
@@ -345,22 +361,43 @@ public static class AttackAlertMonitor
     /// 注意事件只能 <c>+=</c>（官方用 <c>Delegate.Combine</c>，见 BIS_BossRushBattleManager.cs:40/42）。</summary>
     static void SubscribeUnitInBattle(UObject context)
     {
-        if (_battleEventsSubscribed) return;
         try
         {
             var col = BGS_EventCollectionCS.Get(context);
-            if (col == null) return;   // 世界还没起来：下轮心跳再试
-            _onUnitInBattle = OnUnitInBattle;
-            col.Evt_BGS_UnitInBattle += _onUnitInBattle;
+            if (_eventDriven && ReferenceEquals(_battleEvents, col)) return;
+            UnsubscribeUnitInBattle();
+            if (col == null) return;
+
+            // 退订不影响已经取走的委托。只有本次接线仍有效时才转发。
+            Del_UnitInBattle? handler = null;
+            handler = (actor, guid, id, force) =>
+            {
+                if (_eventDriven && ReferenceEquals(_onUnitInBattle, handler))
+                    OnUnitInBattle(actor, guid, id, force);
+            };
             _battleEvents = col;
-            _battleEventsSubscribed = true;
+            _onUnitInBattle = handler;
+            col.Evt_BGS_UnitInBattle += handler;
             _eventDriven = true;
             A11yLog.Info("[AttackAlert] ✅ 已订阅 Evt_BGS_UnitInBattle（单位进战斗即订阅预警，替掉 3 秒全场枚举）");
         }
         catch (Exception ex)
         {
+            UnsubscribeUnitInBattle();
             A11yLog.Warning($"[AttackAlert] 单位进战斗订阅失败（老的全场枚举兜底照跑）: {ex.Message}");
         }
+    }
+
+    static void UnsubscribeUnitInBattle()
+    {
+        // 先恢复原有节流扫描。换图时即使旧事件集已销毁，也不能留下“已接管”标志。
+        _eventDriven = false;
+        var previous = _battleEvents;
+        var handler = _onUnitInBattle;
+        _battleEvents = null;
+        _onUnitInBattle = null;
+        if (previous == null || handler == null) return;
+        try { previous.Evt_BGS_UnitInBattle -= handler; } catch { }
     }
 
     /// <summary>某个单位进战斗（游戏线程回调，载荷直接带 actor）。
@@ -403,7 +440,11 @@ public static class AttackAlertMonitor
     /// <summary>按需订阅（起手事件回调里调用，锁定目标的攻击者立刻挂上预警事件）。</summary>
     static void EnsureUnitSubscribed(AActor actor, long key)
     {
-        if (_unitSubs.ContainsKey(key)) return;
+        if (_unitSubs.TryGetValue(key, out var old))
+        {
+            if (ReferenceEquals(old.Actor, actor) && old.Col != null) return;
+            UnsubscribeUnit(key);
+        }
         SubscribeUnit(actor, key);
     }
 
@@ -416,7 +457,7 @@ public static class AttackAlertMonitor
     /// 事件路径下不退订也不漏铃，兜底路径下照旧按老规矩收摊。</summary>
     static void RefreshUnitSubs()
     {
-        var now = Environment.TickCount;
+        var now = NowMs;
         if (now - _lastUnitScanMs < UNIT_SCAN_INTERVAL_MS) return;
         _lastUnitScanMs = now;
 
@@ -441,7 +482,7 @@ public static class AttackAlertMonitor
             long key = KeyOf(actor);
             if (key == 0) continue;
             alive.Add(key);
-            if (!_unitSubs.ContainsKey(key)) SubscribeUnit(actor, key);
+            EnsureUnitSubscribed(actor, key);
         }
 
         foreach (var kv in _unitSubs.ToList())
@@ -483,6 +524,9 @@ public static class AttackAlertMonitor
     /// 2026-10-11 前这几行在 100ms 调度 Tick 的开头，Tick 已撤，挪到这里（3 秒节流够用）。</summary>
     static void ResetBattleState()
     {
+        _lastBellMs = 0;
+        _skeletonRingsPerCast.Clear();
+        _lastWaveTableRingMs.Clear();
         _lastCastMs.Clear();
         _skeletonBells.Clear();
         _waveBellsPerCast.Clear();
@@ -495,7 +539,7 @@ public static class AttackAlertMonitor
     /// <summary>记录单位战斗活动（起手/预警/命中时调用，游戏线程）。</summary>
     static void TouchActivity(long key)
     {
-        if (_unitSubs.TryGetValue(key, out var sub)) sub.LastActivity = Environment.TickCount;
+        if (_unitSubs.TryGetValue(key, out var sub)) sub.LastActivity = NowMs;
     }
 
     static void SubscribeUnit(AActor actor, long key)
@@ -510,25 +554,28 @@ public static class AttackAlertMonitor
                 Col = col,
                 Name = EnemyTracker.ResolveEnemyName(actor),
             };
+            bool Current() => _unitSubs.TryGetValue(key, out var current) && ReferenceEquals(current, sub);
             if (col != null)
             {
                 sub.OnSpawnBullet = (ref FGSProjecttileObjSpawnNSInfo info, bool needStop, EProjectileSpawnMethod method, int uid)
-                    => OnBulletSpawn(sub, info, method, uid);
-                sub.OnMontageCb = (reason, montage, state) => OnMontageCallback(sub, reason, montage, state);
-                sub.OnHitMove = (isEnable, reqType, reqId) => OnCloseHitMove(sub, reqType);
+                    => { if (Current()) OnBulletSpawn(sub, info, method, uid); };
+                sub.OnMontageCb = (reason, montage, state) => { if (Current()) OnMontageCallback(sub, reason, montage, state); };
+                sub.OnHitMove = (isEnable, reqType, reqId) => { if (Current()) OnCloseHitMove(sub, reqType); };
                 // 2026-10-11：红圈开始/结束、判定框开始/结束、精确闪避窗口五条订阅撤掉（它们只服务探针；
                 // "保活"这件事起手事件已经做了——每次攻击都先发 Evt_BGW_UnitCastSkillSuccess）。
+                _unitSubs[key] = sub;  // 任一事件订阅失败时可完整回滚。
                 col.Evt_OnNotifyStateSpawnProjectileObj += sub.OnSpawnBullet;   // 弹波生成铃（2026-10-03）
                 col.Evt_PlayMontageCallback += sub.OnMontageCb;                 // 动画开始/结束（2026-10-11，替代 100ms 轮询）
                 col.Evt_SetIsEnableCollisionHitMove += sub.OnHitMove;           // 位移窗（2026-10-22，冲撞类招式）
             }
-            _unitSubs[key] = sub;
+            else return; // 单位事件集未就绪，下一次起手或扫描仍可补订。
             // Boss/头目订阅变更记 Info（诊断漏响用）；小怪 Debug 防刷屏
             if (IsBigUnit(actor)) A11yLog.Info($"[AttackAlert] 📡 订阅单位: {sub.Name}（预警集合 {(col != null ? "就绪" : "无")}）");
             else A11yLog.Debug($"[AttackAlert] 📡 订阅单位: {sub.Name}（预警集合 {(col != null ? "就绪" : "无")}）");
         }
         catch (Exception ex)
         {
+            UnsubscribeUnit(key);
             A11yLog.Warning($"[AttackAlert] 订阅单位失败: {ex.Message}");
         }
     }
@@ -536,17 +583,17 @@ public static class AttackAlertMonitor
     static void UnsubscribeUnit(long key)
     {
         if (!_unitSubs.TryGetValue(key, out var sub)) return;
-        try
-        {
-            if (sub.Col != null)
-            {
-                if (sub.OnSpawnBullet != null) sub.Col.Evt_OnNotifyStateSpawnProjectileObj -= sub.OnSpawnBullet;
-                if (sub.OnMontageCb != null) sub.Col.Evt_PlayMontageCallback -= sub.OnMontageCb;
-                if (sub.OnHitMove != null) sub.Col.Evt_SetIsEnableCollisionHitMove -= sub.OnHitMove;
-            }
-        }
-        catch { }
         _unitSubs.Remove(key);
+        if (sub.Col != null)
+        {
+            try { if (sub.OnSpawnBullet != null) sub.Col.Evt_OnNotifyStateSpawnProjectileObj -= sub.OnSpawnBullet; } catch { }
+            try { if (sub.OnMontageCb != null) sub.Col.Evt_PlayMontageCallback -= sub.OnMontageCb; } catch { }
+            try { if (sub.OnHitMove != null) sub.Col.Evt_SetIsEnableCollisionHitMove -= sub.OnHitMove; } catch { }
+        }
+        _skeletonBells.RemoveAll(b => b.Key == key);
+        _lastWaveBellMs.Remove(key);
+        _skeletonRingsPerCast.Remove(key);
+        _waveBellsPerCast.Remove(key);
         _lastCastMs.Remove(key);   // 退订即忘掉起手账（2026-10-11：原来那份挂起清单是随表清空的）
         _lastWaveTableRingMs.Remove(key);   // 2026-10-19：弹道表铃的"刚响过"账一并忘掉（防 actor 地址复用串账）
         _lastMoveBellMs.Remove(key);        // 2026-10-22：位移窗铃的同怪间隔账同理
@@ -607,7 +654,7 @@ public static class AttackAlertMonitor
                 float startPos = ok ? pos : 0f;
                 TouchActivity(sub.Key);
                 ScheduleSkeletonBells(sub.Key, sub.Actor, sub.Name, sub.LastSkill, animName, startPos,
-                                      Environment.TickCount, mAddr, MontageRateOf(sub.Actor));
+                                      NowMs, mAddr, MontageRateOf(sub.Actor));
                 A11yLog.Debug($"[AttackAlert] ▶动画开始 {sub.Name} 技能={sub.LastSkill} 动画={animName} 起播={startPos:F2}s 原因={reason}");
                 return;
             }
@@ -709,7 +756,7 @@ public static class AttackAlertMonitor
             // 触发（免疫起手事件漂移/变速），连招每段原生红圈逐段响。
             // 红圈唯一铃：响铃只认"官方红圈预警"——动画钟播到红圈前 WARN_LEAD_MS 即响"躲"
             // （连招每段原生都有红圈，逐段响；变速按播放位置自适应）。
-            var nowCast = Environment.TickCount;
+            var nowCast = NowMs;
             // 起手账：弹波铃出生时按它归账（招式表那套分段挂起清单 2026-10-11 已随表删除）
             _lastCastMs[key] = (skillId, nowCast);
 
@@ -761,7 +808,7 @@ public static class AttackAlertMonitor
             {
                 string aname = "?";
                 try { aname = attacker.GetName(); } catch { }
-                A11yLog.Info($"[AttackAlert] 👻未知来源受击 t={Environment.TickCount} 伤害={dmg:F0} 攻击者={aname}（无血条/疑似弹波，不响铃）");
+                A11yLog.Info($"[AttackAlert] 👻未知来源受击 t={NowMs} 伤害={dmg:F0} 攻击者={aname}（无血条/疑似弹波，不响铃）");
                 return;
             }
 
@@ -793,7 +840,7 @@ public static class AttackAlertMonitor
         if (kind == "hit") _aggHit++;
         else if (kind == "cast") _aggCast++;
         else _aggBeep++;
-        var now = Environment.TickCount;
+        var now = NowMs;
         if (now - _aggLogMs < 5000) return;
         _aggLogMs = now;
         int total = _aggCast + _aggHit + _aggBeep;
@@ -806,9 +853,13 @@ public static class AttackAlertMonitor
     static void EnsureBellTimer()
     {
         if (_bellTimer != null) return;
-        _bellTimer = new Timer(_ =>
+        Timer? owner = null;
+        _bellTimer = owner = new Timer(_ =>
         {
-            try { FThreading.RunOnGameThread(OnBellDeadline); }
+            try { FThreading.RunOnGameThread(() =>
+            {
+                if (ReferenceEquals(_bellTimer, owner)) OnBellDeadline();
+            }); }
             catch { }
         }, null, Timeout.Infinite, Timeout.Infinite);
     }
@@ -828,7 +879,7 @@ public static class AttackAlertMonitor
                 _bellTimer.Change(Timeout.Infinite, Timeout.Infinite);
                 return;
             }
-            long wait = due - Environment.TickCount;
+            long wait = due - NowMs;
             if (wait < 1) wait = 1;                       // 已经过点：立刻校验一次
             if (wait > int.MaxValue - 1) wait = int.MaxValue - 1;
             _bellTimer.Change((int)wait, Timeout.Infinite);   // 一次性：响完在下面重排
@@ -852,7 +903,7 @@ public static class AttackAlertMonitor
                 return;
             }
 
-            long now = Environment.TickCount;
+            long now = NowMs;
             if (!Enabled)
             {
                 _skeletonBells.Clear();      // 总开关关了：铃全撤，表停
@@ -966,7 +1017,7 @@ public static class AttackAlertMonitor
                 if (merged.Count == 0 || t - merged[merged.Count - 1] >= MERGE_GAP_S) merged.Add(t);
 
             int leadMs = WARN_LEAD_MS;
-            long now = Environment.TickCount;
+            long now = NowMs;
             float useRate = rate > 0.05f ? rate : 1f;
             foreach (var t in merged)
             {
@@ -1059,7 +1110,7 @@ public static class AttackAlertMonitor
             // 骨架铃不走同怪 900ms 防吵闸（2026-08-26 实机修）：多段连招的后续段铃被它整段吞掉
             // （102509 排 5 段只响第 1 段，后 4 段连环吞）。骨架铃有"动画钟播到才响"的天然约束，
             // 不会连环吵；防叠音只靠 350ms 全局闸 + 每招 5 声上限（下述 PassBellGate/PassSkeletonCastCap）。
-            if (!PassBellGate())
+            if (!ControlAlertGate.PassGlobal(ref _lastBellMs, NowMs, BELL_GATE_MS))
             {
                 // 撞车重试有上限（2026-08-27）：密集段合并后仍可能撞车，无限重试会乱序补响
                 // （102502 实测：第 4 段铃拖到命中后才响）。重试 ≥3 次仍被吞 → 撤，防乱序。
@@ -1068,13 +1119,13 @@ public static class AttackAlertMonitor
                     A11yLog.Info($"[AttackAlert] 🔇撤铃 {b.Name} 技能={b.Skill} 位置={b.Pos:F2}s（350ms闸重试{b.RetryCount}次仍被吞，防乱序）");
                     return;
                 }
-                b.FireAt = Environment.TickCount + 120;
+                b.FireAt = NowMs + 120;
                 _skeletonBells.Add(b);
                 A11yLog.Info($"[AttackAlert] 🔇撞车延迟 {b.Name} 技能={b.Skill} 位置={b.Pos:F2}s（骨架铃，350ms闸，120ms后重试）");
                 return;
             }
             // 骨架铃独立预算 + 只算真响（2026-08-26 战测：与普通铃共预算、吞铃烧预算 → 连招第3+段全静默挨打）
-            if (!PassSkeletonCastCap(b.Key, b.Cast))
+            if (!ControlAlertGate.PassCastCap(_skeletonRingsPerCast, b.Key, b.Cast, MAX_SKELETON_RING_PER_CAST))
             {
                 A11yLog.Info($"[AttackAlert] 🔇吞铃 {b.Name} 技能={b.Skill} 位置={b.Pos:F2}s（骨架铃，本招已达{MAX_SKELETON_RING_PER_CAST}声上限）");
                 return;
@@ -1084,11 +1135,10 @@ public static class AttackAlertMonitor
             double dist = DistanceToPlayerM(b.Actor);
             // 2026-10-13：PlayDodge 换了音色（1224.wav，0.5 秒），调用点这里不用动——响的还是共享那条
             // 声道（当天先开过"第四条独立声道"、用户当天拍板撤掉，口径见 SpatialBeep.PlayDodge）。
-            if (SpatialBeep.IsReady) SpatialBeep.PlayDodge(az, dist);
-            else A11yTolk.Speak("躲", interrupt: true);
+            DodgeAlert?.Invoke(az, dist);
             // 2026-10-11 清理：这里原来还记一笔 _lastBellPerUnit[b.Key]（同怪最近响铃时刻）；那本账
             // 只被"红圈到达兜底铃"读，随它一起删除（红圈铃现在只靠下面这本每招计数账限流）。
-            if (b.FromWaves) _lastWaveTableRingMs[b.Key] = Environment.TickCount;   // 2026-10-19：这一声已经提前 400ms 提醒过
+            if (b.FromWaves) _lastWaveTableRingMs[b.Key] = NowMs;   // 2026-10-19：这一声已经提前 400ms 提醒过
             LogCombatEvent("beep");   // 骨架铃响铃（聚合，2026-08-27：每铃一条 Info 是战斗期 IO 大头）
             return;
         }
@@ -1128,7 +1178,7 @@ public static class AttackAlertMonitor
             double dist = DistanceToPlayerM(actor);
             A11yLog.Info($"[AttackAlert] 🌊弹波生成 {sub.Name} 弹道ID={pid} 通知ID={uid} 方式={method} 弹速={spdTxt} 波={waves}×{perWave} 距={dist:F1}m");
 
-            long now = Environment.TickCount;
+            long now = NowMs;
             // 归账到该怪最近一次起手（找不到就当独立一波，只受同怪间隔约束）
             long castTick = 0;
             if (_lastCastMs.TryGetValue(sub.Key, out var cast) && now - cast.Cast <= WAVE_CAST_LOOKBACK_MS)
@@ -1161,8 +1211,7 @@ public static class AttackAlertMonitor
             var ap = actor.GetActorLocation();
             double az = EnvironmentScanner.RecalcAzimuth(ap);
             // 2026-10-13：同骨架铃——PlayDodge 里换成了 1224.wav 音色（共享声道，见 SpatialBeep.PlayDodge）。
-            if (SpatialBeep.IsReady) SpatialBeep.PlayDodge(az, dist);
-            else A11yTolk.Speak("躲", interrupt: true);
+            DodgeAlert?.Invoke(az, dist);
             LogCombatEvent("beep");
         }
         catch (Exception ex)
@@ -1194,7 +1243,7 @@ public static class AttackAlertMonitor
             if (EnvironmentScanSpeaker.IsInputPageBlocked()) return;
 
             double dist = DistanceToPlayerM(actor);
-            long now = Environment.TickCount;
+            long now = NowMs;
             if (dist >= 0 && dist < MOVE_BELL_MIN_DIST_M)
             {
                 A11yLog.Info($"[AttackAlert] 🔇吞位移铃 {sub.Name} 距={dist:F1}m（近身，表铃已覆盖）");
@@ -1216,8 +1265,7 @@ public static class AttackAlertMonitor
             double az = EnvironmentScanner.RecalcAzimuth(ap);
             // 2026-10-22 用户口径「统一所有音色，都用我那个自定义的音色」：这条也用 1224.wav 那条
             // （与"躲"同音色、同声道）。区分只靠时机：早响的那声是"它动了"，紧贴判定的那声是"躲"。
-            if (SpatialBeep.IsReady) SpatialBeep.PlayDodge(az, dist);
-            else A11yTolk.Speak("它动了", interrupt: true);
+            MoveAlert?.Invoke(az, dist);
             A11yLog.Info($"[AttackAlert] 🏃位移窗铃 {sub.Name} 距={dist:F1}m 请求={reqType}");
         }
         catch (Exception ex)
@@ -1231,14 +1279,9 @@ public static class AttackAlertMonitor
     // 与"红圈到达兜底铃"的共用出口，两条铃当天都被用户撤掉，这两个函数连同 _lastBellPerUnit /
     // _bellsPerCast / MIN_UNIT_BELL_GAP_MS / MAX_BELLS_PER_CAST 一并删除（全仓已无调用点）。
 
-    /// <summary>全局响铃闸：350ms 内只放一声，返回 false = 本次被吞。</summary>
-    static bool PassBellGate()
-    {
-        var now = Environment.TickCount;
-        if (now - _lastBellMs < BELL_GATE_MS) return false;
-        _lastBellMs = now;
-        return true;
-    }
+    // 2026-12-24（模块化重构·Control 第二步）：原来的 PassBellGate（350ms 全局响铃闸）
+    // 已抽到 BM/Features/Control/ControlAlertGate.PassGlobal，调用点直接传 _lastBellMs 与 BELL_GATE_MS；
+    // 判据（now-last < 350 才吞、放行才记时刻）与原来逐字一致。
 
 
 
@@ -1247,19 +1290,10 @@ public static class AttackAlertMonitor
     // 它们只服务"起手默认提前量保底铃"，该铃当天撤掉后一并删除；红圈/判定框铃的限流仍由下面
     // PassSkeletonCastCap 独立记账。
 
-    /// <summary>骨架铃独立响铃计数闸（2026-08-26 战测）：同一攻击者同一次起手最多 MAX_SKELETON_RING_PER_CAST 声。
-    /// 2026-10-11：原先的"普通铃"账（_bellsPerCast / MAX_BELLS_PER_CAST=3）已删除，本闸现在是唯一的每招限流。</summary>
-    static bool PassSkeletonCastCap(long key, long castTick)
-    {
-        if (_skeletonRingsPerCast.TryGetValue(key, out var e) && e.Cast == castTick)
-        {
-            if (e.Count >= MAX_SKELETON_RING_PER_CAST) return false;
-            _skeletonRingsPerCast[key] = (castTick, e.Count + 1);
-            return true;
-        }
-        _skeletonRingsPerCast[key] = (castTick, 1);
-        return true;
-    }
+    // 2026-12-24（模块化重构·Control 第二步）：原来的 PassSkeletonCastCap（同一攻击者同一次起手
+    // 最多 MAX_SKELETON_RING_PER_CAST 声）已抽到 BM/Features/Control/ControlAlertGate.PassCastCap，
+    // 账本仍是本类的 _skeletonRingsPerCast；上限比较符与「放行才 +1」不变。
+    // 2026-10-11：原先的"普通铃"账（_bellsPerCast / MAX_BELLS_PER_CAST=3）已删除，本闸现在是唯一的每招限流。
 
 
     /// <summary>官方骨架表加载（2026-08-25）：attack-skeletons.bundled.json，

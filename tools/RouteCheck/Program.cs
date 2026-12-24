@@ -87,11 +87,15 @@ internal static class Program
                 GitVersion = RepoPaths.Git(repoRoot, "rev-parse --short HEAD"),
                 GitDirty = RepoPaths.Git(repoRoot, "status --porcelain").Length > 0 ? "工作区有未提交改动" : "工作区干净",
                 RouteFollowerPath = Path.Combine(repoRoot, "csharp", "WkAccess", "BM", "Navigation", "RouteFollower.cs"),
+                MatchingPath = Path.Combine(repoRoot, "csharp", "WkAccess", "BM", "Navigation", "RouteFollower.Matching.cs"),
                 AreasDataPath = Path.Combine(repoRoot, "csharp", "WkAccess", "BM", "Navigation", "AreasData.cs"),
+                BundledPathReaderPath = Path.Combine(repoRoot, "csharp", "WkAccess", "BM", "Navigation", "BundledPathReader.cs"),
                 ExtractionManifest = Path.Combine(repoRoot, "tools", "RouteCheck", "generated", "extraction-manifest.txt"),
             };
             if (File.Exists(a.RouteFollowerPath)) a.RouteFollowerSha256 = RepoPaths.Sha256(a.RouteFollowerPath);
+            if (File.Exists(a.MatchingPath)) a.MatchingSha256 = RepoPaths.Sha256(a.MatchingPath);
             if (File.Exists(a.AreasDataPath)) a.AreasDataSha256 = RepoPaths.Sha256(a.AreasDataPath);
+            if (File.Exists(a.BundledPathReaderPath)) a.BundledPathReaderSha256 = RepoPaths.Sha256(a.BundledPathReaderPath);
             a.ExtractionManifest = RepoPaths.RelativeToRepo(repoRoot, a.ExtractionManifest);
 
             DataLoader.LoadFormalData(a, dataPath, knownPath);

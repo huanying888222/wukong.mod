@@ -1,6 +1,7 @@
 using WkAccess.A11y;
 using WkAccess.A11y.UI;
 using WkAccess.A11y.UE;
+using WkAccess.BM.Features.Page;
 
 namespace WkAccess.BM.UI;
 
@@ -24,13 +25,13 @@ public static class ShopAnnouncer
     public static event Action<string>? OnAnnounce;
 
     static bool _active;
+    // 定时器已投递到游戏线程时，Dispose 无法取消该回调。每次离开都使旧编号失效。
+    static int _openVersion;
     static int _lastTabIdx = -1;   // 当前页签索引（-1=未初始化）
-    static int _lastItemId = -1;   // 上次播报格子的物品 ID（判重第一项，见 RememberCell）
     // 判重基准（2026-09-16 改造）：旧写法只比物品 ID，商店两条商品条目卖同一物品时
     // （三冬虫 1500/2500 相邻两格，用户实测实锤）第二格被当成"同一格子重复聚焦"吞掉。
-    static int _lastGoodsId = -1;  // 上次播报格子的商品条目 ID（DSGoodsItem.Id）
-    static int _lastCellRow = -1;  // 上次播报格子的行（-1=位置未知）
-    static int _lastCellCol = -1;  // 上次播报格子的格（-1=位置未知）
+    // 物品 ID + 商品条目 ID + 行列的判定已提到 PageShopCellPolicy（A11yMod/Features/Page）。
+    static IShopCellPolicy _cellPolicy => PageRules.Current.Shop;
     static int _lastShopType = -1; // 顶页签基线（EShopType：Buy=1/Sell=2；-1=未初始化）
     static int _focusedItemId = -1;   // 最近聚焦的格子商品 ID（NotifyCellFocus 写，Y键详情读）
     static object? _focusedGoods;      // 最近聚焦的格子商品数据对象（DSGoodsItem，ReadBuyHint 用）
@@ -75,18 +76,13 @@ public static class ShopAnnouncer
     }
 
     /// <summary>停止监听、退订并释放定时器（mod 重载/卸载时调用）。</summary>
-    public static void Stop()
-    {
-        _active = false;
-        try { _openTimer?.Dispose(); } catch { }
-        _openTimer = null;
-        UnsubscribeProps();
-    }
+    public static void Stop() => StopListening();
 
     /// <summary>页面关闭 → 停监听 + 退订 + 销毁定时器（2026-08-11：原实现只置 _active=false，
     /// 定时器每 100ms 继续向游戏线程投空任务整局空转；关闭即销毁，下次打开重建）。</summary>
     static void StopListening()
     {
+        System.Threading.Interlocked.Increment(ref _openVersion);
         _active = false;
         _focusedItemId = -1;
         _focusedGoods = null;
@@ -145,7 +141,7 @@ public static class ShopAnnouncer
             _lastShopType = -1;
             int shopType = ReadShopType(ds);
             if (shopType == 1 || shopType == 2) _lastShopType = shopType;  // 进店已播"商店，灵蕴N"，不重播
-            RememberCell(-1, -1, -1, -1);
+            _cellPolicy.Forget();
             A11yLog.Info($"[ShopAnnouncer] 已订 prop: ShopType={_shopTypeProp != null} " +
                 $"SecTabIdx={_secTabIdxProp != null} 确认商品={_confirmGoodsProp != null} 确认数量={_confirmNumProp != null}");
         }
@@ -219,7 +215,7 @@ public static class ShopAnnouncer
         {
             if (!_active || _inConfirm) return;
             _lastTabIdx = newValue;
-            ForgetCell();
+            _cellPolicy.Forget();
             A11yLog.Info($"[ShopAnnouncer] 分类切换(订阅): idx={newValue}（静默）");
         }
         catch { }
@@ -243,26 +239,31 @@ public static class ShopAnnouncer
     static void ScheduleOpenAnnounce()
     {
         try { _openTimer?.Dispose(); } catch { }
+        int version = System.Threading.Volatile.Read(ref _openVersion);
         _openTimer = new System.Threading.Timer(_ =>
         {
             try
             {
+                if (version != System.Threading.Volatile.Read(ref _openVersion)) return;
                 FThreading.RunOnGameThread(() =>
                 {
-                    if (!_active || _tabConfirmed) return;
+                    if (version != _openVersion || !_active || _tabConfirmed) return;
                     var topPage = GSG.UIMgr?.GetStackTopUIPage();
                     if (topPage == null) return;
                     var ds = topPage.GetType().GetField("DataStore", _flags)?.GetValue(topPage);
                     if (ds == null) return;
-                    _tabConfirmed = true;
-                    _lastTabIdx = ReadSecTabIdx(ds);
+                    int tabIdx = ReadSecTabIdx(ds);
                     var activeGoods = ReadActiveGoods(topPage);
-                    // 当前格商品做基线（位置未知：位置项不参与判重）
-                    RememberCell(ReadGoodsItemId(activeGoods) ?? 0, ReadGoodsId(activeGoods), -1, -1);
+                    int itemId = ReadGoodsItemId(activeGoods) ?? 0;
+                    var goodsId = ReadGoodsId(activeGoods);
                     var own = ReadOwnNum(ds);
+                    if (version != _openVersion || !_active || _tabConfirmed) return;
+                    _tabConfirmed = true;
+                    _lastTabIdx = tabIdx;
+                    _cellPolicy.Remember(itemId, goodsId, -1, -1);
                     var openText = own > 0 ? $"商店，灵蕴{own}" : "商店";
-                    A11yLog.Info($"[ShopAnnouncer] 商店打开(延时): 商品={_lastItemId} 灵蕴={own}");
-                    OnAnnounce?.Invoke(openText);
+                    A11yLog.Info($"[ShopAnnouncer] 商店打开(延时): 商品={_cellPolicy.CurrentItemId} 灵蕴={own}");
+                    if (version == _openVersion && _active) OnAnnounce?.Invoke(openText);
                 });
             }
             catch { }
@@ -334,7 +335,7 @@ public static class ShopAnnouncer
                 if (Environment.TickCount - _tabConfirmAt < TabSettleMs) return;
                 _tabConfirmed = true;
                 _lastTabIdx = tabIdx;
-                RememberCell(itemId, goodsId, cellRow, cellCol);   // 基线=当前格：播完"商店，灵蕴"后下一次聚焦即播格子
+                _cellPolicy.Remember(itemId, goodsId, cellRow, cellCol);   // 基线=当前格：播完"商店，灵蕴"后下一次聚焦即播格子
                 // （2026-08-29 修复：原来聚焦事件驱动下会多吞一格——打开商店的首格聚焦已由
                 // _lastTabIdx<0 分支静默，若再开静默基线则"第二下按键"无播报）
                 var own = ReadOwnNum(ds);
@@ -350,7 +351,7 @@ public static class ShopAnnouncer
             if (tabIdx != _lastTabIdx)
             {
                 _lastTabIdx = tabIdx;
-                ForgetCell();
+                _cellPolicy.Forget();
                 A11yLog.Info($"[ShopAnnouncer] 分类切换: idx={tabIdx}（静默）");
                 return;
             }
@@ -359,7 +360,7 @@ public static class ShopAnnouncer
             // 不设静默基线（与原聚焦链路一致）
             if (isEquipShop)
             {
-                RememberCell(itemId, goodsId, cellRow, cellCol);
+                _cellPolicy.Remember(itemId, goodsId, cellRow, cellCol);
                 if (itemId > 0) BagItemTracker.UpdateFromShopGoods(itemId);
                 var forgeName = ResolveGoodsName(itemId);
                 if (string.IsNullOrEmpty(forgeName))
@@ -383,7 +384,7 @@ public static class ShopAnnouncer
             // 空格子 → "空，X行Y格，共四格"
             if (itemId <= 0)
             {
-                RememberCell(0, 0, cellRow, cellCol);
+                _cellPolicy.Remember(0, 0, cellRow, cellCol);
                 if (posText != null)
                 {
                     A11yLog.Info($"[ShopAnnouncer] 空格: {posText}");
@@ -391,9 +392,9 @@ public static class ShopAnnouncer
                 }
                 return;
             }
-            if (SameCellAsLast(itemId, goodsId, cellRow, cellCol)) return;   // 同一格子重复聚焦不重播
+            if (_cellPolicy.SameCellAsLast(itemId, goodsId, cellRow, cellCol)) return;   // 同一格子重复聚焦不重播
 
-            RememberCell(itemId, goodsId, cellRow, cellCol);
+            _cellPolicy.Remember(itemId, goodsId, cellRow, cellCol);
 
             var name = ResolveItemName(itemId);
             if (string.IsNullOrEmpty(name)) return;
@@ -412,36 +413,12 @@ public static class ShopAnnouncer
         catch { }
     }
 
-    /// <summary>记住本次处理格子的身份（判重基准）：物品 ID + 商品条目 ID + 行列。
-    /// 行/格传 -1 表示位置未知，此时位置项不参与判重。</summary>
-    static void RememberCell(int itemId, int goodsId, int row, int col)
-    {
-        _lastItemId = itemId;
-        _lastGoodsId = goodsId;
-        _lastCellRow = row;
-        _lastCellCol = col;
-    }
-
-    /// <summary>清空判重基准（切分类/重开商店 → 下一次聚焦必播）。</summary>
-    static void ForgetCell() => RememberCell(-1, -1, -1, -1);
-
-    /// <summary>是否与上次处理的格子是同一格。2026-09-16 改造：不再只比物品 ID——
-    /// 商店可有两条商品条目卖同一物品（三冬虫 1500/2500 相邻两格），只比物品 ID 会把
-    /// 第二格当成"同一格子重复聚焦"吞掉；加入商品条目 ID 与行列即可分辨。
-    /// 位置任一侧未知（打开商店的基线）时，退化为只比「物品 ID + 商品条目 ID」。</summary>
-    static bool SameCellAsLast(int itemId, int goodsId, int row, int col)
-    {
-        if (itemId != _lastItemId || goodsId != _lastGoodsId) return false;
-        if (row < 0 || col < 0 || _lastCellRow < 0 || _lastCellCol < 0) return true;
-        return row == _lastCellRow && col == _lastCellCol;
-    }
-
     static void TryStart()
     {
         if (_active) return;
         _active = true;
         _lastTabIdx = -1;
-        ForgetCell();
+        _cellPolicy.Forget();
         _tabConfirmed = false;
         _tabConfirmAt = Environment.TickCount;   // 稳定窗口锚在"页面激活"这一刻（原由首个轮询拍设）
         _inConfirm = false;         // 确认页状态复位（商店重开必为列表页）
@@ -579,13 +556,13 @@ public static class ShopAnnouncer
             int goodsId = ReadGoodsId(goods);
             if (shopId <= 0 || goodsId <= 0) return null;
             var stat = DSShop.CalBuyStat(shopId, goodsId);
-            return stat switch
+            return _cellPolicy.BuyHint(stat switch
             {
-                DSShop.ECheckBuyStat.GoodsNotEnough => "已售罄",
-                DSShop.ECheckBuyStat.HasLimit => "已达购买上限",
-                DSShop.ECheckBuyStat.MatNotEnough => "材料不足",
-                _ => null,
-            };
+                DSShop.ECheckBuyStat.GoodsNotEnough => PageBuyState.SoldOut,
+                DSShop.ECheckBuyStat.HasLimit => PageBuyState.Limit,
+                DSShop.ECheckBuyStat.MatNotEnough => PageBuyState.Materials,
+                _ => PageBuyState.Other,
+            });
         }
         catch { return null; }
     }

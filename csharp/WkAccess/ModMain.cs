@@ -1,3 +1,4 @@
+using System.Threading;
 using System.Threading.Tasks;
 using WkAccess.A11y;
 using WkAccess.A11y.UI;
@@ -46,10 +47,20 @@ public sealed class WkAccess : ICSharpMod
     static Action<string>? _onBossRushSettleAnnounce;
     static Action<string>? _onLearnLegacyAnnounce;
     static Action<string>? _onBagSubTabAnnounce;
+    static Action<string>? _onGuidePopboxAnnounce;
+    static Action<string>? _onDropAnnounce;
+    static Action<string>? _onProgressAnnounce;
+    static Action<string>? _onPopupAnnounce;
+    static Action<string, SpeechTicket>? _onEndCreditsAnnounce;
+    static Action<string>? _onCombatTrackerAnnounce;
+    static Action<string>? _onLearnTalentDetail;
 
     /// <summary>mod 生命周期标志（2026-08-11）：DeInit 置 false，延迟播报任务（学习页详情等）
     /// 据此放弃执行，防 mod 卸载/重载后残留任务开口。</summary>
     static volatile bool _alive = true;
+    // 每轮 Init/DeInit 换一个编号。旧延时任务不能只靠全局 _alive 判断：
+    // 同一程序集再次 Init 会把 _alive 复位为真，旧任务就会把新轮误认成自己。
+    static int _lifecycleVersion;
 
     public string Name => ModName;
     public string ModNameFull => $"{ModName} MOD";
@@ -75,16 +86,21 @@ public sealed class WkAccess : ICSharpMod
         A11yLog.Info($"{ModNameFull} Init() Start:");
         DebugCommands.PrintModBuildInfo();
         NoteLeftoverInstance();
-        _alive = true;   // 热重载复位生命周期标志
+        var lifecycleVersion = BeginLifecycle();   // 热重载复位生命周期标志并认领本轮编号
         // 2026-10-12 性能改造 §第 4 批：每帧泵的登记表清空并认领本实例（热重载后旧表作废，
         // 否则两个程序集各泵一张表 —— 转镜头会转两倍快）。必须早于下面各处 Start/Register。
         GameFrameTick.Reset();
+        global::WkAccess.A11yMod.Features.Page.PageComposition.Install();
+        global::WkAccess.A11yMod.Features.Reward.RewardComposition.Install();
+        global::WkAccess.A11yMod.Features.Control.ControlAlertSound.Install();
+        global::WkAccess.A11yMod.Features.Page.PageGuidePopboxPresenter.Connect();
 
         KeyTable.Init();              // 装配键位表（内部调 KeyBindings.RegisterAll）；
                                       // "搬家"后全部键盘键位的唯一真相源，2026-10-11。
                                       // 玩家改过的键位不在这里贴：配置文件是 SettingsRegistry.Init
                                       // 里才读进来的（读了之后由它调 KeyConfig.Apply 贴一次）。
         SettingsMenu.Stop();          // 热重载复位菜单打开状态与静音闸
+        PassiveSpeech.Start();       // 重用程序集时重新接收被动消息，早于所有来源接线
         SettingsRegistry.Init();      // 建注册表 + 读 WkConfig.json + 应用持久化设置
 #if !WKA_STABLE
         InvisibleMonitor.TryInit();   // 无限隐身轮询兜底（开关在 F3 设置菜单 → 战斗辅助，2026-08-16）
@@ -95,6 +111,14 @@ public sealed class WkAccess : ICSharpMod
         SummonKeeper.TryInit();       // 群殴模式轮询（开关在设置菜单 → 战斗辅助，2026-09-24 用户需求 A 方案：毛猴常驻）
                                       // 正式版 v1.0.0 起不编译（整份 SummonKeeper.cs 进同一道闸）
 #endif
+        // 战斗追踪统一播报入口（第三阶段第 3 项第七批）：CombatTracker.Poll 通过全部闸门后只发布整句，
+        // 这里固定按 CombatTracker 来源交给 SpeechRouter。订阅必须早于 TryInit，避免 3 秒定时器首跳早到；
+        // 重复 Init 用同一保存委托先摘再订。
+        var combatTrackerAnnounce = _onCombatTrackerAnnounce
+            ??= (text) => SpeechRouter.Submit(SpeechSource.CombatTracker, text);
+        CombatTracker.OnAnnounce -= combatTrackerAnnounce;
+        CombatTracker.OnAnnounce += combatTrackerAnnounce;
+
         CombatTracker.TryInit();      // 战斗追踪定时器（开关在设置菜单 → 战斗辅助，2026-10-08 用户需求：战斗中每 3 秒报 Boss 方位距离）
         B1WidgetExtractors.RegisterAll(UIScreenTextProvider.Register);
 
@@ -136,6 +160,75 @@ public sealed class WkAccess : ICSharpMod
         RouteMarks.LoadBundled();
         TeleportHelper.SetAlive();  // 传送延迟任务存活标志（热重载复位，2026-08-18）
 
+        // 统一播报入口试点（第三阶段第 2 项，2026-12-21）：引导弹窗只生成文本并发布
+        // GuidePopboxSpeaker.OnAnnounce，这里接线到 A11y 层的 SpeechRouter；路由和通道由
+        // 统一入口决定。先摘再订，热重载即使没走完上一轮 DeInit 也不会叠加一份订阅。
+        GuidePopboxSpeaker.Start();
+        var guidePopboxAnnounce = _onGuidePopboxAnnounce
+            ??= (text) => SpeechRouter.Submit(SpeechSource.GuidePopbox, text);
+        GuidePopboxSpeaker.OnAnnounce -= guidePopboxAnnounce;
+        GuidePopboxSpeaker.OnAnnounce += guidePopboxAnnounce;
+
+        // 物品掉落、开箱、采集统一播报入口（第三阶段第 3 项第一批）：PopupSpeaker 只发布整批文本，
+        // 这里固定按 ItemDrop 来源交给 SpeechRouter。与引导弹窗相同，先摘再订，重复 Init 不叠加。
+        var dropAnnounce = _onDropAnnounce
+            ??= (text) => SpeechRouter.Submit(SpeechSource.ItemDrop, text);
+        PopupSpeaker.OnDropAnnounce -= dropAnnounce;
+        PopupSpeaker.OnDropAnnounce += dropAnnounce;
+
+        // 性能测试结果页（页 74，2026-12-07 立项）：一整段结果只发布一次。
+        // 第三阶段第 3 项第二批：来源交给统一入口，通道仍由 PassiveSpeech 决定。
+        // 与引导/掉落相同，先摘再订，重复 Init 不叠加。
+        var benchMarkAnnounce = _onBenchMarkAnnounce
+            ??= (text) => SpeechRouter.Submit(SpeechSource.BenchMarkResult, text);
+        BenchMarkAnnouncer.OnAnnounce -= benchMarkAnnounce;
+        BenchMarkAnnouncer.OnAnnounce += benchMarkAnnounce;
+        BenchMarkAnnouncer.Start();
+        // 打坐与升级奖励统一播报入口（第三阶段第 3 项第三批）：PopupSpeaker.FlushProgress
+        // 只发布已经合并好的整句，这里固定按 ProgressReward 来源交给 SpeechRouter。
+        // 与引导、掉落、性能结果相同，先摘再订，重复 Init 不叠加。
+        var progressAnnounce = _onProgressAnnounce
+            ??= (text) => SpeechRouter.Submit(SpeechSource.ProgressReward, text);
+        PopupSpeaker.OnProgressAnnounce -= progressAnnounce;
+        PopupSpeaker.OnProgressAnnounce += progressAnnounce;
+
+        // 通用弹窗统一播报入口（第三阶段第 3 项第四批）：PopupSpeaker.TryAnnounce
+        // 只发布整段文本，这里固定按 GeneralPopup 来源交给 SpeechRouter。
+        // 与前面各批相同，先摘再订，重复 Init 不叠加。
+        var popupAnnounce = _onPopupAnnounce
+            ??= (text) => SpeechRouter.Submit(SpeechSource.GeneralPopup, text);
+        PopupSpeaker.OnPopupAnnounce -= popupAnnounce;
+        PopupSpeaker.OnPopupAnnounce += popupAnnounce;
+
+        // 通关结算摘要/结束提示（第三阶段第 3 项第五批）：ChapterAwardAnnouncer 只发布整句，
+        // 这里固定按 ChapterAward 来源交给 SpeechRouter。订阅早于 SceneMonitor.Start 和
+        // ChapterAwardPatch.Apply，避免首条事件早到；重复 Init 用同一保存委托先摘再订。
+        // 奖励格子仍是玩家十字键触发的跟手反馈，保留独立 A11yTolk.Speak(text, true)，不进被动队列。
+        var chapterAwardAnnounce = _onChapterAwardAnnounce
+            ??= (text) => SpeechRouter.Submit(SpeechSource.ChapterAward, text);
+        ChapterAwardAnnouncer.OnAnnounce -= chapterAwardAnnounce;
+        ChapterAwardAnnouncer.OnAnnounce += chapterAwardAnnounce;
+        var chapterAwardItemChanged = _onChapterAwardItemChanged
+            ??= (text) => A11yTolk.Speak(text, true);
+        ChapterAwardAnnouncer.OnItemChanged -= chapterAwardItemChanged;
+        ChapterAwardAnnouncer.OnItemChanged += chapterAwardItemChanged;
+
+        // 被动播报念空后的共享通知（第八批复用，ModMain 只保留这一份）：
+        //   · 通关结算：进奖励页时摘要还在念 -> ChapterAwardAnnouncer.NotifySpeechIdle()
+        //   · Boss 挑战结算：数据页等摘要念完 -> BossRushSettlementAnnouncer.NotifySpeechIdle()
+        // 重复 Init 用同一保存委托先摘再订，保留其他旁听者。
+        var passiveIdle = _onPassiveIdle
+            ??= () =>
+            {
+                ChapterAwardAnnouncer.NotifySpeechIdle();
+                BossRushSettlementAnnouncer.NotifySpeechIdle();
+            };
+        PassiveSpeech.OnIdle -= passiveIdle;
+        PassiveSpeech.OnIdle += passiveIdle;
+
+        LoginNoticeAnnouncer.Start();   // 热重载后解除上一轮的停止闸，登录公告延时可重新判定
+        B1WidgetExtractors.Stop();
+        TalentSpellLayout.Stop();
         SceneMonitor.Start();
         // 章节开头播报（2026-11-03，计划 docs\屏幕文字播报-章节与成就-实施计划-20261103.md §二）：
         // 主路是页 85 的后置补丁（2026-11-04 起），事件订阅只是备路；这里只置存活标志，
@@ -149,59 +242,81 @@ public sealed class WkAccess : ICSharpMod
         LoadingAnnouncer.Start();
         // 成就播报（2026-11-04 改挂"完成"那一拍，同批完成的几条攒成一句）：复位记账和攒稿。
         AchievementAnnouncer.Start();
+        PageHintDetector.OnPageEnter -= OnPageHintEnter;
         PageHintDetector.OnPageEnter += OnPageHintEnter;
+        BagTabAnnouncer.OnTabEnter -= OnBagTabEnter;
         BagTabAnnouncer.OnTabEnter += OnBagTabEnter;
-        LearnTalentAnnouncer.OnDetailReady += OnLearnTalentDetail;
-        _onEditionItemChanged = (text) => A11yTolk.Speak(text, true);
+        // 详情回调带本轮编号：卸载/重启后，上一轮的 500ms 任务不能借新的 _alive 出声。
+        var previousLearnTalent = _onLearnTalentDetail;
+        if (previousLearnTalent != null) LearnTalentAnnouncer.OnDetailReady -= previousLearnTalent;
+        _onLearnTalentDetail = detail => OnLearnTalentDetail(detail, lifecycleVersion);
+        LearnTalentAnnouncer.OnDetailReady += _onLearnTalentDetail;
+        var editionItemChanged = _onEditionItemChanged;
+        if (editionItemChanged != null) EditionAwardSpeaker.OnItemChanged -= editionItemChanged;
+        editionItemChanged ??= (text) => A11yTolk.Speak(text, true);
+        _onEditionItemChanged = editionItemChanged;
         EditionAwardSpeaker.OnItemChanged += _onEditionItemChanged;
-        _onSliderEnter = () => A11yTolk.Speak(BrightnessSpeaker.InitSettingEntryText(), true);
+        var sliderEnter = _onSliderEnter;
+        if (sliderEnter != null) SliderPageDetector.OnSliderEnter -= sliderEnter;
+        sliderEnter ??= () => A11yTolk.Speak(BrightnessSpeaker.InitSettingEntryText(), true);
+        _onSliderEnter = sliderEnter;
         SliderPageDetector.OnSliderEnter += _onSliderEnter;
         // 亮度数值朗读 + 设置菜单数值行朗读（2026-12-13）：都只在自家的键盘事件上跑，
         // 松开左/右那一刻读一次界面上的值。零订阅、零每帧、零写入。
         BrightnessSpeaker.Init();
         SettingsRowSpeaker.Init();
-        _onShopAnnounce = (text) => A11yTolk.Speak(text, true);
+        KeyboardPoller.OnAnyKeyUp -= SettingsRowSpeaker.OnKeyUp;
+        KeyboardPoller.OnAnyKeyUp += SettingsRowSpeaker.OnKeyUp;
+        var shopAnnounce = _onShopAnnounce;
+        if (shopAnnounce != null) ShopAnnouncer.OnAnnounce -= shopAnnounce;
+        shopAnnounce ??= (text) => A11yTolk.Speak(text, true);
+        _onShopAnnounce = shopAnnounce;
         ShopAnnouncer.OnAnnounce += _onShopAnnounce;
-        _onSoulCollectAnnounce = (text) => A11yTolk.Speak(text, true);
+        var soulCollectAnnounce = _onSoulCollectAnnounce;
+        if (soulCollectAnnounce != null) SoulCollectAnnouncer.OnAnnounce -= soulCollectAnnounce;
+        soulCollectAnnounce ??= (text) => A11yTolk.Speak(text, true);
+        _onSoulCollectAnnounce = soulCollectAnnounce;
         SoulCollectAnnouncer.OnAnnounce += _onSoulCollectAnnounce;
-        _onWeaponBuildAnnounce = (text) => A11yTolk.Speak(text, true);
+        var weaponBuildAnnounce = _onWeaponBuildAnnounce;
+        if (weaponBuildAnnounce != null) WeaponBuildAnnouncer.OnAnnounce -= weaponBuildAnnounce;
+        weaponBuildAnnounce ??= (text) => A11yTolk.Speak(text, true);
+        _onWeaponBuildAnnounce = weaponBuildAnnounce;
         WeaponBuildAnnouncer.OnAnnounce += _onWeaponBuildAnnounce;
-        _onEquipBuildAnnounce = (text) => A11yTolk.Speak(text, true);
+        var equipBuildAnnounce = _onEquipBuildAnnounce;
+        if (equipBuildAnnounce != null) EquipBuildAnnouncer.OnAnnounce -= equipBuildAnnounce;
+        equipBuildAnnounce ??= (text) => A11yTolk.Speak(text, true);
+        _onEquipBuildAnnounce = equipBuildAnnounce;
         EquipBuildAnnouncer.OnAnnounce += _onEquipBuildAnnounce;
-        _onFarmAnnounce = (text) => A11yTolk.Speak(text, true);
+        var farmAnnounce = _onFarmAnnounce;
+        if (farmAnnounce != null) FarmAnnouncer.OnAnnounce -= farmAnnounce;
+        farmAnnounce ??= (text) => A11yTolk.Speak(text, true);
+        _onFarmAnnounce = farmAnnounce;
         FarmAnnouncer.OnAnnounce += _onFarmAnnounce;
-        _onSoulSkillStrengthAnnounce = (text) => A11yTolk.Speak(text, true);
+        var soulSkillStrengthAnnounce = _onSoulSkillStrengthAnnounce;
+        if (soulSkillStrengthAnnounce != null) SoulSkillStrengthAnnouncer.OnAnnounce -= soulSkillStrengthAnnounce;
+        soulSkillStrengthAnnounce ??= (text) => A11yTolk.Speak(text, true);
+        _onSoulSkillStrengthAnnounce = soulSkillStrengthAnnounce;
         SoulSkillStrengthAnnouncer.OnAnnounce += _onSoulSkillStrengthAnnounce;
-        _onAlchemyAnnounce = (text) => A11yTolk.Speak(text, true);
+        var alchemyAnnounce = _onAlchemyAnnounce;
+        if (alchemyAnnounce != null) AlchemyAnnouncer.OnAnnounce -= alchemyAnnounce;
+        alchemyAnnounce ??= (text) => A11yTolk.Speak(text, true);
+        _onAlchemyAnnounce = alchemyAnnounce;
         AlchemyAnnouncer.OnAnnounce += _onAlchemyAnnounce;
-        // 通关结算摘要/结束提示：2026-10-07 改走被动播报通道（摘要念得快被奖励格子抢断，
-        // 老写法只能按字数估 4~30 秒；走哨子后"念完没有"是问出来的真话）。
-        // 2026-10-08 二改：**奖励格子单独走跟手那条路**（下面 OnItemChanged）——格子是玩家用
-        // 十字键翻的，属按键触发的反馈，进被动通道＝排队＝落后于手（用户实机反馈）。
-        _onChapterAwardAnnounce = (text) => PassiveSpeech.Announce(text);
-        ChapterAwardAnnouncer.OnAnnounce += _onChapterAwardAnnounce;
-        _onChapterAwardItemChanged = (text) => A11yTolk.Speak(text, true);
-        ChapterAwardAnnouncer.OnItemChanged += _onChapterAwardItemChanged;
-        // 被动播报"念空了"的事件（2026-10-08）：两个结算页都有"等摘要念完再开口"的那一句
-        //   · 通关结算：进奖励页那一刻摘要还在念 → 挂着，等这里补（ChapterAwardAnnouncer.NotifySpeechIdle）
-        //   · Boss 挑战结算：数据页要等摘要念完（BossRushSettlementAnnouncer.NotifySpeechIdle）
-        // 以前只能靠轮询反复问 IsSpeaking；现在通道念完会主动通知（见 PassiveSpeech.OnIdle）。
-        _onPassiveIdle = () =>
-        {
-            ChapterAwardAnnouncer.NotifySpeechIdle();
-            BossRushSettlementAnnouncer.NotifySpeechIdle();
-        };
-        PassiveSpeech.OnIdle += _onPassiveIdle;
-        // Boss 挑战结算（复战/连战，2026-10-08 用户报「连战打完停在结算页一声不吭」）：同走被动播报
-        // ——摘要是长句，读屏念到一半被主动播报抢断是常态，走哨子后"念完没有"能问得准。
-        _onBossRushSettleAnnounce = (text) => PassiveSpeech.Announce(text);
-        BossRushSettlementAnnouncer.OnAnnounce += _onBossRushSettleAnnounce;
-        // 性能测试结果页（页 74，2026-12-07 立项）：一屏数字是长句，走被动播报通道排队念完。
-        _onBenchMarkAnnounce = (text) => PassiveSpeech.Announce(text);
-        BenchMarkAnnouncer.OnAnnounce += _onBenchMarkAnnounce;
-        _onLearnLegacyAnnounce = (text) => A11yTolk.Speak(text, true);
+        // Boss 挑战结算统一播报入口（第三阶段第 3 项第八批）：摘要/奖励格/数据页仍共用 OnAnnounce，
+        // 这里固定按 BossRushSettlement 来源交给 SpeechRouter；重复 Init 用同一保存委托先摘再订。
+        var bossRushSettleAnnounce = _onBossRushSettleAnnounce
+            ??= (text) => SpeechRouter.Submit(SpeechSource.BossRushSettlement, text);
+        BossRushSettlementAnnouncer.OnAnnounce -= bossRushSettleAnnounce;
+        BossRushSettlementAnnouncer.OnAnnounce += bossRushSettleAnnounce;
+        var learnLegacyAnnounce = _onLearnLegacyAnnounce;
+        if (learnLegacyAnnounce != null) LearnLegacyTalentAnnouncer.OnAnnounce -= learnLegacyAnnounce;
+        learnLegacyAnnounce ??= (text) => A11yTolk.Speak(text, true);
+        _onLearnLegacyAnnounce = learnLegacyAnnounce;
         LearnLegacyTalentAnnouncer.OnAnnounce += _onLearnLegacyAnnounce;
-        _onBagSubTabAnnounce = (text) => A11yTolk.Speak(text, true);
+        var bagSubTabAnnounce = _onBagSubTabAnnounce;
+        if (bagSubTabAnnounce != null) BagSubTabAnnouncer.OnAnnounce -= bagSubTabAnnounce;
+        bagSubTabAnnounce ??= (text) => A11yTolk.Speak(text, true);
+        _onBagSubTabAnnounce = bagSubTabAnnounce;
         BagSubTabAnnouncer.OnAnnounce += _onBagSubTabAnnounce;
         InteractMonitor.Start();
         InteractSpeaker.Init();
@@ -322,6 +437,14 @@ public sealed class WkAccess : ICSharpMod
         // 全局状态机每次换状态（直接触发/子图返回/启动/条件连锁）都必然过它，换状态当拍生效。
         // 兜底：钩子没挂上或没命中过 → 那支每秒巡检照旧；命中过之后退成每 10 秒对账一次。
         GlobalFsmStatePatch.Apply(_harmony);
+
+        // 片尾演职表逐行统一播报（第三阶段第 3 项第六批）：EndCreditsAnnouncer.Tick 在直连排队模式下只发布整行，
+        // 这里固定按 EndCredits 来源交给 SpeechRouter，并原样转交本行凭据。订阅必须先于 Apply；无直连时的
+        // 0.8 秒备用节奏仍在模块内部直接走 Tolk(interrupt:false)。
+        var endCreditsAnnounce = _onEndCreditsAnnounce
+            ??= (text, ticket) => SpeechRouter.Submit(SpeechSource.EndCredits, text, ticket);
+        EndCreditsAnnouncer.OnAnnounce -= endCreditsAnnounce;
+        EndCreditsAnnouncer.OnAnnounce += endCreditsAnnounce;
 
         // 片尾自动报幕（2026-11-08 定稿）：页 71 一开就念演职表，片尾一结束就断。
         // 只读游戏内存里的表，不写控件、不改页面；浏览入口在设置菜单最后一组「片尾报幕」。
@@ -459,20 +582,43 @@ public sealed class WkAccess : ICSharpMod
         try { AppDomain.CurrentDomain.SetData(SlotAlive, false); } catch { }
     }
 
+    /// <summary>本轮开始：先换编号再允许旧任务之外的新任务出声。</summary>
+    static int BeginLifecycle()
+    {
+        int version = Interlocked.Increment(ref _lifecycleVersion);
+        _alive = true;
+        return version;
+    }
+
+    /// <summary>本轮结束：先关存活标志，再换编号，使旧任务在任一处检查都失效。</summary>
+    static void EndLifecycle()
+    {
+        _alive = false;
+        Interlocked.Increment(ref _lifecycleVersion);
+    }
+
+    static bool IsLifecycleCurrent(int version)
+        => _alive && Volatile.Read(ref _lifecycleVersion) == version;
+
     /// <summary>学习天赋页详情就绪时播报（技能名/类型/冷却/消耗/描述）</summary>
-    static void OnLearnTalentDetail(string detail)
+    static void OnLearnTalentDetail(string detail, int lifecycleVersion)
     {
         try
         {
+            if (!IsLifecycleCurrent(lifecycleVersion)) return;
             // 延迟 500ms 播报：避开学习页打开瞬间的聚焦朗读（否则会被页面标题"气力"等立即打断）
+            int pageVersion = LearnTalentAnnouncer.PageVersion;
             Task.Run(async () =>
             {
                 await Task.Delay(500);
+                // 按键排队/删延时/换轮都可能发生在这 500ms 里；投递游戏线程前先核对。
+                if (!IsLifecycleCurrent(lifecycleVersion) || LearnTalentAnnouncer.PageVersion != pageVersion) return;
                 FThreading.RunOnGameThread(() =>
                 {
                     try
                     {
-                        if (!_alive) return;   // mod 已卸载/重载：放弃残留播报（2026-08-11）
+                        // 真正执行前再核对一次：投递后仍可能经过卸载和重启。
+                        if (!IsLifecycleCurrent(lifecycleVersion) || LearnTalentAnnouncer.PageVersion != pageVersion) return;
                         A11yTolk.Speak(detail, interrupt: true);
                     }
                     catch (Exception ex)
@@ -531,34 +677,110 @@ public sealed class WkAccess : ICSharpMod
 
     public void DeInit()
     {
+        PassiveSpeech.BeginStop();   // 先作废旧队列，不能等横幅回调、退订和落盘都结束才停播
         A11yLog.Info($"{ModNameFull} DeInit() Start:");
         ClearAliveSlot();   // 先放坑（热重载残留交接），后面某步抛异常也不会让下一份误报
-        _alive = false;   // 延迟播报任务存活标志关闭
+        EndLifecycle();   // 旧延时任务的本轮编号立即失效，之后才拆线
 
         // 拆线全部事件订阅（热重载防重复播报；发布模式下程序集复用，必须 -=）
         PageHintDetector.OnPageEnter -= OnPageHintEnter;
         BagTabAnnouncer.OnTabEnter -= OnBagTabEnter;
-        LearnTalentAnnouncer.OnDetailReady -= OnLearnTalentDetail;
-        if (_onEditionItemChanged != null) EditionAwardSpeaker.OnItemChanged -= _onEditionItemChanged;
-        if (_onSliderEnter != null) SliderPageDetector.OnSliderEnter -= _onSliderEnter;
+        var learnTalentDetail = _onLearnTalentDetail;
+        if (learnTalentDetail != null) LearnTalentAnnouncer.OnDetailReady -= learnTalentDetail;
+        _onLearnTalentDetail = null;
+        if (_onEditionItemChanged != null)
+        {
+            EditionAwardSpeaker.OnItemChanged -= _onEditionItemChanged;
+            _onEditionItemChanged = null;
+        }
+        if (_onSliderEnter != null)
+        {
+            SliderPageDetector.OnSliderEnter -= _onSliderEnter;
+            _onSliderEnter = null;
+        }
         BrightnessSpeaker.Stop();     // 亮度数值朗读（2026-12-13）：摘掉自家键盘事件订阅
+        KeyboardPoller.OnAnyKeyUp -= SettingsRowSpeaker.OnKeyUp;
         SettingsRowSpeaker.Stop();    // 设置菜单数值行朗读（2026-12-13）：同上
-        if (_onShopAnnounce != null) ShopAnnouncer.OnAnnounce -= _onShopAnnounce;
-        if (_onSoulCollectAnnounce != null) SoulCollectAnnouncer.OnAnnounce -= _onSoulCollectAnnounce;
-        if (_onWeaponBuildAnnounce != null) WeaponBuildAnnouncer.OnAnnounce -= _onWeaponBuildAnnounce;
-        if (_onEquipBuildAnnounce != null) EquipBuildAnnouncer.OnAnnounce -= _onEquipBuildAnnounce;
-        if (_onFarmAnnounce != null) FarmAnnouncer.OnAnnounce -= _onFarmAnnounce;
-        if (_onSoulSkillStrengthAnnounce != null) SoulSkillStrengthAnnouncer.OnAnnounce -= _onSoulSkillStrengthAnnounce;
-        if (_onAlchemyAnnounce != null) AlchemyAnnouncer.OnAnnounce -= _onAlchemyAnnounce;
-        if (_onChapterAwardAnnounce != null) ChapterAwardAnnouncer.OnAnnounce -= _onChapterAwardAnnounce;
-        if (_onChapterAwardItemChanged != null) ChapterAwardAnnouncer.OnItemChanged -= _onChapterAwardItemChanged;
-        if (_onPassiveIdle != null) PassiveSpeech.OnIdle -= _onPassiveIdle;
-        if (_onBossRushSettleAnnounce != null) BossRushSettlementAnnouncer.OnAnnounce -= _onBossRushSettleAnnounce;
-        if (_onBenchMarkAnnounce != null) BenchMarkAnnouncer.OnAnnounce -= _onBenchMarkAnnounce;
-        if (_onLearnLegacyAnnounce != null) LearnLegacyTalentAnnouncer.OnAnnounce -= _onLearnLegacyAnnounce;
-        if (_onBagSubTabAnnounce != null) BagSubTabAnnouncer.OnAnnounce -= _onBagSubTabAnnounce;
+        if (_onShopAnnounce != null)
+        {
+            ShopAnnouncer.OnAnnounce -= _onShopAnnounce;
+            _onShopAnnounce = null;
+        }
+        if (_onSoulCollectAnnounce != null)
+        {
+            SoulCollectAnnouncer.OnAnnounce -= _onSoulCollectAnnounce;
+            _onSoulCollectAnnounce = null;
+        }
+        if (_onWeaponBuildAnnounce != null)
+        {
+            WeaponBuildAnnouncer.OnAnnounce -= _onWeaponBuildAnnounce;
+            _onWeaponBuildAnnounce = null;
+        }
+        if (_onEquipBuildAnnounce != null)
+        {
+            EquipBuildAnnouncer.OnAnnounce -= _onEquipBuildAnnounce;
+            _onEquipBuildAnnounce = null;
+        }
+        if (_onFarmAnnounce != null)
+        {
+            FarmAnnouncer.OnAnnounce -= _onFarmAnnounce;
+            _onFarmAnnounce = null;
+        }
+        if (_onSoulSkillStrengthAnnounce != null)
+        {
+            SoulSkillStrengthAnnouncer.OnAnnounce -= _onSoulSkillStrengthAnnounce;
+            _onSoulSkillStrengthAnnounce = null;
+        }
+        if (_onAlchemyAnnounce != null)
+        {
+            AlchemyAnnouncer.OnAnnounce -= _onAlchemyAnnounce;
+            _onAlchemyAnnounce = null;
+        }
+        var chapterAwardAnnounce = _onChapterAwardAnnounce;
+        if (chapterAwardAnnounce != null) ChapterAwardAnnouncer.OnAnnounce -= chapterAwardAnnounce;
+        _onChapterAwardAnnounce = null;
+        var chapterAwardItemChanged = _onChapterAwardItemChanged;
+        if (chapterAwardItemChanged != null) ChapterAwardAnnouncer.OnItemChanged -= chapterAwardItemChanged;
+        _onChapterAwardItemChanged = null;
+        var passiveIdle = _onPassiveIdle;
+        if (passiveIdle != null) PassiveSpeech.OnIdle -= passiveIdle;
+        _onPassiveIdle = null;
+        var endCreditsAnnounce = _onEndCreditsAnnounce;
+        if (endCreditsAnnounce != null) EndCreditsAnnouncer.OnAnnounce -= endCreditsAnnounce;
+        _onEndCreditsAnnounce = null;
+        var combatTrackerAnnounce = _onCombatTrackerAnnounce;
+        if (combatTrackerAnnounce != null) CombatTracker.OnAnnounce -= combatTrackerAnnounce;
+        _onCombatTrackerAnnounce = null;
+        var bossRushSettleAnnounce = _onBossRushSettleAnnounce;
+        if (bossRushSettleAnnounce != null) BossRushSettlementAnnouncer.OnAnnounce -= bossRushSettleAnnounce;
+        _onBossRushSettleAnnounce = null;
+        var benchMarkAnnounce = _onBenchMarkAnnounce;
+        if (benchMarkAnnounce != null) BenchMarkAnnouncer.OnAnnounce -= benchMarkAnnounce;
+        _onBenchMarkAnnounce = null;
+        if (_onLearnLegacyAnnounce != null)
+        {
+            LearnLegacyTalentAnnouncer.OnAnnounce -= _onLearnLegacyAnnounce;
+            _onLearnLegacyAnnounce = null;
+        }
+        if (_onBagSubTabAnnounce != null)
+        {
+            BagSubTabAnnouncer.OnAnnounce -= _onBagSubTabAnnounce;
+            _onBagSubTabAnnounce = null;
+        }
+        var guidePopboxAnnounce = _onGuidePopboxAnnounce;
+        if (guidePopboxAnnounce != null) GuidePopboxSpeaker.OnAnnounce -= guidePopboxAnnounce;
+        _onGuidePopboxAnnounce = null;
+        var dropAnnounce = _onDropAnnounce;
+        if (dropAnnounce != null) PopupSpeaker.OnDropAnnounce -= dropAnnounce;
+        _onDropAnnounce = null;
+        var progressAnnounce = _onProgressAnnounce;
+        if (progressAnnounce != null) PopupSpeaker.OnProgressAnnounce -= progressAnnounce;
+        _onProgressAnnounce = null;
+        var popupAnnounce = _onPopupAnnounce;
+        if (popupAnnounce != null) PopupSpeaker.OnPopupAnnounce -= popupAnnounce;
+        _onPopupAnnounce = null;
 
-        _harmony.UnpatchAll();
+        _harmony.UnpatchAll(HarmonyId);   // 只清理本模组注册的补丁，不能误删其他模组的补丁
         AgreementPolicyScroller.Stop();   // 用户协议页自动滚动（2026-11-28）：摘定时器
         LoginNoticeAnnouncer.Stop();      // 登录公告页「存档标记」播报（2026-11-28）：摘待判定的延时
         FpsSpeaker.Stop();                // Ctrl+F1 实时帧率播报（2026-11-29）：关开关、清整秒网格计数
@@ -574,6 +796,14 @@ public sealed class WkAccess : ICSharpMod
         UIFocusSpeaker.Stop();
         UIFocusBuffer.Stop();
         InteractSpeaker.Stop();
+        PageHintDetector.Stop();
+        LearnTalentAnnouncer.Stop();
+        BagTabAnnouncer.Unbind();
+        BagSubTabAnnouncer.Unbind();
+        B1WidgetExtractors.Stop();
+        TalentSpellLayout.Stop();
+        CloudMoveGate.Stop();
+        DaShengMode.Stop();
         BattleDamageMonitor.Stop();
         AttackAlertMonitor.Stop();   // 攻击预警信号探针（Phase 0）：退订全局+单位级事件
         DefeatSpeaker.Stop();   // 击败播报（2026-09-03）：退订事件 + 清空关注表
@@ -640,13 +870,13 @@ public sealed class WkAccess : ICSharpMod
         TrailRecorder.Stop(speak: false);   // 真实轨迹录制（Ctrl+Z，2026-10-06 从归档分支捞回）：卸载/热重载时把缓冲落盘
         MainLineChainRecorder.Stop();       // 主线串链录制（F4，2026-10-15）：旧程序集不许再往下传送玩家
 #endif
+        GuidePopboxSpeaker.Stop();   // 统一播报入口试点：停止提交并清掉旧订阅（2026-12-21）
         GuideTipSpeaker.Stop();   // 教学提示条朗读（ID=65）：卸载后旧代码不再开口（2026-09-21）
         SoundHintSpeaker.Stop();  // 提示音播报（经验/游记/棍势，2026-09-27 捞回）：退订经验绑定 + 作废在途攒稿
         CommTipsSpeaker.Stop();   // 界面提示朗读（2026-09-27）：旧程序集不再开口
         ConfirmSpeaker.Stop();    // 通用确认弹窗朗读（2026-09-30）：停重试定时器
         ReviewMode.Stop();        // 复查播报记录：旧程序集不再响应按键回调（记录文件保留）
-        // 被动播报通道（2026-10-07）：停后台说话线程 + 看门狗，并把原生哨子回调槽清空；
-        // 压着没念的那几条一并丢掉（旧程序集不该在新程序集起来之后还开口）。
+        // 开始卸载时已停收并清队列。横幅等模块停下后再释放看门狗、清空原生哨子回调槽。
         PassiveSpeech.Stop();
         SpeechHistory.Stop();     // 复查记录缓存清空（文件已在每条记录时逐条落盘，不会丢）
         SettingsMenu.Stop();      // 设置菜单：复位打开状态 + 解除全局静音闸

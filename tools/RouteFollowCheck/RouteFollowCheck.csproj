@@ -1,0 +1,41 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <LangVersion>latest</LangVersion>
+    <AssemblyName>RouteFollowCheck</AssemblyName>
+    <RootNamespace>WkAccess.RouteFollowCheck</RootNamespace>
+  </PropertyGroup>
+
+  <!--
+    本批按任务书直接链接完整导航源码，不在工具里另写路线读取、选路、投影或窄桥算法。
+    引擎、时钟、寻路、读屏、信标、AutoPath、GameFrameTick 等只在 Stubs 中模拟。
+    AreasData.cs 也整份链接，保证正式 JsonParser、章节判断和后续依赖来自当前磁盘源码。
+  -->
+  <ItemGroup>
+    <Compile Include="..\..\csharp\WkAccess\BM\Navigation\RouteFollower.cs"
+             Link="Linked\RouteFollower.cs" />
+    <Compile Include="..\..\csharp\WkAccess\BM\Navigation\RouteFollower.Matching.cs"
+             Link="Linked\RouteFollower.Matching.cs" />
+    <Compile Include="..\..\csharp\WkAccess\BM\Navigation\RouteFollower.Deviation.cs"
+             Link="Linked\RouteFollower.Deviation.cs" />
+    <Compile Include="..\..\csharp\WkAccess\BM\Navigation\RouteFollower.Arrival.cs"
+             Link="Linked\RouteFollower.Arrival.cs" />
+    <Compile Include="..\..\csharp\WkAccess\BM\Navigation\RouteFollower.State.cs"
+             Link="Linked\RouteFollower.State.cs" />
+    <Compile Include="..\..\csharp\WkAccess\BM\Navigation\BundledPathReader.cs"
+             Link="Linked\BundledPathReader.cs" />
+    <Compile Include="..\..\csharp\WkAccess\BM\Navigation\RoutePlanner.cs"
+             Link="Linked\RoutePlanner.cs" />
+    <Compile Include="..\..\csharp\WkAccess\BM\Navigation\NarrowCenterline.cs"
+             Link="Linked\NarrowCenterline.cs" />
+    <Compile Include="..\..\csharp\WkAccess\BM\Navigation\AreasData.cs"
+             Link="Linked\AreasData.cs" />
+    <Compile Include="..\..\csharp\WkAccess\A11y\FailureLog.cs"
+             Link="Linked\FailureLog.cs" />
+  </ItemGroup>
+
+</Project>

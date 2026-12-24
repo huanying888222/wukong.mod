@@ -1,6 +1,6 @@
 using WkAccess.A11y;
 using WkAccess.A11y.UI;
-using WkAccess.A11yMod;
+using WkAccess.BM.Features.Page;
 
 namespace WkAccess.BM.UI;
 
@@ -27,19 +27,11 @@ namespace WkAccess.BM.UI;
 /// </summary>
 internal static class SettingsRowSpeaker
 {
-    const string SliderPrefix = "BI_SettingSliderItem";
-    const string FixedPrefix = "BI_SettingFixedItem";
-    const string MenuPrefix = "BI_SettingMenuItem";
-
-    const string KindSlider = "slider";
-    const string KindFixed = "fixed";
-    const string KindMenu = "menu";
-
     static bool _started;
 
     /// <summary>当前焦点所在的行（滑条那一路用）。</summary>
     static UnrealEngine.UMG.UUserWidget? _row;
-    static string _kind = "";
+    static PageSettingsRowKind _kind = PageSettingsRowKind.None;
     static string _last = "";
 
     /// <summary>游戏那条通知：<c>CurSelectedItem</c> 上我们挂的那一个（所有行共用同一个委托）。</summary>
@@ -52,7 +44,6 @@ internal static class SettingsRowSpeaker
         _started = true;
         try
         {
-            KeyboardPoller.OnAnyKeyUp += OnKeyUp;
             A11yLog.Info("[设置数值] ✅ 已就绪（左右切换/下拉行按下即念；滑动条行松手念：键盘左右 / 手柄十字左右 / 左摇杆左右）");
         }
         catch (Exception ex)
@@ -64,10 +55,9 @@ internal static class SettingsRowSpeaker
     public static void Stop()
     {
         _started = false;
-        try { KeyboardPoller.OnAnyKeyUp -= OnKeyUp; } catch { }
         Unhook();
         _row = null;
-        _kind = "";
+        _kind = PageSettingsRowKind.None;
         _last = "";
     }
 
@@ -76,15 +66,12 @@ internal static class SettingsRowSpeaker
     {
         try
         {
-            string kind = "";
-            if (className.StartsWith(SliderPrefix, StringComparison.Ordinal)) kind = KindSlider;
-            else if (className.StartsWith(FixedPrefix, StringComparison.Ordinal)) kind = KindFixed;
-            else if (className.StartsWith(MenuPrefix, StringComparison.Ordinal)) kind = KindMenu;
+            var kind = PageRules.Current.Settings.ClassifyRow(className);
 
-            if (kind.Length == 0)
+            if (kind == PageSettingsRowKind.None)
             {
                 _row = null;
-                _kind = "";
+                _kind = PageSettingsRowKind.None;
                 _last = "";
                 return;
             }
@@ -94,12 +81,12 @@ internal static class SettingsRowSpeaker
             _last = ReadValue(_row, _kind) ?? "";
 
             // 左右切换/下拉行靠游戏的通知；第一次进来时把设置页的数据仓库订上
-            if (kind != KindSlider) EnsureHooked();
+            if (kind != PageSettingsRowKind.Slider) EnsureHooked();
         }
         catch
         {
             _row = null;
-            _kind = "";
+            _kind = PageSettingsRowKind.None;
             _last = "";
         }
     }
@@ -162,17 +149,18 @@ internal static class SettingsRowSpeaker
     {
         try
         {
-            if (reason == ChangeReason.UiInit) return;          // 进页对账不算"改了"
-            if (newValue == null) return;
-            if (ReferenceEquals(oldValue, newValue)) return;    // ForceInvoke 同一次：界面上没变化
-
             // 开关/画质这些项的 ConfigName 有的是本地化 key（实机念出过
             // "FUStUIWordDesc.45.Content"，就是这类）。游戏自己那边是 ToFText() 解的，
             // 这里走本仓同一个口径 ResolveLocKey；解不出来宁可不念，也不把 key 当人话念。
-            string text = B1WidgetResolvers.ResolveLocKey(newValue.ConfigName) ?? "";
-            if (text.Length == 0) return;
-            if (B1WidgetResolvers.LooksLikeLocKey(text)) return;
-            if (!GameState.IsPageOpen((int)EnPageID.Setting)) return;
+            var decision = PageRules.Current.Settings.EvaluateValueChange(
+                isUiInit: reason == ChangeReason.UiInit,
+                valueNull: newValue == null,
+                sameValue: ReferenceEquals(oldValue, newValue),   // ForceInvoke 同一次：界面上没变化
+                resolveName: () => B1WidgetResolvers.ResolveLocKey(newValue!.ConfigName),
+                looksLikeLocKey: B1WidgetResolvers.LooksLikeLocKey,
+                settingPageOpen: () => GameState.IsPageOpen((int)EnPageID.Setting));
+            if (!decision.Announce || decision.Text == null) return;
+            var text = decision.Text;
 
             A11yLog.Debug($"[设置数值] {text}");
             A11yTolk.Speak(text, true);
@@ -185,23 +173,21 @@ internal static class SettingsRowSpeaker
 
     // ── 滑动条行：松手读一次 ──
 
-    static void OnKeyUp(UnrealEngine.InputCore.FKey key)
+    internal static void OnKeyUp(UnrealEngine.InputCore.FKey key)
     {
         try
         {
-            if (!IsAdjustKey(key)) return;
+            if (!_started || !IsAdjustKey(key)) return;
             if (_row == null) return;
 
             // 只服务滑动条行（它没有"值变了"通知，只能松手读一次）。
             // 左右切换/下拉行一律走游戏那条通知，这里不再兜底。
-            if (_kind != KindSlider) return;
-
+            if (_kind != PageSettingsRowKind.Slider) return;
             var row = _row;
             try { if (!row.IsValidLowLevel()) { _row = null; return; } } catch { _row = null; return; }
 
             string? value = ReadValue(row, _kind);
-            if (string.IsNullOrEmpty(value)) return;
-            if (value == _last) return;
+            if (!PageRules.Current.Settings.ShouldSpeakSliderRelease(_kind, value, _last)) return;
             _last = value!;
 
             A11yLog.Debug($"[设置数值] {value}");
@@ -225,27 +211,27 @@ internal static class SettingsRowSpeaker
         || key.Equals(UnrealEngine.InputCore.EKeys.Gamepad_LeftStick_Right);
 
     /// <summary>这一行界面上显示的值。</summary>
-    static string? ReadValue(UnrealEngine.UMG.UUserWidget? row, string kind)
+    static string? ReadValue(UnrealEngine.UMG.UUserWidget? row, PageSettingsRowKind kind)
     {
         if (row == null) return null;
         try
         {
             switch (kind)
             {
-                case KindSlider:
+                case PageSettingsRowKind.Slider:
                 {
                     var slider = GSUIUtil.FindChildWidget(row, "BI_Slider") as UnrealEngine.UMG.UUserWidget;
                     if (slider == null) return null;
                     var v = B1WidgetResolvers.FindTextByName(slider, "TxtNum");
                     return string.IsNullOrEmpty(v) ? UIScreenTextProvider.FindAnyText(slider) : v;
                 }
-                case KindMenu:
+                case PageSettingsRowKind.Menu:
                 {
                     var biBtn = GSUIUtil.FindChildWidget(row, "BI_Btn") as UnrealEngine.UMG.UUserWidget;
                     if (biBtn == null) return null;
                     return B1WidgetResolvers.FindTextByName(biBtn, "TxtDesc");
                 }
-                case KindFixed:
+                case PageSettingsRowKind.Fixed:
                 {
                     var v = B1WidgetResolvers.FindTextByName(row, "TxtDesc");
                     if (!string.IsNullOrEmpty(v)) return v;

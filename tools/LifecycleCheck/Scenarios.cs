@@ -14,6 +14,16 @@ public static class ScenarioRunner
     public const int T02SecondWaitMs = 3000;
     public const int T04FirstWaitMs = 5000;
     public const int T04JoinWaitMs = 3000;
+    public const int T05PumpWaitMs = 15000;
+    public const int T05NormalIntervalMs = 50;
+    public const int T05SlowIntervalMs = 100;
+    public const int T05SlowEntryWaitMs = 3000;
+    public const int T05SlowEndWaitMs = 3000;
+    public const int T05NormalDueWaitMs = 150;
+    public const int T05AfterFrameWaitMs = 150;
+    public const int T05ContinueGapMs = 150;
+    public const int T05ThreadJoinMs = 3000;
+    public const int T05FinalWaitMs = 150;
 
     public static void Run(string key, EventRecorder recorder)
     {
@@ -25,6 +35,7 @@ public static class ScenarioRunner
             case "T02": RunT02(recorder); break;
             case "T03": RunT03(recorder); break;
             case "T04": RunT04(recorder); break;
+            case "T05": RunT05(recorder); break;
             default: throw new InvalidOperationException("未配置场景：" + key);
         }
     }
@@ -285,6 +296,205 @@ public static class ScenarioRunner
         public void Increment() => Interlocked.Increment(ref _value);
     }
 
+    sealed class T05Snapshot
+    {
+        public long NormalCompleted;
+        public long SlowCompleted;
+        public int ActiveNormal;
+        public int ActiveSlow;
+        public int ActiveTotal;
+        public int MaxNormal;
+        public int MaxSlow;
+        public int MaxTotal;
+        public long BlockedExecution;
+        public Thread? PumpThread;
+    }
+
+    sealed class T05Observation : IDisposable
+    {
+        readonly EventRecorder _recorder;
+        readonly object _gate = new();
+        readonly Counter _normalCompleted = new();
+        readonly Counter _slowCompleted = new();
+        readonly ManualResetEventSlim _pumpReady = new(false);
+        readonly ManualResetEventSlim _slowEntered = new(false);
+        readonly ManualResetEventSlim _slowRelease = new(false);
+        readonly ManualResetEventSlim _blockedSlowEnded = new(false);
+        long _execution;
+        long _blockedExecution;
+        int _activeNormal;
+        int _activeSlow;
+        int _activeTotal;
+        int _maxNormal;
+        int _maxSlow;
+        int _maxTotal;
+        bool _holdSlow;
+        bool _pumpReadySet;
+        Thread? _pumpThread;
+
+        public T05Observation(EventRecorder recorder) => _recorder = recorder;
+
+        public Counter NormalCompleted => _normalCompleted;
+        public Counter SlowCompleted => _slowCompleted;
+
+        public void ArmSlow()
+        {
+            _slowEntered.Reset();
+            _blockedSlowEnded.Reset();
+            lock (_gate) _holdSlow = true;
+        }
+
+        public bool WaitPumpReady(int timeoutMs) => _pumpReady.Wait(timeoutMs);
+        public bool WaitSlowEntry(int timeoutMs) => _slowEntered.Wait(timeoutMs);
+        public bool WaitSlowEnded(int timeoutMs) => _blockedSlowEnded.Wait(timeoutMs);
+
+        public void ReleaseSlow()
+        {
+            lock (_gate) _holdSlow = false;
+            _slowRelease.Set();
+        }
+
+        public T05Snapshot Snapshot()
+        {
+            lock (_gate)
+            {
+                return new T05Snapshot
+                {
+                    NormalCompleted = _normalCompleted.Value,
+                    SlowCompleted = _slowCompleted.Value,
+                    ActiveNormal = _activeNormal,
+                    ActiveSlow = _activeSlow,
+                    ActiveTotal = _activeTotal,
+                    MaxNormal = _maxNormal,
+                    MaxSlow = _maxSlow,
+                    MaxTotal = _maxTotal,
+                    BlockedExecution = _blockedExecution,
+                    PumpThread = _pumpThread,
+                };
+            }
+        }
+
+        public void NormalCallback()
+        {
+            long execution;
+            lock (_gate)
+            {
+                execution = ++_execution;
+                _activeNormal++;
+                _activeTotal++;
+                _maxNormal = Math.Max(_maxNormal, _activeNormal);
+                _maxTotal = Math.Max(_maxTotal, _activeTotal);
+                _recorder.Record("callback-start", "T05-normal", data: Data(
+                    ("execution", Int(execution)),
+                    ("activeNormal", Int(_activeNormal)),
+                    ("activeSlow", Int(_activeSlow)),
+                    ("activeTotal", Int(_activeTotal)),
+                    ("maxNormal", Int(_maxNormal)),
+                    ("maxSlow", Int(_maxSlow)),
+                    ("maxTotal", Int(_maxTotal))));
+            }
+            try
+            {
+                Thread.Sleep(5);
+            }
+            finally
+            {
+                lock (_gate)
+                {
+                    _activeNormal--;
+                    _activeTotal--;
+                    _normalCompleted.Increment();
+                    _recorder.Record("callback-end", "T05-normal", data: Data(
+                        ("execution", Int(execution)),
+                        ("activeNormal", Int(_activeNormal)),
+                        ("activeSlow", Int(_activeSlow)),
+                        ("activeTotal", Int(_activeTotal)),
+                        ("maxNormal", Int(_maxNormal)),
+                        ("maxSlow", Int(_maxSlow)),
+                        ("maxTotal", Int(_maxTotal))));
+                    SignalPumpReadyIfNeeded();
+                }
+            }
+        }
+
+        public void SlowCallback()
+        {
+            long execution;
+            bool blocked;
+            bool overlap;
+            lock (_gate)
+            {
+                execution = ++_execution;
+                _activeSlow++;
+                _activeTotal++;
+                _maxSlow = Math.Max(_maxSlow, _activeSlow);
+                _maxTotal = Math.Max(_maxTotal, _activeTotal);
+                blocked = _holdSlow && _activeSlow == 1;
+                overlap = _activeSlow > 1;
+                if (blocked)
+                {
+                    _blockedExecution = execution;
+                    _pumpThread = Thread.CurrentThread;
+                }
+                _recorder.Record("callback-start", "T05-slow", data: Data(
+                    ("execution", Int(execution)),
+                    ("blocked", Bool(blocked)),
+                    ("overlap", Bool(overlap)),
+                    ("activeNormal", Int(_activeNormal)),
+                    ("activeSlow", Int(_activeSlow)),
+                    ("activeTotal", Int(_activeTotal)),
+                    ("maxNormal", Int(_maxNormal)),
+                    ("maxSlow", Int(_maxSlow)),
+                    ("maxTotal", Int(_maxTotal))));
+            }
+
+            if (blocked)
+            {
+                _slowEntered.Set();
+                _slowRelease.Wait();
+            }
+            else if (overlap)
+            {
+                // 防重入被破坏时，第二次进入必须立即留下证据并返回，不能让测试主线程卡住。
+                Thread.Sleep(20);
+            }
+
+            lock (_gate)
+            {
+                _activeSlow--;
+                _activeTotal--;
+                _slowCompleted.Increment();
+                _recorder.Record("callback-end", "T05-slow", data: Data(
+                    ("execution", Int(execution)),
+                    ("blocked", Bool(blocked)),
+                    ("overlap", Bool(overlap)),
+                    ("activeNormal", Int(_activeNormal)),
+                    ("activeSlow", Int(_activeSlow)),
+                    ("activeTotal", Int(_activeTotal)),
+                    ("maxNormal", Int(_maxNormal)),
+                    ("maxSlow", Int(_maxSlow)),
+                    ("maxTotal", Int(_maxTotal))));
+                SignalPumpReadyIfNeeded();
+            }
+            if (blocked) _blockedSlowEnded.Set();
+        }
+
+        void SignalPumpReadyIfNeeded()
+        {
+            if (_pumpReadySet || _normalCompleted.Value < 1 || _slowCompleted.Value < 1) return;
+            _pumpReadySet = true;
+            _pumpReady.Set();
+        }
+
+        public void Dispose()
+        {
+            _pumpReady.Dispose();
+            _slowEntered.Dispose();
+            _slowRelease.Dispose();
+            _blockedSlowEnded.Dispose();
+        }
+    }
+
     static void CallRequired(EventRecorder recorder, string name, Action action, string statement, int line,
         string phase = "required", int round = 0)
     {
@@ -368,6 +578,35 @@ public static class ScenarioRunner
         RecordCounts(recorder, "frame-before", frameName, round, named);
         GameFrameTick.OnFrame();
         RecordCounts(recorder, "frame-after", frameName, round, named);
+    }
+
+    static void SendRecordedFrame(EventRecorder recorder, string frameName, string phase, (string Name, Counter Counter)[] named)
+    {
+        RecordCounts(recorder, "frame-before", frameName, 0, named);
+        double called = recorder.ElapsedMs;
+        GameFrameTick.OnFrame();
+        double returned = recorder.ElapsedMs;
+        recorder.Record("call", "onFrame", data: Data(
+            ("frame", frameName),
+            ("phase", phase),
+            ("calledAtMs", called.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture)),
+            ("returnedAtMs", returned.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture))));
+        RecordCounts(recorder, "frame-after", frameName, 0, named);
+    }
+
+    static Dictionary<string, string> T05SnapshotData(T05Snapshot snapshot, string mode)
+    {
+        return Data(
+            ("mode", mode),
+            ("normalCompleted", Int(snapshot.NormalCompleted)),
+            ("slowCompleted", Int(snapshot.SlowCompleted)),
+            ("activeNormal", Int(snapshot.ActiveNormal)),
+            ("activeSlow", Int(snapshot.ActiveSlow)),
+            ("activeTotal", Int(snapshot.ActiveTotal)),
+            ("maxNormal", Int(snapshot.MaxNormal)),
+            ("maxSlow", Int(snapshot.MaxSlow)),
+            ("maxTotal", Int(snapshot.MaxTotal)),
+            ("blockedExecution", Int(snapshot.BlockedExecution)));
     }
 
     static void RunT01(EventRecorder recorder)
@@ -646,6 +885,144 @@ public static class ScenarioRunner
             CallCleanup(recorder, "stopPump", LifecycleBridge.RunDeInitStopPump, LifecycleSourceInfo.DeInitStopPumpStatement);
             CallCleanup(recorder, "reset", LifecycleBridge.RunInitReset, LifecycleSourceInfo.InitResetStatement);
             oldFirst.Dispose();
+        }
+    }
+
+    static void RunT05(EventRecorder recorder)
+    {
+        var observation = new T05Observation(recorder);
+        GameFrameTick.Entry? normalEntry = null;
+        GameFrameTick.Entry? slowEntry = null;
+        var named = new[]
+        {
+            ("T05-normal", observation.NormalCompleted),
+            ("T05-slow", observation.SlowCompleted),
+        };
+        int threshold = SilentThresholdMs;
+        try
+        {
+            CallRequired(recorder, "reset", LifecycleBridge.RunInitReset,
+                LifecycleSourceInfo.InitResetStatement, LifecycleSourceInfo.InitResetLine);
+            SetHookMounted(recorder, true);
+            normalEntry = GameFrameTick.Register("T05-normal", T05NormalIntervalMs, observation.NormalCallback);
+            slowEntry = GameFrameTick.Register("T05-slow", T05SlowIntervalMs, observation.SlowCallback);
+            recorder.Record("register", "T05-normal", data: Data(("intervalMs", Int(T05NormalIntervalMs))));
+            recorder.Record("register", "T05-slow", data: Data(("intervalMs", Int(T05SlowIntervalMs))));
+            recorder.Record("stage", "A");
+
+            CallRequired(recorder, "startDriver", LifecycleBridge.RunInitStartDriver,
+                LifecycleSourceInfo.InitStartDriverStatement, LifecycleSourceInfo.InitStartDriverLine);
+            double startReturned = recorder.ElapsedMs;
+            double pumpWaitStart = recorder.ElapsedMs;
+            bool pumpFound = observation.WaitPumpReady(T05PumpWaitMs);
+            recorder.Record("wait", "pumpReady",
+                data: Data(
+                    ("found", Bool(pumpFound)),
+                    ("limitMs", Int(T05PumpWaitMs)),
+                    ("waitedMs", (recorder.ElapsedMs - pumpWaitStart).ToString("0.###", System.Globalization.CultureInfo.InvariantCulture)),
+                    ("startReturnedMs", startReturned.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture)),
+                    ("thresholdMs", Int(threshold))));
+            if (!pumpFound)
+            {
+                recorder.Record("state", "complete",
+                    data: Data(
+                        ("phase", "pump-wait"),
+                        ("normalCompleted", Int(observation.NormalCompleted.Value)),
+                        ("slowCompleted", Int(observation.SlowCompleted.Value))));
+                return;
+            }
+            recorder.Record("state", "pumpConfirmed", data: T05SnapshotData(observation.Snapshot(), "pump"));
+
+            // 首帧一旦到达就会永久交出驱动权。为了同时覆盖普通任务和“交接时仍未结束”的慢任务，
+            // 先让备用线程停在慢任务的门闩上，再用同一次首帧同时核对两边。
+            recorder.Record("stage", "B-C");
+            observation.ArmSlow();
+            recorder.Record("state", "slowArmed", data: Data(("armed", "true")));
+            double slowWaitStart = recorder.ElapsedMs;
+            bool slowFound = observation.WaitSlowEntry(T05SlowEntryWaitMs);
+            recorder.Record("wait", "slowEntry",
+                data: Data(
+                    ("found", Bool(slowFound)),
+                    ("limitMs", Int(T05SlowEntryWaitMs)),
+                    ("waitedMs", (recorder.ElapsedMs - slowWaitStart).ToString("0.###", System.Globalization.CultureInfo.InvariantCulture))));
+            if (!slowFound)
+            {
+                recorder.Record("state", "complete",
+                    data: Data(
+                        ("phase", "slow-wait"),
+                        ("normalCompleted", Int(observation.NormalCompleted.Value)),
+                        ("slowCompleted", Int(observation.SlowCompleted.Value))));
+                return;
+            }
+
+            // 备用线程已被慢任务占住；等普通任务到点，再由游戏线程送首帧。
+            WaitSilent(T05NormalDueWaitMs);
+            recorder.Record("state", "beforeHandoff", data: T05SnapshotData(observation.Snapshot(), "pump"));
+            recorder.Record("stage", "B");
+            SendRecordedFrame(recorder, "Handoff", "handoff", named);
+            recorder.Record("state", "afterHandoff", data: T05SnapshotData(observation.Snapshot(), "game-frame"));
+
+            // 慢任务仍未释放；无游戏帧的这段时间不应再出现备用线程新回调。
+            WaitSilent(T05AfterFrameWaitMs);
+            var held = observation.Snapshot();
+            recorder.Record("state", "postHandoffWait", data: T05SnapshotData(held, "game-frame"));
+
+            recorder.Record("state", "slowRelease",
+                data: Data(
+                    ("blockedExecution", Int(held.BlockedExecution)),
+                    ("releasedAtMs", recorder.ElapsedMs.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture))));
+            observation.ReleaseSlow();
+            double slowEndWaitStart = recorder.ElapsedMs;
+            bool slowEnded = observation.WaitSlowEnded(T05SlowEndWaitMs);
+            recorder.Record("wait", "slowEnded",
+                data: Data(
+                    ("found", Bool(slowEnded)),
+                    ("limitMs", Int(T05SlowEndWaitMs)),
+                    ("waitedMs", (recorder.ElapsedMs - slowEndWaitStart).ToString("0.###", System.Globalization.CultureInfo.InvariantCulture))));
+            if (!slowEnded)
+            {
+                recorder.Record("state", "complete",
+                    data: Data(
+                        ("phase", "slow-release-wait"),
+                        ("blockedExecution", Int(held.BlockedExecution))));
+                return;
+            }
+            recorder.Record("state", "afterSlowEnd", data: T05SnapshotData(observation.Snapshot(), "game-frame"));
+
+            Thread? pumpThread = observation.Snapshot().PumpThread;
+            bool threadObserved = pumpThread != null && pumpThread != Thread.CurrentThread;
+            bool joined = false;
+            if (threadObserved) joined = pumpThread!.Join(T05ThreadJoinMs);
+            recorder.Record("thread-exit", "T05-pump",
+                data: Data(
+                    ("threadObserved", Bool(threadObserved)),
+                    ("joined", Bool(joined)),
+                    ("pumpThreadId", threadObserved ? Int(pumpThread!.ManagedThreadId) : ""),
+                    ("pumpThreadName", threadObserved ? (pumpThread!.Name ?? "") : "")));
+
+            WaitSilent(T05ContinueGapMs);
+            recorder.Record("stage", "C");
+            SendRecordedFrame(recorder, "F2", "afterHandoff", named);
+            WaitSilent(T05ContinueGapMs);
+            SendRecordedFrame(recorder, "F3", "afterHandoff", named);
+            WaitSilent(T05FinalWaitMs);
+            recorder.Record("state", "final", data: T05SnapshotData(observation.Snapshot(), "game-frame"));
+        }
+        finally
+        {
+            observation.ReleaseSlow();
+            try { observation.WaitSlowEnded(1000); } catch { }
+            try
+            {
+                Thread? pumpThread = observation.Snapshot().PumpThread;
+                if (pumpThread != null && pumpThread != Thread.CurrentThread) pumpThread.Join(1000);
+            }
+            catch { }
+            try { if (normalEntry != null) GameFrameTick.Unregister(normalEntry); } catch { }
+            try { if (slowEntry != null) GameFrameTick.Unregister(slowEntry); } catch { }
+            CallCleanup(recorder, "stopPump", LifecycleBridge.RunDeInitStopPump, LifecycleSourceInfo.DeInitStopPumpStatement);
+            CallCleanup(recorder, "reset", LifecycleBridge.RunInitReset, LifecycleSourceInfo.InitResetStatement);
+            observation.Dispose();
         }
     }
 }

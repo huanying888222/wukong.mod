@@ -1,5 +1,6 @@
 using WkAccess.A11y;
 using WkAccess.A11y.UE;
+using WkAccess.BM.Features.Control;
 using WkAccess.BM.Navigation;
 
 namespace WkAccess.A11yMod;
@@ -76,6 +77,12 @@ namespace WkAccess.A11yMod;
 /// </summary>
 internal static class GameTargetLock
 {
+    /// <summary>2026-12-24（模块化重构·Control 第三步）：锁敌请求序号。每次进入
+    /// <see cref="LockScannedEnemy"/> 或收到解锁请求（<see cref="ReleaseNativeManualLock"/>）都开新号；
+    /// 已经投到 <see cref="CameraTurnKeys"/> 的「转好镜头→重试原生锁」回调/延迟任务携带自己的号，
+    /// 执行时号对不上就整段放弃，不碰新目标（见 <see cref="ControlLockAttemptToken"/>）。</summary>
+    static readonly ControlLockAttemptToken _attempt = ControlLockAttemptToken.Shared;
+
     /// <summary><b>由距离决定"强行锁定之后要不要替玩家把准心转过去"</b>（2026-10-28 玩家定的口径，
     /// 单位：米，三维量法）。<b>超过</b>这个数才转；10 米以内不转、也不再试原生锁。
     /// <para>为什么不设上限：玩家要的是"不论方位"，80 米外照样把镜头对着它——哪怕那一下游戏仍锁不上，
@@ -105,6 +112,10 @@ internal static class GameTargetLock
     {
         try
         {
+            // 新的一次锁敌请求：旧请求在转镜头/延迟重试链上还没跑完的回调就此判废（2026-12-24）。
+            int attempt = _attempt.Begin();
+            // B 可能不需要转向（近距离或原生已锁上），不能依赖下一次 SeekTo 覆盖 A。
+            CameraTurnKeys.CancelSeek("开始新的锁敌请求");
             var enemy = EnvironmentScanner.LastSpokenEnemy;
             if (enemy == null)
             {
@@ -246,7 +257,7 @@ internal static class GameTargetLock
             // 2026-10-28 用户口径：先退到强行锁定 + 规划路线；**10 米以外**再把镜头转过去、
             // 转好连试两次原生锁（10 米以内不转也不重试）。这一段一句播报都不加。
             A11yLog.Info($"[锁定] 游戏拒绝锁定 {name}（约 {meters:F0} 米）：不在镜头里/太远/被挡 → 强行锁定 + 规划路线");
-            ForceLockFallback(pawn, target, name, meters, "游戏不认");
+            ForceLockFallback(pawn, target, name, meters, "游戏不认", attempt);
         }
         catch (Exception ex)
         {
@@ -307,7 +318,7 @@ internal static class GameTargetLock
     /// <para><b>2026-10-28：装完按距离决定要不要转镜头</b>。10 米以外 → <see cref="BeginTurnThenRetryNative"/>
     /// （转过去 + 连试两次原生锁）；10 米以内 → 不转也不重试，就停在强行锁定。
     /// 这一段全程静默：装锁那句「强行锁定成功」照旧，转镜头与重试一句新播报都没有。</para></summary>
-    static bool ForceLockFallback(AActor pawn, AActor target, string name, double meters, string why)
+    static bool ForceLockFallback(AActor pawn, AActor target, string name, double meters, string why, int attempt)
     {
         if (target == null || target.IsDestroyed) { Speak($"{name}已经没了"); return false; }
         AutoPath.NoteMonsterForcedLock();          // 必须先落闸：下面装锁会同步起导航并触发重算
@@ -320,7 +331,7 @@ internal static class GameTargetLock
         Speak("强行锁定成功");
 
         if (meters > TurnCameraMinMeters)
-            BeginTurnThenRetryNative(pawn, target, name, meters);
+            BeginTurnThenRetryNative(pawn, target, name, meters, attempt);
         else
             A11yLog.Info($"[锁定] {name} 只有约 {meters:F1} 米（{TurnCameraMinMeters:F0} 米以内）→ 不转镜头、也不再试原生锁");
         return true;
@@ -335,7 +346,7 @@ internal static class GameTargetLock
     ///
     /// <para><b>镜头别转歪</b>：转向用的还是"方向键那一档"速度的闭环（<c>CameraTurnKeys.SeekTo</c>：
     /// 每 30 毫秒量一次误差、按比例喂、容差 2.5°/3°、最多 2 秒），玩家一按方向键立刻交还控制。</para></summary>
-    static void BeginTurnThenRetryNative(AActor pawn, AActor target, string name, double meters)
+    static void BeginTurnThenRetryNative(AActor pawn, AActor target, string name, double meters, int attempt)
     {
         try
         {
@@ -352,12 +363,17 @@ internal static class GameTargetLock
             A11yLog.Info($"[锁定] {name} 约 {meters:F0} 米（超过 {TurnCameraMinMeters:F0} 米）→ 把准心转过去，转好连试两次原生锁");
             CameraTurnKeys.SeekTo(target, aimed =>
             {
+                if (!_attempt.IsCurrent(attempt))
+                {
+                    A11yLog.Info($"[锁定] 镜头转到 {name} 之后：这次锁敌请求已经过期（期间又锁/解锁过）→ 不再试原生锁");
+                    return;
+                }
                 if (!aimed)
                 {
                     A11yLog.Info($"[锁定] 镜头没转到 {name}（超时/被闸拦下/没拿到控制器）→ 不再试原生锁");
                     return;
                 }
-                RetryNativeLock(target, name, 1);
+                RetryNativeLock(target, name, 1, attempt);
             });
         }
         catch (Exception ex)
@@ -374,10 +390,16 @@ internal static class GameTargetLock
     /// 留着它这一次调用就会变成"解锁"。</para>
     /// <para><b>成了也不出声</b>（用户 2026-10-28：「不用加播报」）：只写日志；带路锁槽照旧留着
     /// （短按下键报方位、双击传送都还挂在上面）。</para></summary>
-    static void RetryNativeLock(AActor target, string name, int attempt)
+    static void RetryNativeLock(AActor target, string name, int attemptNo, int lockAttempt)
     {
         try
         {
+            // 旧请求（同名的上一只 / 已解锁的那次）迟到：不碰现在的锁定状态（2026-12-24）。
+            if (!_attempt.IsCurrent(lockAttempt))
+            {
+                A11yLog.Info($"[锁定] 重试原生锁：{name} 的这次请求已经过期（期间又锁/解锁过）→ 放弃");
+                return;
+            }
             if (target.IsDestroyed) { A11yLog.Info($"[锁定] 重试原生锁：{name} 已经没了 → 放弃"); return; }
             if (WorldEntityScanner.IsDormantBossBody(target, out _))
             {
@@ -398,16 +420,16 @@ internal static class GameTargetLock
             double meters = DistanceMeters(pawn, target);
             if (TryLock(pawn, target, name))
             {
-                A11yLog.Info($"[锁定] 转镜头后原生锁定成功（第 {attempt} 次，约 {meters:F0} 米）：{name}"
+                A11yLog.Info($"[锁定] 转镜头后原生锁定成功（第 {attemptNo} 次，约 {meters:F0} 米）：{name}"
                              + "——镜头与攻击现在都跟着它了；带路锁槽照旧留着");
                 NavMenu.NoteLockAttached();
                 return;
             }
 
-            if (attempt < NativeRetryAttempts)
+            if (attemptNo < NativeRetryAttempts)
             {
-                A11yLog.Info($"[锁定] 第 {attempt} 次重试原生锁没成（约 {meters:F0} 米）→ {NativeRetryGapMs} 毫秒后再试一次");
-                CameraTurnKeys.RunAfter(NativeRetryGapMs, () => RetryNativeLock(target, name, attempt + 1));
+                A11yLog.Info($"[锁定] 第 {attemptNo} 次重试原生锁没成（约 {meters:F0} 米）→ {NativeRetryGapMs} 毫秒后再试一次");
+                CameraTurnKeys.RunAfter(NativeRetryGapMs, () => RetryNativeLock(target, name, attemptNo + 1, lockAttempt));
                 return;
             }
             A11yLog.Info($"[锁定] {NativeRetryAttempts} 次重试原生锁都没成（约 {meters:F0} 米）→ 就停在强行锁定");
@@ -472,6 +494,8 @@ internal static class GameTargetLock
     {
         try
         {
+            // 解锁请求立即判废还在路上的「转好镜头→重试原生锁」旧链路（2026-12-24）。
+            _attempt.Cancel();
             var pawn = WkUtils.GetControlledPawn();
             if (pawn == null) return NativeUnlock.Nothing;
 

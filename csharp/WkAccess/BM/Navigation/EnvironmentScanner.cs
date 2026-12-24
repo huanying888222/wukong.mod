@@ -2,6 +2,7 @@ using System.Collections;
 using System.Reflection;
 using WkAccess.A11y;
 using WkAccess.A11y.UE;
+using WkAccess.BM.Features.Control;
 using WkAccess.BM.UI;
 
 namespace WkAccess.BM.Navigation;
@@ -138,22 +139,8 @@ public static class EnvironmentScanner
         return null;
     }
 
-    /// <summary>交互类型 → 中文名（与 InteractMonitor 一致）。</summary>
-    static readonly Dictionary<EInteractType, string> InteractTypeNames = new()
-    {
-        { EInteractType.RebirthPoint,     "土地庙" },
-        { EInteractType.StandardObj,      "宝箱" },
-        { EInteractType.StrangeBox,       "宝箱" },
-        { EInteractType.Collection,       "采集物" },
-        { EInteractType.DropItem,         "掉落物" },
-        { EInteractType.TaskNpc,          "NPC" },
-        { EInteractType.MeditationPoint,  "打坐点" },
-        { EInteractType.Rescue,           "救援目标" },
-        { EInteractType.BoLangGu,         "拨浪鼓" },
-        { EInteractType.RequireItem,      "道具交互" },
-        { EInteractType.Focus,            "焦点" },
-        { EInteractType.Cricket,          "蟋蟀" },
-    };
+    // 2026-12-24（模块化重构·Control 第一步）：类型类别名与 InteractMonitor 共用
+    // BM/Features/Control/ControlInteractTypeNames.cs 那一份，不再各存一份（文字不变）。
 
     // ── 交互物扫描（右键）──────────────────────────────────────
 
@@ -511,7 +498,7 @@ public static class EnvironmentScanner
         }
 
         // 类型名回退
-        if (type.HasValue && InteractTypeNames.TryGetValue(type.Value, out var typeName)) name = typeName;
+        if (type.HasValue && ControlInteractTypeNames.TryGet(type.Value, out var typeName)) name = typeName;
         else name = "可交互物品";
         return AppendDone(name, actor);
     }

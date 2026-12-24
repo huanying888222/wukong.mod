@@ -1,0 +1,45 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <LangVersion>latest</LangVersion>
+    <AssemblyName>EndCreditsSpeechCheck</AssemblyName>
+    <RootNamespace>WkAccess.A11y</RootNamespace>
+    <ModRoot Condition="'$(ModRoot)' == ''">$(MSBuildThisFileDirectory)..\..\csharp\WkAccess</ModRoot>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Compile Remove="reports/**/*.cs" />
+    <Compile Remove="Tests/**/*.cs" />
+    <Compile Include="$(ModRoot)\A11y\ReflectCache.cs" Link="ModSources\ReflectCache.cs" />
+    <Compile Include="$(ModRoot)\A11y\PassiveSpeech.cs" Link="ModSources\PassiveSpeech.cs" />
+    <Compile Include="$(ModRoot)\A11y\BannerHold.cs" Link="ModSources\BannerHold.cs" />
+    <Compile Include="$(ModRoot)\A11y\SpeechRouter.cs" Link="ModSources\SpeechRouter.cs" />
+    <Compile Include="$(ModRoot)\BM\UI\EndCreditsAnnouncer.cs" Link="ModSources\EndCreditsAnnouncer.cs" />
+    <Compile Include="$(ModRoot)\BM\UI\EndCreditsCatalog.cs" Link="ModSources\EndCreditsCatalog.cs" />
+    <Compile Include="$(ModRoot)\A11yMod\Patches\GSUIPagePropWatch.cs" Link="ModSources\GSUIPagePropWatch.cs" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Using Include="B1UI.GSUI" />
+    <Using Include="B1UI" />
+    <Using Include="UnrealEngine.Runtime" />
+    <Using Include="UnrealEngine.UMG" />
+    <Using Include="WkAccess.BM" />
+    <Using Include="WkAccess.BM.UI" />
+    <Using Include="WkAccess.A11y" />
+    <Using Include="WkAccess.A11yMod" />
+    <Using Include="WkAccess.A11yMod.Patches" />
+  </ItemGroup>
+
+  <Target Name="GenerateModMainEndCreditsSnippet" BeforeTargets="BeforeCompile">
+    <Exec Command="powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File &quot;$(MSBuildThisFileDirectory)Generate-ModMainEndCreditsSnippet.ps1&quot; -ModRoot &quot;$(ModRoot)&quot; -Output &quot;$(IntermediateOutputPath)ModMainEndCreditsSnippet.g.cs&quot;" />
+    <ItemGroup>
+      <Compile Include="$(IntermediateOutputPath)ModMainEndCreditsSnippet.g.cs" />
+    </ItemGroup>
+  </Target>
+
+</Project>

@@ -1,6 +1,7 @@
 using b1.ECS;
 using WkAccess.A11y;
 using WkAccess.A11y.UE;
+using WkAccess.BM.Features.Control;
 using WkAccess.BM.Navigation;
 using WkAccess.BM.UI;
 
@@ -22,6 +23,8 @@ public static class InteractMonitor
     // 2026-10-11 清理：原先还缓存"游戏此刻把提示弹给了谁"（_bestActor/_bestLabel 两个字段 +
     // IsBest()/BestLabel 两个公开口），全仓（含 docs）无人调用，属"留着备用"——已整块删除。
     static bool _reannouncePending;
+    static bool _running;
+    internal static event Action<string>? OnReannounce;
 
     /// <summary>交互提示补报用（2026-09-24）：把当前最佳交互目标的提示补报一次。
     /// 为什么需要：传送途中弹的那句提示会被紧随其后的"已到达X"抢断（两者都是抢断式播报），
@@ -29,29 +32,18 @@ public static class InteractMonitor
     /// 这一遍改成**追加式开口**（interrupt:false，手上那句念完再接它），不再抢断"已到达X"。</summary>
     public static void ForceReannounce()
     {
+        if (!_running) return;
         _reannouncePending = true;
         _lastBestRef = null;
         _lastUnitId = -1;
     }
 
-    static readonly Dictionary<EInteractType, string> _typeNames = new()
-    {
-        { EInteractType.RebirthPoint,     "土地庙" },
-        { EInteractType.StandardObj,      "宝箱" },
-        { EInteractType.StrangeBox,       "宝箱" },
-        { EInteractType.Collection,       "采集物" },
-        { EInteractType.DropItem,         "掉落物" },
-        { EInteractType.TaskNpc,          "NPC" },
-        { EInteractType.MeditationPoint,  "打坐点" },
-        { EInteractType.Rescue,           "救援目标" },
-        { EInteractType.BoLangGu,         "拨浪鼓" },
-        { EInteractType.RequireItem,      "道具交互" },
-        { EInteractType.Focus,            "焦点" },
-        { EInteractType.Cricket,          "蟋蟀" },
-    };
+    // 2026-12-24（模块化重构·Control 第一步）：类型类别名与 EnvironmentScanner 共用
+    // BM/Features/Control/ControlInteractTypeNames.cs 那一份，不再各存一份（文字不变）。
 
     public static void Start()
     {
+        _running = true;
         _lastBestRef = null;
         _lastUnitId = -1;
         _reannouncePending = false;
@@ -59,6 +51,7 @@ public static class InteractMonitor
 
     public static void Stop()
     {
+        _running = false;
         _lastBestRef = null;
         _lastUnitId = -1;
         _reannouncePending = false;
@@ -66,32 +59,32 @@ public static class InteractMonitor
 
     public static void OnBestInteractChanged(EntitySharedRef? newRef)
     {
-        if (newRef == _lastBestRef) return;
-        _lastBestRef = newRef;
-
-        if (newRef == null)
+        if (!_running) return;
+        // Tick 明确给出空目标即结束这一轮。临时读不到 Actor 不等于目标离开。
+        if (newRef == null || !GameState.IsInGame)
         {
-            // 离开交互目标：重置 UnitID，允许下次靠近同一目标时重新播报
+            _lastBestRef = null;
             _lastUnitId = -1;
             _reannouncePending = false;
             return;
         }
+        if (newRef == _lastBestRef) return;
+        // 仅补报等待时允许同一包装在数据补齐后重试，普通交互仍只在换目标时解析。
+        if (!_reannouncePending) _lastBestRef = newRef;
 
         AActor? actor = null;
         try { actor = newRef.Actor(); } catch { }
         if (actor == null || actor.IsDestroyed) return;
 
-        if (!GameState.IsInGame) return;
-
         var data = BGU_DataUtil.GetReadOnlyData<BUC_InteractData>(actor);
         if (data == null) return;
 
         if (data.InteractiveUnitID == _lastUnitId) return;
-        _lastUnitId = data.InteractiveUnitID;
-
         var text = BuildSpeakText(data, actor);
         if (!string.IsNullOrEmpty(text))
         {
+            _lastBestRef = newRef;
+            _lastUnitId = data.InteractiveUnitID;
             A11yLog.Info($"[Interact] {text} (UnitID={data.InteractiveUnitID})");
             if (_reannouncePending)
             {
@@ -100,7 +93,7 @@ public static class InteractMonitor
                 // mod 自带的排队线（原 SpeechQueue）整体下线，这里改成它原来想达到的效果。
                 _reannouncePending = false;
                 A11yLog.Info($"[Interact] 传送后补报（追加式）: {text}");
-                A11yTolk.Speak(text!, interrupt: false);
+                OnReannounce?.Invoke(text!);
             }
             else OnInteractTextChanged?.Invoke(text!);
         }
@@ -173,7 +166,7 @@ public static class InteractMonitor
             return EnvironmentScanner.AppendDone(resolved!, actor);
 
         // 类型名回退（无具体名时：宝箱/打坐点/掉落物…）
-        return _typeNames.TryGetValue(commDesc.InteractType, out var name) ? name : null;
+        return ControlInteractTypeNames.TryGet(commDesc.InteractType, out var name) ? name : null;
     }
 
     /// <summary>世界精魄掉落 actor → 具体精魄名（BUC_DropItemData.ItemResID → SoulSkill 判定 → 物品表名，
@@ -197,4 +190,3 @@ public static class InteractMonitor
         return B1WidgetResolvers.ResolveFText(data.ActionList[0].InteractName);
     }
 }
-

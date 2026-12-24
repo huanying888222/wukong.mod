@@ -1,0 +1,41 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <DefaultItemExcludes>$(DefaultItemExcludes);obj\**;bin\**;reports\**</DefaultItemExcludes>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <LangVersion>latest</LangVersion>
+    <AssemblyName>TravelBoundaryCheck</AssemblyName>
+    <RootNamespace>WkAccess.TravelBoundaryCheck</RootNamespace>
+    <ModRoot Condition="'$(ModRoot)' == ''">$(MSBuildThisFileDirectory)..\..\csharp\WkAccess</ModRoot>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Compile Include="$(ModRoot)\BM\Navigation\NavMenu.cs" Link="Linked\NavMenu.cs" />
+    <Compile Include="$(ModRoot)\BM\Navigation\NavMenu.StoryMenu.cs" Link="Linked\NavMenu.StoryMenu.cs" />
+    <Compile Include="$(ModRoot)\BM\Navigation\NavMenu.Teleport.cs" Link="Linked\NavMenu.Teleport.cs" />
+    <Compile Include="$(ModRoot)\BM\Navigation\RouteFollower.cs" Link="Linked\RouteFollower.cs" />
+    <Compile Include="$(ModRoot)\BM\Navigation\RouteFollower.Matching.cs" Link="Linked\RouteFollower.Matching.cs" />
+    <Compile Include="$(ModRoot)\BM\Navigation\RouteFollower.Deviation.cs" Link="Linked\RouteFollower.Deviation.cs" />
+    <Compile Include="$(ModRoot)\BM\Navigation\RouteFollower.Arrival.cs" Link="Linked\RouteFollower.Arrival.cs" />
+    <Compile Include="$(ModRoot)\BM\Navigation\RouteFollower.State.cs" Link="Linked\RouteFollower.State.cs" />
+    <Compile Include="$(ModRoot)\BM\Navigation\BundledPathReader.cs" Link="Linked\BundledPathReader.cs" />
+    <Compile Include="$(ModRoot)\BM\Navigation\AreasData.cs" Link="Linked\AreasData.cs" />
+    <Compile Include="$(ModRoot)\BM\Navigation\RoutePlanner.cs" Link="Linked\RoutePlanner.cs" />
+    <Compile Include="$(ModRoot)\BM\Navigation\NarrowCenterline.cs" Link="Linked\NarrowCenterline.cs" />
+    <Compile Include="$(ModRoot)\BM\Navigation\TeleportHelper.cs" Link="Linked\TeleportHelper.cs" />
+    <Compile Include="$(ModRoot)\A11yMod\AutoPath.cs" Link="Linked\AutoPath.cs" />
+    <Compile Include="$(ModRoot)\A11yMod\Features\Travel\TravelAutoPathPolicy.cs" Link="Linked\TravelAutoPathPolicy.cs" />
+    <Compile Include="$(ModRoot)\A11y\FailureLog.cs" Link="Linked\FailureLog.cs" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Compile Include="$(TravelGenerated)\*.cs" />
+    <EmbeddedResource Include="$(TravelGenerated)\Sources.json" LogicalName="TravelSources" />
+    <Compile Remove="reports\**\*.cs" />
+    <Compile Remove="Tests\**\*.cs" />
+  </ItemGroup>
+
+</Project>

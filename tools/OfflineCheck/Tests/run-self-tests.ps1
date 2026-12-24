@@ -170,24 +170,24 @@ function New-FakeLifecycleReport {
     $t03 = '  LC-PUMP-AFTER-STOP（T03）：停止后备用线程仍可能启动并执行旧任务。'
     switch ($Mode) {
         'healthy' {
-            $status = 0; $healthy = 6; $known = 0; $knownScenarios = 0; $new = 0; $newScenarios = 0
-            $scenarios = "H01：通过`nH02：通过`nT01：通过`nT02：通过`nT03：通过`nT04：通过"
+            $status = 0; $healthy = 7; $known = 0; $knownScenarios = 0; $new = 0; $newScenarios = 0
+            $scenarios = "H01：通过`nH02：通过`nT01：通过`nT02：通过`nT03：通过`nT04：通过`nT05：通过"
             $knownSection = '  无'; $newSection = '  无'
         }
         'one-recovered' {
-            $status = 2; $healthy = 5; $known = 1; $knownScenarios = 1; $new = 0; $newScenarios = 0
-            $scenarios = "H01：已知问题`nH02：通过`nT01：通过`nT02：通过`nT03：通过`nT04：通过"
+            $status = 2; $healthy = 6; $known = 1; $knownScenarios = 1; $new = 0; $newScenarios = 0
+            $scenarios = "H01：已知问题`nH02：通过`nT01：通过`nT02：通过`nT03：通过`nT04：通过`nT05：通过"
             $knownSection = $h01; $newSection = '  无'
         }
         'new' {
-            $status = 3; $healthy = 2; $known = 2; $knownScenarios = 2; $new = 2; $newScenarios = 2
-            $scenarios = "H01：已知问题`nH02：通过`nT01：新增异常`nT02：通过`nT03：已知问题`nT04：新增异常"
+            $status = 3; $healthy = 3; $known = 2; $knownScenarios = 2; $new = 2; $newScenarios = 2
+            $scenarios = "H01：已知问题`nH02：通过`nT01：新增异常`nT02：通过`nT03：已知问题`nT04：新增异常`nT05：通过"
             $knownSection = $h01 + "`n" + $t03
             $newSection = "  T01 [新增 FRAME_TASK_DUPLICATED]：测试样本一帧重复执行。`n  T04 [新增 NEW_TASK_DUPLICATED]：测试样本新任务重复执行。"
         }
         default {
-            $status = 2; $healthy = 4; $known = 2; $knownScenarios = 2; $new = 0; $newScenarios = 0
-            $scenarios = "H01：已知问题`nH02：通过`nT01：通过`nT02：通过`nT03：已知问题`nT04：通过"
+            $status = 2; $healthy = 5; $known = 2; $knownScenarios = 2; $new = 0; $newScenarios = 0
+            $scenarios = "H01：已知问题`nH02：通过`nT01：通过`nT02：通过`nT03：已知问题`nT04：通过`nT05：通过"
             $knownSection = $h01 + "`n" + $t03; $newSection = '  无'
         }
     }
@@ -195,7 +195,7 @@ function New-FakeLifecycleReport {
 LifecycleCheck 卸载隔离与调度器停止离线检查报告
 检查时间：2026-01-01 00:00:00
 退出码：@STATUS@（测试用状态）
-结论：六个场景执行 6/6，健康 @HEALTHY@，已知问题 @KNOWN@ 项（@KNOWN_SCENARIOS@ 个场景），新增问题 @NEW@ 项（@NEW_SCENARIOS@ 个场景），未完成 0 项。
+结论：七个场景执行 7/7，健康 @HEALTHY@，已知问题 @KNOWN@ 项（@KNOWN_SCENARIOS@ 个场景），新增问题 @NEW@ 项（@NEW_SCENARIOS@ 个场景），未完成 0 项。
 
 场景结果：
 @SCENARIOS@
@@ -226,6 +226,64 @@ LifecycleCheck 卸载隔离与调度器停止离线检查报告
     return $text.Replace('@KNOWN_SECTION@', $knownSection).Replace('@NEW_SECTION@', $newSection)
 }
 
+function New-FakeTeleportReport {
+    param([string]$Mode = 'healthy')
+    $rows = New-Object System.Collections.ArrayList
+    for ($i = 1; $i -le 20; $i++) {
+        $id = 'S' + $i.ToString('00')
+        $status = if ($Mode -eq 'new' -and $i -eq 9) { '失败' } else { '通过' }
+        [void]$rows.Add($id + '：' + $status)
+    }
+    $scenarios = ($rows -join "`n")
+    if ($Mode -eq 'new') {
+        $status = 3; $healthy = 19; $new = 1; $newSection = '  S09：测试样本故意失败。'
+    }
+    else {
+        $status = 0; $healthy = 20; $new = 0; $newSection = '  无'
+    }
+    $details = foreach ($row in $rows) { $row.Replace('：', '（样本）：') }
+    $tpl = @'
+TeleportCheck 传送结果离线检查报告
+检查时间：2026-01-01 00:00:00
+退出码：@STATUS@（测试用状态）
+结论：场景 20/20 完成，健康 @HEALTHY@，已知问题 0 项，新增问题 @NEW@ 项，未完成 0 项。
+
+场景结果：
+@SCENARIOS@
+
+已知问题（已复现）：
+  无
+
+阈值样本核对：通过
+  正式水平到达阈值：8.00 米
+
+新增问题：
+@NEW_SECTION@
+
+未执行项：
+  无
+
+已知问题登记：
+  无
+
+环境与来源：
+  仓库根目录：@REPO@
+  工具目录：@TOOL@
+  正式源码：@TELEPORT_SOURCE@
+  说明：样本报告。
+
+各场景明细：
+@DETAILS@
+
+退出码说明：
+  测试样本
+'@
+    $text = $tpl.Replace('@STATUS@', [string]$status).Replace('@HEALTHY@', [string]$healthy)
+    $text = $text.Replace('@NEW@', [string]$new).Replace('@SCENARIOS@', $scenarios)
+    $text = $text.Replace('@NEW_SECTION@', $newSection).Replace('@DETAILS@', ($details -join "`n"))
+    return $text
+}
+
 function New-FakeSummary {
     param(
         [string]$Tool,
@@ -237,6 +295,7 @@ function New-FakeSummary {
     $title = switch ($Tool) {
         'RouteCheck' { 'RouteCheck 验证记录' }
         'SpeechCheck' { 'SpeechCheck 验证记录' }
+        'TeleportCheck' { 'TeleportCheck 验证记录' }
         default { 'LifecycleCheck 验证记录' }
     }
     $finalText = if ($FinalPass) { '通过' } else { '不通过' }
@@ -319,6 +378,11 @@ function Get-KnownCaseFiles {
             'formal-1.txt' = New-FakeLifecycleReport -Mode known
             'formal-2.txt' = New-FakeLifecycleReport -Mode known
         }
+        TeleportCheck = @{
+            'verification-summary.txt' = New-FakeSummary -Tool TeleportCheck -FormalStatus 0
+            'formal-1.txt' = New-FakeTeleportReport -Mode healthy
+            'formal-2.txt' = New-FakeTeleportReport -Mode healthy
+        }
     }
 }
 
@@ -339,6 +403,11 @@ function Get-HealthyCaseFiles {
             'formal-1.txt' = New-FakeLifecycleReport -Mode healthy
             'formal-2.txt' = New-FakeLifecycleReport -Mode healthy
         }
+        TeleportCheck = @{
+            'verification-summary.txt' = New-FakeSummary -Tool TeleportCheck -FormalStatus 0
+            'formal-1.txt' = New-FakeTeleportReport -Mode healthy
+            'formal-2.txt' = New-FakeTeleportReport -Mode healthy
+        }
     }
 }
 
@@ -358,6 +427,11 @@ function Get-WarningsCaseFiles {
             'verification-summary.txt' = New-FakeSummary -Tool LifecycleCheck -FormalStatus 0
             'formal-1.txt' = New-FakeLifecycleReport -Mode healthy
             'formal-2.txt' = New-FakeLifecycleReport -Mode healthy
+        }
+        TeleportCheck = @{
+            'verification-summary.txt' = New-FakeSummary -Tool TeleportCheck -FormalStatus 0
+            'formal-1.txt' = New-FakeTeleportReport -Mode healthy
+            'formal-2.txt' = New-FakeTeleportReport -Mode healthy
         }
     }
 }
@@ -414,6 +488,7 @@ if (Test-Path -LiteralPath $source) {
         $text = $text.Replace('@REPO@', $repoRoot).Replace('@TOOL@', $toolDir)
         $text = $text.Replace('@DATA@', (Join-Path $repoRoot 'csharp\WkAccess\bundled-paths.json'))
         $text = $text.Replace('@SOURCE@', (Join-Path $repoRoot 'csharp\WkAccess\A11y\PassiveSpeech.cs'))
+        $text = $text.Replace('@TELEPORT_SOURCE@', (Join-Path $repoRoot 'csharp\WkAccess\BM\Navigation\TeleportHelper.cs'))
         [IO.File]::WriteAllText($dest, $text, (New-Object Text.UTF8Encoding($true)))
     }
 }
@@ -452,8 +527,9 @@ function New-FakeWorkspace {
         'RouteCheck' = @('RouteCheck.csproj', 'Extract-ModSources.ps1', 'known-issues.json')
         'SpeechCheck' = @('SpeechCheck.csproj', 'Generate-SourceInfo.ps1', 'known-issues.json')
         'LifecycleCheck' = @('LifecycleCheck.csproj', 'known-issues.json', 'SourceGen\LifecycleSourceGen.csproj', 'SourceGen\Program.cs')
+        'TeleportCheck' = @('TeleportCheck.csproj', 'known-issues.json', 'samples.json')
     }
-    foreach ($suiteId in @('RouteCheck', 'SpeechCheck', 'LifecycleCheck')) {
+    foreach ($suiteId in @('RouteCheck', 'SpeechCheck', 'LifecycleCheck', 'TeleportCheck')) {
         $suiteDir = Join-Path $root ('tools\' + $suiteId)
         [void][IO.Directory]::CreateDirectory((Join-Path $suiteDir 'Tests'))
         foreach ($rel in $suiteToolFiles[$suiteId]) {
@@ -477,12 +553,15 @@ function New-FakeWorkspace {
     $sourceFiles = @{
         'csharp\WkAccess\bundled-paths.json' = '[]'
         'csharp\WkAccess\BM\Navigation\RouteFollower.cs' = '// fake route follower'
+        'csharp\WkAccess\BM\Navigation\RouteFollower.Matching.cs' = '// fake route matching'
         'csharp\WkAccess\BM\Navigation\AreasData.cs' = '// fake areas data'
+        'csharp\WkAccess\BM\Navigation\BundledPathReader.cs' = '// fake bundled path reader'
         'csharp\WkAccess\A11y\PassiveSpeech.cs' = '// fake passive speech'
         'csharp\WkAccess\ModMain.cs' = '// fake main'
         'csharp\WkAccess\BuildInfo.cs' = '// fake build info'
         'csharp\WkAccess\A11yMod\GameFrameTick.cs' = '// fake frame tick'
         'csharp\WkAccess\A11yMod\Patches\GameFrameTickPatch.cs' = '// fake frame tick patch'
+        'csharp\WkAccess\BM\Navigation\TeleportHelper.cs' = '// fake teleport helper'
     }
     foreach ($rel in $sourceFiles.Keys) { Write-FakeFile (Join-Path $root $rel) $sourceFiles[$rel] }
 
@@ -588,7 +667,9 @@ function Get-InputHashes {
     foreach ($rel in @(
         'csharp\WkAccess\bundled-paths.json',
         'csharp\WkAccess\BM\Navigation\RouteFollower.cs',
+        'csharp\WkAccess\BM\Navigation\RouteFollower.Matching.cs',
         'csharp\WkAccess\BM\Navigation\AreasData.cs',
+        'csharp\WkAccess\BM\Navigation\BundledPathReader.cs',
         'csharp\WkAccess\A11y\PassiveSpeech.cs',
         'csharp\WkAccess\ModMain.cs',
         'csharp\WkAccess\BuildInfo.cs',
@@ -626,10 +707,12 @@ try {
     $route = $cases.RouteCheck['01-正式数据-第一次.txt']
     $voice = $cases.SpeechCheck['formal-1.txt']
     $life = $cases.LifecycleCheck['formal-1.txt']
+    $tele = $cases.TeleportCheck['formal-1.txt']
     $sample = Join-Path $evidenceRoot 'parser-sample.txt'
     $variants = @(
         @('语音替换必测场景','SpeechCheck',$voice.Replace('R02','X99')),
         @('生命周期替换必测场景','LifecycleCheck',$life.Replace('T04','X99')),
+        @('生命周期替换 T05 必测场景','LifecycleCheck',$life.Replace('T05','X99')),
         @('语音新增异常与结论矛盾','SpeechCheck',$voice.Replace('N01：通过','N01：新增异常').Replace('N01 样本（通过）','N01 样本（新增异常）')),
         @('语音报告缺全部明细','SpeechCheck',$voice.Substring(0,$voice.IndexOf('各场景明细：'))),
         @('语音最后一个事件缺失','SpeechCheck',$voice.Substring(0,$voice.LastIndexOf('  #1 '))),
@@ -639,7 +722,10 @@ try {
         @('路线边界失败被结论漏记','RouteCheck',$route.Replace('通过 14 项，失败 0 项','通过 13 项，失败 1 项')),
         @('路线加载数矛盾','RouteCheck',$route.Replace('未加载2条','未加载3条')),
         @('单向反向失效被漏记','RouteCheck',$route.Replace('反向被拒绝 29/29','反向被拒绝 28/29')),
-        @('追加矛盾的退出码','SpeechCheck',($voice + "`n退出码：3（新增）"))
+        @('追加矛盾的退出码','SpeechCheck',($voice + "`n退出码：3（新增）")),
+        @('传送健康场景数与结论矛盾','TeleportCheck',$tele.Replace('健康 20','健康 19')),
+        @('传送报告缺少正式源码路径','TeleportCheck',($tele -replace '(?m)^  正式源码：[^\r\n]*\r?\n','')),
+        @('传送新增问题数量矛盾','TeleportCheck',$tele.Replace('新增问题 0 项','新增问题 1 项'))
     )
     foreach ($case in $variants) {
         Write-FakeFile $sample $case[2]
@@ -672,7 +758,7 @@ try {
     Save-CaseEvidence 'baseline-known' $run $reportPath
     $text = if ($reportPath -and (Test-Path -LiteralPath $reportPath)) { Read-FakeText $reportPath } else { '' }
     Add-Check '干净副本完整运行通过' ($run.ExitCode -eq 0 -and -not $run.TimedOut) "退出码=$($run.ExitCode)；耗时=$([math]::Round($run.DurationSeconds,1)) 秒；报告存在=$([bool]$reportPath)"
-    Add-Check '总报告开头包含标准结论' ($text.Contains('本轮验收通过，三套检查均已完成，没有发现新增异常。') -and $text.Contains('路线　286 条中加载 284 条，未加载 2 条，警告 9 条。') -and $text.Contains('语音　8 个场景已完成，直连失败时当前句 B 仍会漏送。') -and $text.Contains('卸载与调度器　6 个场景已完成，仍会误删其他模组补丁，停止后旧任务仍可能运行。')) '已读取本轮总报告开头'
+    Add-Check '总报告开头包含标准结论' ($text.Contains('本轮验收通过，四套检查均已完成，没有发现新增异常。') -and $text.Contains('路线　286 条中加载 284 条，未加载 2 条，警告 9 条。') -and $text.Contains('语音　8 个场景已完成，直连失败时当前句 B 仍会漏送。') -and $text.Contains('卸载与调度器　7 个场景已完成，仍会误删其他模组补丁，停止后旧任务仍可能运行。') -and $text.Contains('传送　20 个场景已完成，未发现已知问题或新增异常。')) '已读取本轮总报告开头'
     Add-Check '总报告写有正确入口' ($text.Contains('运行入口：') -and $text.Contains('tools\OfflineCheck\run.bat')) '运行入口行'
     Add-Check '无历史报告时只产生本轮结果' ($oldDirsBefore.Count -eq 0 -and $text.Contains('原有报告保护：通过') -and $text.Contains('检查前既有文件 0 个')) "运行前旧报告目录=$($oldDirsBefore.Count) 个"
     Add-Check '总报告保留各套日志、汇总与两次正式报告' ($text.Contains('完整自测标准输出.txt') -and $text.Contains('verification-summary.txt') -and $text.Contains('01-正式数据-第一次.txt') -and $text.Contains('formal-1.txt') -and $text.Contains('formal-2.txt') -and (Test-Path -LiteralPath (Join-Path $ws.OfflineCheck 'reports'))) '已检查路径与文件'
@@ -683,6 +769,28 @@ try {
     foreach ($key in $hashesBefore.Keys) { if ($hashesBefore[$key] -ne $hashesAfter[$key]) { $hashSame = $false } }
     $gitAfter = Get-GitStatusAt $ws.Root
     Add-Check '原输入哈希与 Git 状态前后一致' ($hashSame -and $gitBefore -eq $gitAfter) "输入一致=$hashSame；Git 状态一致=$($gitBefore -eq $gitAfter)"
+    Add-Check '总报告列出新读取实现并纳入输入核对' ($text.Contains('csharp\WkAccess\BM\Navigation\BundledPathReader.cs')) '总报告的正式输入清单包含 BundledPathReader.cs'
+    Remove-SelfTestRoot $ws.Root
+
+    # 只在临时副本模拟前一个工具切到 UTF-8 后的标准输入。保留真正的子进程和放行时机。
+    $ws = New-FakeWorkspace -Name 'utf8-start-signal' -SuiteFiles (Get-HealthyCaseFiles)
+    $runnerFile = Join-Path $ws.OfflineCheck 'run.ps1'
+    $runnerText = Read-FakeText $runnerFile
+    $sendSignal = '$proc.StandardInput.WriteLine(''run'')'
+    $sendWithBom = @'
+if ($proc.StandardInput.Encoding.GetPreamble().Length -eq 0) {
+            $prefix = [Text.Encoding]::UTF8.GetPreamble()
+            $proc.StandardInput.BaseStream.Write($prefix, 0, $prefix.Length)
+        }
+        $proc.StandardInput.WriteLine('run')
+'@
+    if ([regex]::Matches($runnerText, [regex]::Escape($sendSignal)).Count -ne 1) { throw '没有唯一的启动信号注入位置' }
+    Write-FakeFile $runnerFile ($runnerText.Replace($sendSignal, $sendWithBom))
+    $run = Invoke-FakeEntry -BatPath $ws.RunBat -WorkingDirectory $ws.Root
+    $reportPath = Get-ReportPathFromOutput $run.Output
+    Save-CaseEvidence 'utf8-start-signal' $run $reportPath
+    $text = if ($reportPath -and (Test-Path -LiteralPath $reportPath)) { Read-FakeText $reportPath } else { '' }
+    Add-Check '带 UTF-8 BOM 的启动信号能放行四套子检查' ($run.ExitCode -eq 0 -and $text.Contains('正式检查综合状态 0')) "退出码=$($run.ExitCode)"
     Remove-SelfTestRoot $ws.Root
 
     # 2. 全部健康。
@@ -709,7 +817,7 @@ try {
     $reportPath = Get-ReportPathFromOutput $run.Output
     Save-CaseEvidence 'one-recovered' $run $reportPath
     $text = if ($reportPath -and (Test-Path -LiteralPath $reportPath)) { Read-FakeText $reportPath } else { '' }
-    Add-Check '已知问题减少一项仍可通过' ($run.ExitCode -eq 0 -and $text.Contains('卸载与调度器　6 个场景已完成，仍会误删其他模组补丁。') -and -not $text.Contains('停止后旧任务仍可能运行。')) "退出码=$($run.ExitCode)"
+    Add-Check '已知问题减少一项仍可通过' ($run.ExitCode -eq 0 -and $text.Contains('卸载与调度器　7 个场景已完成，仍会误删其他模组补丁。') -and -not $text.Contains('停止后旧任务仍可能运行。')) "退出码=$($run.ExitCode)"
     Remove-SelfTestRoot $ws.Root
 
     # 5. 独立样本出现新增异常。
@@ -821,7 +929,7 @@ try {
     $reportPath = Get-ReportPathFromOutput $run.Output
     Save-CaseEvidence 'timeout' $run $reportPath
     $text = if ($reportPath -and (Test-Path -LiteralPath $reportPath)) { Read-FakeText $reportPath } else { '' }
-    Add-Check '单套超时使总入口失败并继续其他套' ($run.ExitCode -eq 1 -and $text.Contains('超过 2 秒未结束') -and $text.Contains('语音　8 个场景已完成') -and $text.Contains('卸载与调度器　6 个场景已完成')) "退出码=$($run.ExitCode)"
+    Add-Check '单套超时使总入口失败并继续其他套' ($run.ExitCode -eq 1 -and $text.Contains('超过 2 秒未结束') -and $text.Contains('语音　8 个场景已完成') -and $text.Contains('卸载与调度器　7 个场景已完成')) "退出码=$($run.ExitCode)"
     Start-Sleep -Milliseconds 500
     $childPid = $null
     if (Test-Path -LiteralPath $marker) { $childPid = [int](Read-FakeText $marker).Trim() }
@@ -876,9 +984,84 @@ try {
     Save-CaseEvidence 'old-report-missing-input' $run $reportPath
     $text = if ($reportPath -and (Test-Path -LiteralPath $reportPath)) { Read-FakeText $reportPath } else { '' }
     Add-Check '旧成功报告不会被本轮复用' ($run.ExitCode -eq 1 -and $text.Contains('本轮验收未通过') -and $text.Contains('路线　本次未完成') -and $text.Contains('缺少正式输入：csharp\WkAccess\BM\Navigation\AreasData.cs') -and -not $text.Contains('本轮验收通过')) "退出码=$($run.ExitCode)"
-    Add-Check '第一套缺文件时后两套仍产出结果' ($text.Contains('语音　8 个场景已完成') -and $text.Contains('卸载与调度器　6 个场景已完成')) '报告包含语音和卸载调度器结果'
+    Add-Check '第一套缺文件时其余三套仍产出结果' ($text.Contains('语音　8 个场景已完成') -and $text.Contains('卸载与调度器　7 个场景已完成') -and $text.Contains('传送　20 个场景已完成')) '报告包含语音、卸载调度器和传送结果'
     Add-Check '旧报告和硬链接外部内容保持不变' ((Get-FakeSha256 $oldOffline) -eq $oldOfflineHash -and (Get-FakeSha256 $externalOld) -eq $oldOfflineHash -and (Get-FakeSha256 $oldRoute1) -eq $oldRouteHash) '旧总报告、硬链接和旧路线报告哈希未变'
     Remove-Item -LiteralPath $externalOld -Force -ErrorAction SilentlyContinue
+    Remove-SelfTestRoot $ws.Root
+
+    # 16b. 新读取实现缺失时，路线检查不得复用旧成功报告。
+    $files = Get-KnownCaseFiles
+    $ws = New-FakeWorkspace -SuiteFiles $files
+    Remove-Item -LiteralPath (Join-Path $ws.Root 'csharp\WkAccess\BM\Navigation\BundledPathReader.cs') -Force
+    $run = Invoke-FakeEntry -BatPath $ws.RunBat -WorkingDirectory $ws.Root
+    $reportPath = Get-ReportPathFromOutput $run.Output
+    Save-CaseEvidence 'missing-reader-input' $run $reportPath
+    $text = if ($reportPath -and (Test-Path -LiteralPath $reportPath)) { Read-FakeText $reportPath } else { '' }
+    Add-Check '缺少 BundledPathReader.cs 时路线检查不继续' ($run.ExitCode -eq 1 -and $text.Contains('路线　本次未完成') -and $text.Contains('缺少正式输入：csharp\WkAccess\BM\Navigation\BundledPathReader.cs') -and $text.Contains('语音　8 个场景已完成')) "退出码=$($run.ExitCode)"
+    Remove-SelfTestRoot $ws.Root
+
+    # 16c. 匹配职责文件缺失时，路线检查同样不得复用旧成功报告。
+    $files = Get-KnownCaseFiles
+    $ws = New-FakeWorkspace -SuiteFiles $files
+    Remove-Item -LiteralPath (Join-Path $ws.Root 'csharp\WkAccess\BM\Navigation\RouteFollower.Matching.cs') -Force
+    $run = Invoke-FakeEntry -BatPath $ws.RunBat -WorkingDirectory $ws.Root
+    $reportPath = Get-ReportPathFromOutput $run.Output
+    Save-CaseEvidence 'missing-matching-input' $run $reportPath
+    $text = if ($reportPath -and (Test-Path -LiteralPath $reportPath)) { Read-FakeText $reportPath } else { '' }
+    Add-Check '缺少 RouteFollower.Matching.cs 时路线检查不继续' ($run.ExitCode -eq 1 -and $text.Contains('路线　本次未完成') -and $text.Contains('缺少正式输入：csharp\WkAccess\BM\Navigation\RouteFollower.Matching.cs') -and $text.Contains('语音　8 个场景已完成')) "退出码=$($run.ExitCode)"
+    Remove-SelfTestRoot $ws.Root
+
+    # 16d. 运行途中改动匹配职责文件，报告必须给出前后指纹并判定本批过期。
+    $files = Get-KnownCaseFiles
+    $ws = New-FakeWorkspace -SuiteFiles $files -SleepSuite 'SpeechCheck' -SleepSeconds 4
+    $reportsRoot = Join-Path $ws.Root 'tools\OfflineCheck\reports'
+    $changePsi = New-Object System.Diagnostics.ProcessStartInfo
+    $changePsi.FileName = $env:ComSpec
+    $changePsi.Arguments = '/d /s /c ""' + $ws.RunBat + '""'
+    $changePsi.WorkingDirectory = $ws.Root
+    $changePsi.UseShellExecute = $false
+    $changePsi.RedirectStandardOutput = $true
+    $changePsi.RedirectStandardError = $true
+    $changePsi.CreateNoWindow = $true
+    $changePsi.StandardOutputEncoding = New-Object System.Text.UTF8Encoding($false)
+    $changePsi.StandardErrorEncoding = New-Object System.Text.UTF8Encoding($false)
+    $runner = New-Object System.Diagnostics.Process
+    $runner.StartInfo = $changePsi
+    [void]$runner.Start()
+    $changeOutTask = $runner.StandardOutput.ReadToEndAsync()
+    $changeErrTask = $runner.StandardError.ReadToEndAsync()
+    $runDirForChange = ''
+    for ($i = 0; $i -lt 600; $i++) {
+        if (Test-Path -LiteralPath $reportsRoot) {
+            foreach ($d in @(Get-ChildItem -LiteralPath $reportsRoot -Directory)) {
+                if (Test-Path -LiteralPath (Join-Path $d.FullName 'SpeechCheck')) {
+                    $runDirForChange = $d.FullName
+                    break
+                }
+            }
+        }
+        if ($runDirForChange -ne '' -or $runner.HasExited) { break }
+        Start-Sleep -Milliseconds 100
+    }
+    if ($runDirForChange -ne '') {
+        Add-Content -LiteralPath (Join-Path $ws.Root 'csharp\WkAccess\BM\Navigation\RouteFollower.Matching.cs') -Value "`r`n// self-test: changed during unified check" -Encoding UTF8
+    }
+    if (-not $runner.WaitForExit(180000)) {
+        try { $runner.Kill() } catch { }
+        try { [void]$runner.WaitForExit(5000) } catch { }
+    }
+    $runCode = $runner.ExitCode
+    $runOutput = ''
+    $runError = ''
+    try { $runOutput = $changeOutTask.GetAwaiter().GetResult() } catch { }
+    try { $runError = $changeErrTask.GetAwaiter().GetResult() } catch { }
+    $changeReport = if ($runDirForChange -ne '') { Join-Path $runDirForChange '离线检查总报告.txt' } else { '' }
+    $changeText = if ($changeReport -ne '' -and (Test-Path -LiteralPath $changeReport)) { Read-FakeText $changeReport } else { '' }
+    $changeResult = [pscustomobject]@{ Started = $true; ExitCode = $runCode; TimedOut = $false; Output = $runOutput; Error = $runError; DurationSeconds = 0; LaunchError = '' }
+    Save-CaseEvidence 'input-change-during-run' $changeResult $changeReport
+    Add-Check '运行途中改动匹配文件后统一入口退出 1' ($runDirForChange -ne '' -and $runCode -eq 1) "退出码=$runCode；检测到运行目录=$($runDirForChange -ne '')"
+    Add-Check '输入变化报告标明本批结果已过期' ($changeText.Contains('本批结果已过期：原仓库输入在运行期间发生变化：csharp\WkAccess\BM\Navigation\RouteFollower.Matching.cs')) '总报告包含匹配文件输入变化说明'
+    Add-Check '输入变化报告给出运行前后指纹' ($changeText.Contains('运行前=') -and $changeText.Contains('运行后=') -and $changeText.Contains('RouteFollower.Matching.cs')) '总报告列出运行前/运行后哈希'
     Remove-SelfTestRoot $ws.Root
 
     # 17. 含中文和空格的路径，从其他工作目录调用。
@@ -894,6 +1077,21 @@ try {
     Remove-SelfTestRoot $ws.Root
     Remove-SelfTestRoot $tempCwd
     $tempCwd = $null
+
+    # 18. 传送项目出现新增异常时，总报告单独给出“传送”结论并保留问题标识。
+    $files = Clone-CaseFiles (Get-KnownCaseFiles)
+    $files['TeleportCheck'] = @{
+        'verification-summary.txt' = New-FakeSummary -Tool TeleportCheck -FormalStatus 3 -RecordedExit 1 -FinalPass $false
+        'formal-1.txt' = New-FakeTeleportReport -Mode new
+        'formal-2.txt' = New-FakeTeleportReport -Mode new
+    }
+    $ws = New-FakeWorkspace -SuiteFiles $files -ExitCodes @{ TeleportCheck = 1 }
+    $run = Invoke-FakeEntry -BatPath $ws.RunBat -WorkingDirectory $ws.Root
+    $reportPath = Get-ReportPathFromOutput $run.Output
+    Save-CaseEvidence 'teleport-new-issue' $run $reportPath
+    $text = if ($reportPath -and (Test-Path -LiteralPath $reportPath)) { Read-FakeText $reportPath } else { '' }
+    Add-Check '传送新增异常样本验收未通过并保留问题标识' ($run.ExitCode -eq 1 -and $text.Contains('正式检查综合状态 3') -and $text.Contains('TeleportCheck：S09/FAIL') -and $text.Contains('传送　20 个场景已完成，发现新增异常 1 项。')) "退出码=$($run.ExitCode)"
+    Remove-SelfTestRoot $ws.Root
 
     $gitAfterReal = Get-GitStatusAt $repoRoot
     $inputHashesRealAfter = Get-InputHashes $repoRoot

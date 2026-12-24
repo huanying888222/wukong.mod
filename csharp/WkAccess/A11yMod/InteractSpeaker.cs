@@ -16,6 +16,7 @@ public static class InteractSpeaker
     {
         if (_initialized) return;
         _initialized = true;
+        InteractMonitor.OnReannounce += OnReannounce;
         _dead = false;          // 发布模式程序集复用：DeInit 后再 Init 必须重新武装
         InteractMonitor.OnInteractTextChanged += OnInteractTextChanged;
     }
@@ -25,8 +26,16 @@ public static class InteractSpeaker
     public static void Stop()
     {
         _dead = true;
+        InteractMonitor.OnReannounce -= OnReannounce;
         try { InteractMonitor.OnInteractTextChanged -= OnInteractTextChanged; } catch { }
         _initialized = false;
+    }
+
+    // 传送补报只追加，不能盖掉刚播出的到达提示，也不走普通交互事件。
+    static void OnReannounce(string text)
+    {
+        if (_dead) return;
+        A11yTolk.Speak(text, interrupt: false);
     }
 
     static void OnInteractTextChanged(string text)

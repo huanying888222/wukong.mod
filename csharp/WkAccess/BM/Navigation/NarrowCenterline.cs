@@ -181,7 +181,7 @@ internal static class NarrowCenterline
     /// ②是 2026-10-29 实机事故补的：站在**梯顶**往二层别处导航时，目标 z 仍然够高（z 闸门放行），
     /// 而人在中线末端、锚点被夹到终点（＝脚下方那个梯顶），于是信标一直指"往回下楼梯"，
     /// 人越往前走偏量越大、纠偏一直喊，来回鬼打墙。加上"目标在前方"就解决：目标在这一头，线就不接管。</summary>
-    public static bool Update(FVector player, FVector goal)
+    public static bool Update(FVector player, FVector goal, bool newDestination = false)
     {
         bool wasInside = _inside;
         int prevDir = _dir;
@@ -203,9 +203,9 @@ internal static class NarrowCenterline
             if (along < -TailMarginCm || along > line.Total + TailMarginCm) continue;   // 两端 5 米缓冲
             // 闸门② 方向（2026-10-29）：只在"目标落在行进方向前方"时接管，并定出正走还是反走。
             // **已经在同一条线上走就不再重算**——爬到线尾时目标的投影可能翻到另一头，重算会把人往回拽
-            // （2026-10-29 梯顶鬼打墙的第二层原因）。只有刚上线才用目标判一次，判不出来就不接管。
+            // （2026-10-29 梯顶鬼打墙的第二层原因）。刚上线或明确换目的地时才重新定向，判不出来就不接管。
             int dir;
-            if (wasInside && ReferenceEquals(line, _active))
+            if (wasInside && !newDestination && ReferenceEquals(line, _active))
             {
                 dir = _dir;
             }
@@ -221,13 +221,14 @@ internal static class NarrowCenterline
         }
         if (best == null) { _active = null; return false; }
 
+        bool changedLine = !ReferenceEquals(_active, best);
         _active = best;
         _inside = true;
         _dir = bestDir;
         _alongCm = bestAlong;
         _offsetCm = bestOffset * bestDir;   // 换成"行进方向的左右"：反着走时左右翻，纠偏措辞才不会反
         _lineLenCm = best.Total;
-        if (!wasInside || bestDir != prevDir)
+        if (!wasInside || changedLine || bestDir != prevDir)
         {
             // 刚上线／半路掉头：转折提醒状态复位（换方向后要从头数）
             _bendIndex = -1;

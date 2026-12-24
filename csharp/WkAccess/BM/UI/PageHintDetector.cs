@@ -151,6 +151,7 @@ public static class PageHintDetector
         GSUIPagePropWatch.Detach();
         _eventDriven = false;
         _announced = false;
+        _startupReconciled = false;
     }
 
     /// <summary>IsShowing 变了（游戏 <c>SetValue</c> 里回调）：true → 念；false → 复位等下次。

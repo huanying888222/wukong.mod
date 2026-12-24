@@ -331,8 +331,8 @@ public static class Program
     {
         error = "";
         var allIds = ScenarioCatalog.All.Select(s => s.Id).ToList();
-        if (allIds.Count != 6)
-            error = $"应配置 6 个场景，实际 {allIds.Count} 个。";
+        if (allIds.Count != 7)
+            error = $"应配置 7 个场景，实际 {allIds.Count} 个。";
         else if (allIds.Distinct(StringComparer.Ordinal).Count() != allIds.Count)
             error = "场景编号有重复。";
         else
@@ -340,7 +340,7 @@ public static class Program
             var jobIds = ScenarioCatalog.Jobs.SelectMany(j => j.Scenarios).ToList();
             if (!allIds.OrderBy(x => x, StringComparer.Ordinal)
                     .SequenceEqual(jobIds.OrderBy(x => x, StringComparer.Ordinal), StringComparer.Ordinal))
-                error = "场景配置与子进程任务不一致：六个验收点必须全部由独立子进程执行。";
+                error = "场景配置与子进程任务不一致：七个验收点必须全部由独立子进程执行。";
             else if (ScenarioCatalog.Jobs.Any(j => j.Scenarios.Count != 1))
                 error = "每个子进程任务应只包含一个场景。";
             else if (ScenarioCatalog.Jobs.Any(j => j.Scenarios.Any(s => ScenarioCatalog.Find(s) == null)))

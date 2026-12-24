@@ -278,6 +278,8 @@
         <Copy SourceFiles="$(OutputPath)\attack-skeletons.bundled.json" DestinationFolder="$(ModFolder)" Condition="'$(SyncData)' == 'true'" />
         <!-- 官方预警表：静态数据，每次构建覆盖 -->
         <Copy SourceFiles="$(OutputPath)\attack-warnings.bundled.json" DestinationFolder="$(ModFolder)" Condition="'$(SyncData)' == 'true'" />
+        <!-- 官方弹道生成时刻表：仅在显式 SyncData=true 时同步 -->
+        <Copy SourceFiles="$(OutputPath)\attack-waves.bundled.json" DestinationFolder="$(ModFolder)" Condition="'$(SyncData)' == 'true'" />
         <!-- 官方土地庙坐标表：静态数据，每次构建覆盖 -->
         <Copy SourceFiles="$(OutputPath)\shrine-coords.bundled.json" DestinationFolder="$(ModFolder)" Condition="'$(SyncData)' == 'true'" />
         <Message Text="SyncData != true：已跳过数据文件同步（游戏目录里的 story.json / bundled-paths.json 等保持原样；要按仓库那份覆盖请加 -p:SyncData=true）" Importance="High" Condition="'$(SyncData)' != 'true'" />

@@ -1,6 +1,6 @@
 using WkAccess.A11y;
 using WkAccess.A11y.UE;
-using WkAccess.A11yMod.Patches;
+using WkAccess.BM.Features.Page;
 
 namespace WkAccess.BM.UI;
 
@@ -23,14 +23,6 @@ namespace WkAccess.BM.UI;
 public static class BagSubTabAnnouncer
 {
     public static event Action<string>? OnAnnounce;
-
-    static int _lastTab = -1;   // -1 = 基线未建立（进行囊页只建基线、不播报初始分类）
-
-    // 吞首格子（2026-09 修复"切药品分类被首格避凶药截断"）：播报分类名后置单次标记，
-    // 首格子的物品名聚焦播报会 interrupt 截断刚播的分类名 → 吞掉首个物品格子。
-    const int EatMaxAgeMs = 600;
-    static bool _eatNextFocus;
-    static DateTime _eatSetAt;
 
     // ── 订阅句柄（2026-10-10：替掉 XInputPoller 33ms 那一趟投递）──
     static object? _page;                          // 当前行囊页实例（读 TxtDesc 用）
@@ -57,8 +49,8 @@ public static class BagSubTabAnnouncer
             _hTab ??= OnWorkingTabChanged;
             tabProp.OnValueChanged += _hTab;
             var raw = ReflectCache.BiPropValue(tabProp);
-            _lastTab = raw == null ? -1 : Convert.ToInt32(raw);
-            A11yLog.Info($"[BagSubTabAnnouncer] 已订 WorkingTab（当前 tab={_lastTab}）");
+            PageRules.Current.Tabs.SetBaseline(raw == null ? null : Convert.ToInt32(raw));
+            A11yLog.Info($"[BagSubTabAnnouncer] 已订 WorkingTab（当前 tab={PageRules.Current.Tabs.LastTab}）");
         }
         catch (Exception ex)
         {
@@ -72,8 +64,8 @@ public static class BagSubTabAnnouncer
         try { if (_tabProp != null && _hTab != null) _tabProp.OnValueChanged -= _hTab; } catch { }
         _tabProp = null;
         _page = null;
-        _lastTab = -1;
-        _eatNextFocus = false;   // 离开行囊页作废吞标记
+        PageRules.Current.Tabs.Reset();
+        PageRules.Current.Focus.Reset();   // 离开行囊页作废吞标记
     }
 
     /// <summary>页面开/关通知（SceneMonitor.OnEvtUIActived 调用，放在 SetPageActive 之后）：
@@ -99,7 +91,7 @@ public static class BagSubTabAnnouncer
     {
         try
         {
-            var page = GSUIPagePropWatch.FindPage((int)EnPageID.BagMain);
+            var page = PageRules.Current.FindPage((int)EnPageID.BagMain);
             if (page == null) return;   // 页面还没建出来，构造钩子那条路会兜住
             if (ReferenceEquals(page, _page) && IsSameTabProp(page)) return;   // 同一个页面、同一个订阅对象：不用管
             NotifyPageBuilt(page);
@@ -131,20 +123,15 @@ public static class BagSubTabAnnouncer
         {
             // 关键：枚举是装箱值，不能用 (int) 直转，必须 Convert
             int tab = Convert.ToInt32(newValue);
-            if (tab <= 0) return;   // EBagTab.None
-
-            if (tab == _lastTab) return;
-            if (_lastTab == -1) { _lastTab = tab; return; }   // 首次进入只建基线不播报（等玩家切分类再报）
-            _lastTab = tab;
+            if (PageRules.Current.Tabs.OnTabChanged(tab) != PageBagTabDecision.Announce) return;
 
             // 名字：读游戏自己显示的 TxtDesc（官方中文，反编译实锤 1889+tab 词条，不硬编码）
-            var name = ReadWidgetText(ReflectCache.FieldValue(_page, "TxtDesc"));
-            if (string.IsNullOrEmpty(name)) name = $"分类{tab}";
+            var name = PageRules.Current.Tabs.ResolveName(
+                ReadWidgetText(ReflectCache.FieldValue(_page, "TxtDesc")), tab);
 
             A11yLog.Info($"[BagSubTabAnnouncer] 行囊分类: {name} (tab={tab})");
             OnAnnounce?.Invoke(name);
-            _eatNextFocus = true;    // 吞下一个首格子（分类名播报后首格物品名会截断它）
-            _eatSetAt = DateTime.Now;
+            PageRules.Current.Focus.Arm(DateTime.Now);    // 吞下一个首格子（分类名播报后首格物品名会截断它）
         }
         catch (Exception ex)
         {
@@ -157,14 +144,7 @@ public static class BagSubTabAnnouncer
     {
         try
         {
-            if (!_eatNextFocus) return false;
-            if (!GameState.IsPageOpen((int)EnPageID.BagMain)) { _eatNextFocus = false; return false; }
-            if ((DateTime.Now - _eatSetAt).TotalMilliseconds > EatMaxAgeMs) { _eatNextFocus = false; return false; }
-            // 只吞行囊物品格子；商店格子（BI_InventoryItem_Shop）复用前缀但非行囊页，排除
-            if (!className.StartsWith("BI_InventoryItem", StringComparison.Ordinal)) return false;
-            if (className.StartsWith("BI_InventoryItem_Shop", StringComparison.Ordinal)) return false;
-            _eatNextFocus = false;   // 单次消费
-            return true;
+            return PageRules.Current.Focus.ShouldEat(className, () => GameState.IsPageOpen((int)EnPageID.BagMain), () => DateTime.Now);
         }
         catch { return false; }
     }

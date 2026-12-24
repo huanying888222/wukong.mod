@@ -1,0 +1,21 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <LangVersion>latest</LangVersion>
+    <AssemblyName>TeleportCheck</AssemblyName>
+    <RootNamespace>WkAccess.TeleportCheck</RootNamespace>
+  </PropertyGroup>
+
+  <!-- 直接编译正式传送源码；引擎、导航和读屏接口由本工具替身提供。 -->
+  <ItemGroup>
+    <Compile Include="..\..\csharp\WkAccess\BM\Navigation\TeleportHelper.cs"
+             Link="ModSources\TeleportHelper.cs" />
+    <Compile Include="..\..\csharp\WkAccess\A11y\FailureLog.cs"
+             Link="ModSources\FailureLog.cs" />
+  </ItemGroup>
+
+</Project>

@@ -153,9 +153,13 @@ internal sealed class Analysis
     public string GitVersion = "";
     public string GitDirty = "";
     public string RouteFollowerPath = "";
+    public string MatchingPath = "";
     public string AreasDataPath = "";
+    public string BundledPathReaderPath = "";
     public string RouteFollowerSha256 = "";
+    public string MatchingSha256 = "";
     public string AreasDataSha256 = "";
+    public string BundledPathReaderSha256 = "";
     public string ExtractionManifest = "";
 
     public readonly List<RawRoute> RawRoutes = new();
@@ -171,9 +175,9 @@ internal sealed class Analysis
     public int LegalReturnCount;
     public int BoundaryTotal, BoundaryPass;
 
-    public int LoadedPolylineCount => Loaded.FindAll(cp => cp.Points.Count >= 3).Count;
-    public int LoadedRelayCount => Loaded.FindAll(cp => cp.Points.Count < 3 && cp.Relays.Count >= 2).Count;
-    public int LoadedMixedCount => Loaded.FindAll(cp => cp.Points.Count >= 3 && cp.Relays.Count >= 2).Count;
+    public int LoadedPolylineCount => Loaded.FindAll(cp => cp.Points.Count >= 2).Count;
+    public int LoadedRelayCount => Loaded.FindAll(cp => cp.Points.Count < 2 && cp.Relays.Count >= 2).Count;
+    public int LoadedMixedCount => Loaded.FindAll(cp => cp.Points.Count >= 2 && cp.Relays.Count >= 2).Count;
     public int LoadedOneWayCount => Loaded.FindAll(cp => cp.OneWay).Count;
     public int LoadedBidirectionalCount => Loaded.Count - LoadedOneWayCount;
 }

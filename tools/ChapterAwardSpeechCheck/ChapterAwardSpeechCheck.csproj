@@ -1,0 +1,42 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <LangVersion>latest</LangVersion>
+    <AssemblyName>ChapterAwardSpeechCheck</AssemblyName>
+    <RootNamespace>WkAccess.A11y</RootNamespace>
+    <ModRoot Condition="'$(ModRoot)' == ''">$(MSBuildThisFileDirectory)..\..\csharp\WkAccess</ModRoot>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Compile Remove="reports/**/*.cs" />
+    <Compile Remove="Tests/**/*.cs" />
+    <Compile Include="$(ModRoot)\A11y\ReflectCache.cs" Link="ModSources\ReflectCache.cs" />
+    <Compile Include="$(ModRoot)\A11y\PassiveSpeech.cs" Link="ModSources\PassiveSpeech.cs" />
+    <Compile Include="$(ModRoot)\A11y\BannerHold.cs" Link="ModSources\BannerHold.cs" />
+    <Compile Include="$(ModRoot)\A11y\SpeechRouter.cs" Link="ModSources\SpeechRouter.cs" />
+    <Compile Include="$(ModRoot)\BM\UI\ChapterAwardAnnouncer.cs" Link="ModSources\ChapterAwardAnnouncer.cs" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Using Include="B1UI.GSUI" />
+    <Using Include="B1UI" />
+    <Using Include="UnrealEngine.Runtime" />
+    <Using Include="UnrealEngine.UMG" />
+    <Using Include="WkAccess.BM" />
+    <Using Include="WkAccess.BM.UI" />
+    <Using Include="WkAccess.A11y" />
+    <Using Include="WkAccess.A11y.UE" />
+  </ItemGroup>
+
+  <Target Name="GenerateModMainChapterSnippet" BeforeTargets="BeforeCompile">
+    <Exec Command="powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File &quot;$(MSBuildThisFileDirectory)Generate-ModMainChapterSnippet.ps1&quot; -ModRoot &quot;$(ModRoot)&quot; -Output &quot;$(IntermediateOutputPath)ModMainChapterSnippet.g.cs&quot;" />
+    <ItemGroup>
+      <Compile Include="$(IntermediateOutputPath)ModMainChapterSnippet.g.cs" />
+    </ItemGroup>
+  </Target>
+
+</Project>

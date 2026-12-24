@@ -178,6 +178,7 @@ public static class TeleportPreloader
     {
         try
         {
+            _gen++;
             if (_spawned) DestroySource(_ownerGen, why);
         }
         catch (Exception ex) { A11yLog.Warning($"[预载] 撤源异常: {ex.Message}"); }
@@ -249,7 +250,7 @@ public static class TeleportPreloader
         {
             // 无论等成什么样都要往下走：人是要搬过去的，"正在前往"由这里发（说明可以搬人了）；
             // 被新一轮顶掉时这一句交给新的那轮念，免得两句"正在前往"打架。
-            if (!superseded) Speak($"正在前往{name}");
+            if (!superseded && gen == _gen) Speak($"正在前往{name}");
         }
     }
 

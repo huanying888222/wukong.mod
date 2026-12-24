@@ -111,14 +111,18 @@ function New-ExtractCopy([string]$Name) {
     $nav = Join-Path $root 'csharp\WkAccess\BM\Navigation'
     New-Item -ItemType Directory -Path $nav -Force | Out-Null
     Copy-Item -LiteralPath (Join-Path $repoRoot 'csharp\WkAccess\BM\Navigation\RouteFollower.cs') -Destination $nav
+    Copy-Item -LiteralPath (Join-Path $repoRoot 'csharp\WkAccess\BM\Navigation\RouteFollower.Matching.cs') -Destination $nav
     Copy-Item -LiteralPath (Join-Path $repoRoot 'csharp\WkAccess\BM\Navigation\AreasData.cs') -Destination $nav
+    Copy-Item -LiteralPath (Join-Path $repoRoot 'csharp\WkAccess\BM\Navigation\BundledPathReader.cs') -Destination $nav
     $toolDir = Join-Path $root 'tools\RouteCheck'
     New-Item -ItemType Directory -Path $toolDir -Force | Out-Null
     Copy-Item -LiteralPath (Join-Path $projectDir 'Extract-ModSources.ps1') -Destination $toolDir
     return [pscustomobject]@{
         Root = $root
         Rf = (Join-Path $nav 'RouteFollower.cs')
+        Matching = (Join-Path $nav 'RouteFollower.Matching.cs')
         Areas = (Join-Path $nav 'AreasData.cs')
+        Reader = (Join-Path $nav 'BundledPathReader.cs')
         Script = (Join-Path $toolDir 'Extract-ModSources.ps1')
     }
 }
@@ -146,7 +150,9 @@ function New-ChildSelfTestRepo([string]$Name) {
     Get-ChildItem -LiteralPath $projectDir -File | Copy-Item -Destination $childTool -Force
     Copy-Item -LiteralPath (Join-Path $projectDir 'Tests') -Destination $childTool -Recurse -Force
     Copy-Item -LiteralPath (Join-Path $repoRoot 'csharp\WkAccess\BM\Navigation\RouteFollower.cs') -Destination $childNav
+    Copy-Item -LiteralPath (Join-Path $repoRoot 'csharp\WkAccess\BM\Navigation\RouteFollower.Matching.cs') -Destination $childNav
     Copy-Item -LiteralPath (Join-Path $repoRoot 'csharp\WkAccess\BM\Navigation\AreasData.cs') -Destination $childNav
+    Copy-Item -LiteralPath (Join-Path $repoRoot 'csharp\WkAccess\BM\Navigation\BundledPathReader.cs') -Destination $childNav
     $childFormal = Join-Path $childRepo 'csharp\WkAccess\bundled-paths.json'
     Copy-Item -LiteralPath $formalData -Destination $childFormal
     & git -C $childRepo init -q | Out-Null
@@ -344,7 +350,7 @@ Add-ToolCheck "原始路线数量为零时明确报异常" ($rEmpty.Code -eq 3 -
 
 $noLoadJson = @'
 [
-  {"map":"/Game/RouteCheckTests/NoLoad/NoLoad_PersistentLevel","note":"原始非空但无法加载的测试路线","from":{"x":0,"y":0,"z":0},"to":{"x":2000,"y":0,"z":0},"points":[{"x":0,"y":0,"z":0},{"x":2000,"y":0,"z":0}]}
+  {"map":"/Game/RouteCheckTests/NoLoad/NoLoad_PersistentLevel","note":"原始非空但无法加载的测试路线：同坐标站点","from":{"x":0,"y":0,"z":0},"to":{"x":0,"y":0,"z":0},"points":[{"x":0,"y":0,"z":0},{"x":1000,"y":0,"z":0}]}
 ]
 '@
 $noLoadFile = Join-Path $tmpDir 'nonempty-but-not-loaded.json'
@@ -379,14 +385,14 @@ else {
 # ── 9. 已知异常与新增异常混合统计（完全自造临时数据，不依赖正式数据健康）──
 $mixedDataJson = @'
 [
-  {"map":"/Game/RouteCheckTests/Mixed/Mixed_PersistentLevel","note":"自测已知路线：同时含已知加载问题和新增坐标缺失","from":{"x":1000,"y":2000,"z":0},"to":{"x":4000,"y":2000,"z":0},"points":[{"x":1000,"y":2000,"z":0},{"x":4000,"y":2000}]},
+  {"map":"/Game/RouteCheckTests/Mixed/Mixed_PersistentLevel","note":"自测已知路线：同时含已知加载问题和新增坐标缺失","from":{"x":1000,"y":2000,"z":0},"to":{"x":1000,"y":2000,"z":0},"points":[{"x":1000,"y":2000,"z":0},{"x":1000,"y":2000}]},
   {"map":"/Game/RouteCheckTests/Mixed/Mixed_PersistentLevel","note":"混合测试的合法对照路线","from":{"x":0,"y":0,"z":0},"to":{"x":2000,"y":0,"z":0},"points":[{"x":0,"y":0,"z":0},{"x":1000,"y":0,"z":0},{"x":2000,"y":0,"z":0}]}
 ]
 '@
 $mixedKnownJson = @'
 {
   "issues": [
-    {"id":"self-test-known-mixed","type":"route-not-loaded","map":"/Game/RouteCheckTests/Mixed/Mixed_PersistentLevel","from":{"x":1000,"y":2000,"z":0},"to":{"x":4000,"y":2000,"z":0},"pointCount":2,"noteContains":["自测已知路线"]}
+    {"id":"self-test-known-mixed","type":"route-not-loaded","map":"/Game/RouteCheckTests/Mixed/Mixed_PersistentLevel","from":{"x":1000,"y":2000,"z":0},"to":{"x":1000,"y":2000,"z":0},"pointCount":2,"noteContains":["自测已知路线"]}
   ]
 }
 '@
@@ -511,7 +517,9 @@ $fakeNav = Join-Path $fakeRoot 'csharp\WkAccess\BM\Navigation'
 New-Item -ItemType Directory -Path $fakeNav -Force | Out-Null
 Copy-Item -LiteralPath $formalData -Destination (Join-Path $fakeRoot 'csharp\WkAccess\bundled-paths.json')
 Copy-Item -LiteralPath (Join-Path $repoRoot 'csharp\WkAccess\BM\Navigation\RouteFollower.cs') -Destination $fakeNav
+Copy-Item -LiteralPath (Join-Path $repoRoot 'csharp\WkAccess\BM\Navigation\RouteFollower.Matching.cs') -Destination $fakeNav
 Copy-Item -LiteralPath (Join-Path $repoRoot 'csharp\WkAccess\BM\Navigation\AreasData.cs') -Destination $fakeNav
+Copy-Item -LiteralPath (Join-Path $repoRoot 'csharp\WkAccess\BM\Navigation\BundledPathReader.cs') -Destination $fakeNav
 $fakeTool = Join-Path $fakeRoot 'tools\RouteCheck'
 New-Item -ItemType Directory -Path $fakeTool -Force | Out-Null
 Copy-Item -LiteralPath $knownIssuesFile -Destination $fakeTool
@@ -614,14 +622,111 @@ $eOldSet = Invoke-ExtractCopy $copyOldSet
 Write-Utf8 (Join-Path $verifyDir '27-提取-入口改加其他集合.console.txt') ($eOldSet.Output + "`r`n")
 Add-ToolCheck "加载入口把结果加入其他集合时停止检查" ($eOldSet.Code -ne 0 -and $eOldSet.Output.Contains("源码提取失败") -and $eOldSet.Output.Contains("ParsePathFile(BundledPathFile)")) "退出状态 $($eOldSet.Code)，提取器识别为解析结果未进入 _bundledPaths"
 
+# 新读取实现及转发约束：缺失新文件、注释掉转发、转发中混入业务规则都必须失败。
+$copyNoReader = New-ExtractCopy 'missing-reader'
+$staleReaderDir = Join-Path $copyNoReader.Root 'tools\RouteCheck\generated'
+New-Item -ItemType Directory -Path $staleReaderDir -Force | Out-Null
+Write-Utf8 (Join-Path $staleReaderDir 'ModSources.g.cs') '// stale generated file'
+Write-Utf8 (Join-Path $staleReaderDir 'extraction-manifest.txt') 'stale'
+Remove-Item -LiteralPath $copyNoReader.Reader -Force
+$eNoReader = Invoke-ExtractCopy $copyNoReader
+Write-Utf8 (Join-Path $verifyDir '28-提取-缺少读取实现.console.txt') ($eNoReader.Output + "`r`n")
+$staleReaderGone = (-not (Test-Path -LiteralPath (Join-Path $staleReaderDir 'ModSources.g.cs'))) -and (-not (Test-Path -LiteralPath (Join-Path $staleReaderDir 'extraction-manifest.txt')))
+Add-ToolCheck "删除 BundledPathReader.cs 时提取器明确报错" ($eNoReader.Code -ne 0 -and $eNoReader.Output.Contains("源码提取失败") -and $eNoReader.Output.Contains("BundledPathReader.cs") -and $staleReaderGone) "退出状态 $($eNoReader.Code)，旧生成文件已清理=$staleReaderGone"
+
+$copyNoMatching = New-ExtractCopy 'missing-matching'
+$staleMatchingDir = Join-Path $copyNoMatching.Root 'tools\RouteCheck\generated'
+New-Item -ItemType Directory -Path $staleMatchingDir -Force | Out-Null
+Write-Utf8 (Join-Path $staleMatchingDir 'ModSources.g.cs') '// stale generated file'
+Write-Utf8 (Join-Path $staleMatchingDir 'extraction-manifest.txt') 'stale'
+Remove-Item -LiteralPath $copyNoMatching.Matching -Force
+$eNoMatching = Invoke-ExtractCopy $copyNoMatching
+Write-Utf8 (Join-Path $verifyDir '28b-提取-缺少匹配实现.console.txt') ($eNoMatching.Output + "`r`n")
+$staleMatchingGone = (-not (Test-Path -LiteralPath (Join-Path $staleMatchingDir 'ModSources.g.cs'))) -and (-not (Test-Path -LiteralPath (Join-Path $staleMatchingDir 'extraction-manifest.txt')))
+Add-ToolCheck "删除 RouteFollower.Matching.cs 时提取器明确报错" ($eNoMatching.Code -ne 0 -and $eNoMatching.Output.Contains("源码提取失败") -and $eNoMatching.Output.Contains("RouteFollower.Matching.cs") -and $staleMatchingGone) "退出状态 $($eNoMatching.Code)，旧生成文件已清理=$staleMatchingGone"
+
+$copyDuplicate = New-ExtractCopy 'duplicate-matching'
+$matchingText = Read-Text $copyDuplicate.Matching
+Write-Utf8 $copyDuplicate.Matching ($matchingText + "`r`n    static float EndpointGateCm(float lenCm)`r`n    {`r`n        return 0f;`r`n    }`r`n")
+$eDuplicate = Invoke-ExtractCopy $copyDuplicate
+Write-Utf8 (Join-Path $verifyDir '28c-提取-重复定义.console.txt') ($eDuplicate.Output + "`r`n")
+Add-ToolCheck "同一匹配成员出现重复定义时提取器停止" ($eDuplicate.Code -ne 0 -and $eDuplicate.Output.Contains("源码提取失败") -and $eDuplicate.Output.Contains("重复定义")) "退出状态 $($eDuplicate.Code)，提取器拒绝重复实现"
+
+$copyComment = New-ExtractCopy 'matching-comment-only'
+$ratio = 'const float CacheGateRatio = 0.45f;'
+Write-Utf8 $copyComment.Matching ($matchingText.Replace($ratio, "/*`r`n    $ratio`r`n*/"))
+$eCommentOnly = Invoke-ExtractCopy $copyComment
+Write-Utf8 (Join-Path $verifyDir '28d-提取-匹配常量只在注释中.console.txt') $eCommentOnly.Output
+Add-ToolCheck '注释中的匹配常量不能代替真实定义' ($eCommentOnly.Code -ne 0 -and $eCommentOnly.Output.Contains('找不到 常量 RouteFollower.CacheGateRatio')) "退出状态 $($eCommentOnly.Code)"
+
+$copyReal = New-ExtractCopy 'matching-comment-and-code'
+$assignment = 'path = new List<FVector>(best.Points);'
+Write-Utf8 $copyReal.Matching ("/*`r`n    $ratio`r`n*/`r`n" + $matchingText.Replace($assignment, "// $assignment`r`n        $assignment"))
+$eReal = Invoke-ExtractCopy $copyReal
+Write-Utf8 (Join-Path $verifyDir '28e-提取-注释与真实匹配共存.console.txt') $eReal.Output
+Add-ToolCheck '同名注释不干扰真实匹配常量和方向观察位置' ($eReal.Code -eq 0 -and $matchingText.Contains($assignment)) "退出状态 $($eReal.Code)"
+
+$copyCross = New-ExtractCopy 'matching-cross-duplicate'
+$mainText = Read-Text $copyCross.Rf
+Write-Utf8 $copyCross.Rf ($mainText.Insert($mainText.LastIndexOf('}'), "    $ratio`r`n"))
+$eCross = Invoke-ExtractCopy $copyCross
+Write-Utf8 (Join-Path $verifyDir '28f-提取-跨文件重复匹配常量.console.txt') $eCross.Output
+Add-ToolCheck '主文件与匹配文件重复定义同一常量时拒绝提取' ($eCross.Code -ne 0 -and $eCross.Output.Contains('重复定义') -and $eCross.Output.Contains('CacheGateRatio')) "退出状态 $($eCross.Code)"
+
+$copyForwardComment = New-ExtractCopy 'forward-comment'
+$rfText = Read-Text $copyForwardComment.Rf
+$forwardText = 'return BundledPathReader.ParsePathFile(filePath);'
+if ([regex]::Matches($rfText, [regex]::Escape($forwardText)).Count -ne 1) {
+    Add-ToolCheck "ParsePathFile 转发调用被注释时停止检查" $false '无法唯一定位转发调用'
+}
+else {
+    $rfText = $rfText.Replace($forwardText, '/* ' + $forwardText + ' */')
+    Write-Utf8 $copyForwardComment.Rf $rfText
+    $eForwardComment = Invoke-ExtractCopy $copyForwardComment
+    Write-Utf8 (Join-Path $verifyDir '29-提取-转发调用被注释.console.txt') ($eForwardComment.Output + "`r`n")
+    Add-ToolCheck "ParsePathFile 转发调用被注释时停止检查" ($eForwardComment.Code -ne 0 -and $eForwardComment.Output.Contains("源码提取失败") -and $eForwardComment.Output.Contains("BundledPathReader")) "退出状态 $($eForwardComment.Code)，提取器要求只转发到新读取实现"
+}
+
+$copyForwardRule = New-ExtractCopy 'forward-rule'
+$rfText = Read-Text $copyForwardRule.Rf
+if ([regex]::Matches($rfText, [regex]::Escape($forwardText)).Count -ne 1) {
+    Add-ToolCheck "ParsePathFile 转发方法混入业务规则时停止检查" $false '无法唯一定位转发调用'
+}
+else {
+    $rfText = $rfText.Replace($forwardText, 'if (filePath.Length == 0) return new List<CachedPath>(); ' + $forwardText)
+    Write-Utf8 $copyForwardRule.Rf $rfText
+    $eForwardRule = Invoke-ExtractCopy $copyForwardRule
+    Write-Utf8 (Join-Path $verifyDir '30-提取-转发混入业务规则.console.txt') ($eForwardRule.Output + "`r`n")
+    Add-ToolCheck "ParsePathFile 转发方法混入业务规则时停止检查" ($eForwardRule.Code -ne 0 -and $eForwardRule.Output.Contains("源码提取失败") -and $eForwardRule.Output.Contains("业务规则")) "退出状态 $($eForwardRule.Code)，转发方法不是单行转发时拒绝继续"
+}
+
+$copyHashChange = New-ExtractCopy 'reader-hash-change'
+$eHashBefore = Invoke-ExtractCopy $copyHashChange
+$manifestBefore = Read-Text (Join-Path $copyHashChange.Root 'tools\RouteCheck\generated\extraction-manifest.txt')
+$hashBefore = [regex]::Match($manifestBefore, 'BundledPathReader\.cs SHA256=([0-9A-F]+)').Groups[1].Value
+Add-Content -LiteralPath $copyHashChange.Reader -Value "`r`n// self-test: reader source changed"
+$eHashAfter = Invoke-ExtractCopy $copyHashChange
+$manifestAfter = Read-Text (Join-Path $copyHashChange.Root 'tools\RouteCheck\generated\extraction-manifest.txt')
+$hashAfter = [regex]::Match($manifestAfter, 'BundledPathReader\.cs SHA256=([0-9A-F]+)').Groups[1].Value
+Add-ToolCheck "改变新读取文件后来源指纹随之改变" ($eHashBefore.Code -eq 0 -and $eHashAfter.Code -eq 0 -and $hashBefore.Length -eq 64 -and $hashAfter.Length -eq 64 -and $hashBefore -ne $hashAfter) "提取前哈希=$hashBefore；改变文件后哈希=$hashAfter"
+
+$copyMatchingHash = New-ExtractCopy 'matching-hash-change'
+$eMatchHashBefore = Invoke-ExtractCopy $copyMatchingHash
+$manifestMatchBefore = Read-Text (Join-Path $copyMatchingHash.Root 'tools\RouteCheck\generated\extraction-manifest.txt')
+$matchHashBefore = [regex]::Match($manifestMatchBefore, 'RouteFollower\.Matching\.cs SHA256=([0-9A-F]+)').Groups[1].Value
+Add-Content -LiteralPath $copyMatchingHash.Matching -Value "`r`n// self-test: matching source changed"
+$eMatchHashAfter = Invoke-ExtractCopy $copyMatchingHash
+$manifestMatchAfter = Read-Text (Join-Path $copyMatchingHash.Root 'tools\RouteCheck\generated\extraction-manifest.txt')
+$matchHashAfter = [regex]::Match($manifestMatchAfter, 'RouteFollower\.Matching\.cs SHA256=([0-9A-F]+)').Groups[1].Value
+Add-ToolCheck "改变匹配职责文件后来源指纹随之改变" ($eMatchHashBefore.Code -eq 0 -and $eMatchHashAfter.Code -eq 0 -and $matchHashBefore.Length -eq 64 -and $matchHashAfter.Length -eq 64 -and $matchHashBefore -ne $matchHashAfter) "提取前哈希=$matchHashBefore；改变文件后哈希=$matchHashAfter"
+
 # 只在最外层跑，避免三个子自测各自重复构建故障副本。
 if ([string]::IsNullOrEmpty($env:ROUTECHECK_SELFTEST_CHILD)) {
     $fixtures = Join-Path $PSScriptRoot 'Fixtures'
     function Test-PathFixture([string]$Name, [int]$Code, [string]$Fwd,
-                              [string]$Rev, [string[]]$Needles, [string]$ToolDll) {
+                              [string]$Rev, [string[]]$Needles, [string]$ToolDll, [string]$Fixture = $Name) {
         $tag = 'path-' + $Name
-        $file = Join-Path $fixtures ($Name + '.json')
-        if ($ToolDll -ne $dll) { $file = Join-Path $fixtures 'single.json' }
+        $file = Join-Path $fixtures ($Fixture + '.json')
         $reportFile = Join-Path $verifyDir ($tag + '.txt')
         $r = Invoke-DotnetTool $ToolDll $tag @('--data', $file, '--out', $reportFile)
         $body = Read-Text $reportFile
@@ -646,11 +751,12 @@ if ([string]::IsNullOrEmpty($env:ROUTECHECK_SELFTEST_CHILD)) {
     Test-PathFixture 'legitimate' 0 '2/0' '1/0' @('第 1 条单向路线反向请求命中第 2 条路线') $dll
     Test-PathFixture 'duplicate' 2 '2/0' '2/0' @('完全重复') $dll
 
-    function Test-RouteFault([string]$Name, [string]$Change, [string]$Fwd, [string[]]$Needles) {
+    function Test-RouteFault([string]$Name, [string]$Change, [string]$Fwd, [string[]]$Needles,
+                             [string]$FileName = 'RouteFollower.Matching.cs', [string]$Key = 'if (bestReverse) path.Reverse();',
+                             [string]$Fixture = 'single', [string]$Rev = '0/1') {
         $copy = New-ChildSelfTestRepo $Name
-        $rf = Join-Path $copy.Repo 'csharp\WkAccess\BM\Navigation\RouteFollower.cs'
+        $rf = Join-Path $copy.Repo ('csharp\WkAccess\BM\Navigation\' + $FileName)
         $source = Read-Text $rf
-        $key = 'if (bestReverse) path.Reverse();'
         if ([regex]::Matches($source, [regex]::Escape($key)).Count -ne 1) {
             Add-ToolCheck $Name $false '无法唯一定位故障注入位置，请检查临时源码'
             return
@@ -665,13 +771,20 @@ if ([string]::IsNullOrEmpty($env:ROUTECHECK_SELFTEST_CHILD)) {
             Add-ToolCheck $Name $false "临时构建失败，退出 $code"
             return
         }
-        Test-PathFixture $Name 3 $Fwd '0/1' $Needles $copyDll
+        Test-PathFixture $Name 3 $Fwd $Rev $Needles $copyDll $Fixture
     }
 
     $reverse = 'if (bestReverse) path.Reverse();'
     Test-RouteFault 'no-reverse' '/* test: skip reverse */' '1/0' @('反向端点匹配 第1条：路径顺序错误')
     Test-RouteFault 'missing-middle' ($reverse + ' if (!best.OneWay && path.Count > 2) path.RemoveAt(1);') '0/1' @('正向端点匹配 第1条：路径点数量不符','反向端点匹配 第1条：路径点数量不符')
     Test-RouteFault 'wrong-z' ($reverse + ' if (!best.OneWay && path.Count > 2) { var v = path[1]; path[1] = new FVector(v.X, v.Y, v.Z + 1f); }') '0/1' @('正向端点匹配 第1条：路径内容不符','反向端点匹配 第1条：路径内容不符')
+
+    # 只改变读取结果。匹配统计保持正常时，仍须由相应的读取断言报错。
+    $reader = 'BundledPathReader.cs'
+    $swap = 'if (result.Count == 2 && result[0].Map == "A") result.Reverse(); return result;'
+    Test-RouteFault 'reader-order' $swap '2/0' @('加载顺序错误') $reader '            return result;' 'mirror-equal' '2/0'
+    Test-RouteFault 'reader-ignore-z' '' '1/0' @('失败：边界测试 文件读取 仅高度不同') $reader ' && from.Z == to.Z' 'single' '1/0'
+    Test-RouteFault 'reader-require-points' 'bool hasRelays = pts != null && relays != null' '1/0' @('失败：边界测试 文件读取 仅有接力点且省略 points 字段') $reader 'bool hasRelays = relays != null' 'single' '1/0'
 }
 
 # ── 13. 未启动游戏即可运行 ─────────────────────────────────────────────

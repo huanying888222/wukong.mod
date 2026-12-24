@@ -1,6 +1,7 @@
 using System.Reflection;
 using WkAccess.A11y;
 using WkAccess.A11y.UE;
+using WkAccess.BM.Features.Reward;
 
 namespace WkAccess.BM.UI;
 
@@ -49,7 +50,6 @@ public static class GuideTipSpeaker
 {
     const string TargetTypeName = "B1UI.GSUI.UIGuideBase";
     const string TargetMethodName = "UpdateGroupContent";
-    const int DEDUP_MS = 1500;   // 同一条提示 1.5 秒内不重念（重复回调/页面重入兜底）
 
     /// <summary>存活标志：Stop（mod 卸载/热重载）后旧代码不再开口。</summary>
     static volatile bool _active = true;
@@ -114,7 +114,7 @@ public static class GuideTipSpeaker
             if (string.IsNullOrEmpty(text)) return;
 
             int now = Environment.TickCount;
-            if (text == _lastText && now - _lastAt < DEDUP_MS) return;
+            if (RewardRules.Guide.IsDuplicate(_lastText, _lastAt, text, now)) return;
             _lastText = text;
             _lastAt = now;
 
@@ -131,34 +131,19 @@ public static class GuideTipSpeaker
     /// <summary>组 ID → 「教学：标题。正文」。非 Normal 组（弹窗类引导）一律返回 null 不念。</summary>
     static string? BuildText(int groupId)
     {
-        var g = GameDBRuntime.GetGuideGroupDesc(groupId);
-        if (g == null) return null;
-        if (g.GuideGroupType.ToString() != "Normal") return null;
-
-        var ids = g.GuideId;
-        if (ids == null) return null;
-
-        // 与游戏 UpdateGroupContent 同款排序（SortId），保证念的顺序跟屏幕上从上到下的顺序一致
-        var list = ids.ToList();
-        list.Sort((X, Y) =>
-        {
-            var a = GameDBRuntime.GetGuideNodeDesc(X);
-            var b = GameDBRuntime.GetGuideNodeDesc(Y);
-            return (a != null && b != null) ? (a.SortId - b.SortId) : (X - Y);
-        });
+        // BM 层取组类型与节点原始文字（已按游戏 SortId 排好序）；播报策略只认 Normal 组。
+        var group = GuideTipGroupReader.Read(groupId, RewardRules.Guide.IsNormalGroup);
+        if (group == null) return null;
 
         var parts = new List<string>();
-        foreach (var id in list)
+        foreach (var node in group.Nodes)
         {
-            var d = GameDBRuntime.GetGuideNodeDesc(id);
-            if (d == null) continue;
-            string? title = d.GuideTitle;   // 本地化 key（查得到才是中文；官方有 13 条没有条目）
-            string? desc = d.GuideDesc;
+            string? title = node.Title;   // 本地化 key（查得到才是中文；官方有 13 条没有条目）
+            string? desc = node.Desc;
             AddPart(parts, title, isTitle: true);
             AddPart(parts, desc, isTitle: false);
         }
-        if (parts.Count == 0) return null;
-        return "教学：" + string.Join("。", parts);
+        return RewardRules.Guide.Compose(parts);
     }
 
     /// <summary>清洗（复用弹窗朗读器那套装饰器处理：IA 删、KB/GP 翻成中文按键名）+ 去尾句号后入列。

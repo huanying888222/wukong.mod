@@ -11,6 +11,11 @@ namespace WkAccess.BM.UI;
 /// </summary>
 public static class B1WidgetExtractors
 {
+    static int _lifecycleVersion;
+
+    /// <summary>卸载/热重载：作废 150ms 的延迟补播任务。</summary>
+    public static void Stop() => _lifecycleVersion++;
+
     public static void RegisterAll(Action<string, Func<UUserWidget, string?>> register)
     {
         register("BI_StartGame_C",            Extract_StartGame);
@@ -513,15 +518,18 @@ public static class B1WidgetExtractors
     /// <summary>变身/rank 天赋延迟补播：150ms 后 CurSelectedTalent 已更新，再读正确名播报。</summary>
     static void ScheduleTalentCorrection()
     {
+        int version = _lifecycleVersion;
         System.Threading.Tasks.Task.Run(async () =>
         {
             try
             {
                 await System.Threading.Tasks.Task.Delay(150);
+                if (version != _lifecycleVersion) return;
                 FThreading.RunOnGameThread(() =>
                 {
                     try
                     {
+                        if (version != _lifecycleVersion) return;
                         var id = SpellBuildAnnouncer.GetCurSelectedTalentId();
                         if (id <= 0) return;
                         var text = BuildTalentText(id);
@@ -700,15 +708,18 @@ public static class B1WidgetExtractors
     /// <summary>法术子条目延迟补播：150ms 后 CurSelectedSpell/TxtName 已更新，再读正确名播报。</summary>
     static void ScheduleSpellChildCorrection()
     {
+        int version = _lifecycleVersion;
         System.Threading.Tasks.Task.Run(async () =>
         {
             try
             {
                 await System.Threading.Tasks.Task.Delay(150);
+                if (version != _lifecycleVersion) return;
                 FThreading.RunOnGameThread(() =>
                 {
                     try
                     {
+                        if (version != _lifecycleVersion) return;
                         if (!SpellBuildAnnouncer.IsSpellConfigView()) return;   // 页面已切走/切视图则放弃
                         var text = SpellBuildAnnouncer.GetChildText();
                         if (!string.IsNullOrEmpty(text))

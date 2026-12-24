@@ -19,6 +19,8 @@
     <Compile Remove="generated\**\*.cs" />
     <Compile Remove="reports\**\*.cs" />
     <Compile Include="generated\ModSources.g.cs" />
+    <!-- 正式读取实现直接链接编译，避免工具复制一份解析器。 -->
+    <Compile Include="..\..\csharp\WkAccess\BM\Navigation\BundledPathReader.cs" Link="External\BundledPathReader.cs" />
   </ItemGroup>
 
   <Target Name="ExtractModSources" BeforeTargets="BeforeBuild">

@@ -29,7 +29,7 @@ public static class ReportWriter
         int knownFindings = model.Scenarios.Sum(s => s.KnownIssues.Count);
         int newFindings = model.Scenarios.Sum(s => s.NewIssues.Count);
         sb.AppendLine(
-            $"结论：六个场景执行 {model.Scenarios.Count - toolFailed}/{model.Scenarios.Count}，健康 {healthy}，"
+            $"结论：七个场景执行 {model.Scenarios.Count - toolFailed}/{model.Scenarios.Count}，健康 {healthy}，"
             + $"已知问题 {knownFindings} 项（{knownScenarios} 个场景），新增问题 {newFindings} 项（{newScenarios} 个场景），"
             + $"未完成 {toolFailed} 项。");
         sb.AppendLine("");

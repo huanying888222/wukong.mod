@@ -110,6 +110,8 @@ public static class SettingsMenu
             A11yLog.Info($"[SettingsMenu] 忽略 F3：{why}（设置菜单只在战斗主界面能开）");
             return;
         }
+        NavMenu.HandOffToSettings();
+        MenuGate.CancelPendingExit();
         _open = true;
         _level = 0;
         _groupIdx = 0;
@@ -339,12 +341,17 @@ public static class SettingsMenu
                 {
                     MenuList? detail = null;
                     try { detail = d.DetailProvider(); }
-                    catch (Exception ex) { A11yLog.Error($"[SettingsMenu] 明细列表构建异常 {d.Key}: {ex.Message}"); }
+                    catch (Exception ex)
+                    {
+                        FailureLog.Report("设置菜单", "打开明细", "构建列表", ex,
+                            "提示这一项现在打不开，菜单保持可操作");
+                    }
                     if (detail == null)
                     {
                         Speak("这一项现在打不开");
                         return;
                     }
+                    FailureLog.Recover("设置菜单", "打开明细", "构建列表", "列表已打开");
                     EnterList(detail);
                     return;
                 }
@@ -606,7 +613,16 @@ public static class SettingsMenu
                 if (item == null || _list == null) return "";
                 // 列表名/摘要只在进列表那一下念（EnterList 里），翻项时只念条目本身，别每项都把摘要重复一遍
                 string t = "";
-                try { t = item.Text(); } catch (Exception ex) { A11yLog.Warning($"[SettingsMenu] 条目文本异常: {ex.Message}"); }
+                try
+                {
+                    t = item.Text();
+                    FailureLog.Recover("设置菜单", "读取条目", "条目文本", "读取成功");
+                }
+                catch (Exception ex)
+                {
+                    FailureLog.Report("设置菜单", "读取条目", "条目文本", ex,
+                        "本项读成空文本，菜单继续响应");
+                }
                 return t;
             }
             case LEVEL_ENTRY:

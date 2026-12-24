@@ -123,6 +123,10 @@ namespace WkAccess.BM.Battle;
 /// </summary>
 public static class CombatTracker
 {
+    /// <summary>通过全部闸门后发布的整句方位/血量文本（第三阶段第 3 项第七批）。
+    /// 由 ModMain 订阅后提交 SpeechRouter；忙时跳过的拍不发布、不延迟重放。</summary>
+    public static event Action<string>? OnAnnounce;
+
     /// <summary>播报间隔（毫秒）：用户定的"每 3 秒一次"。</summary>
     const int INTERVAL_MS = 3000;
 
@@ -151,7 +155,7 @@ public static class CombatTracker
     /// <summary>战斗追踪开关（设置菜单／WkConfig.json 共用；**默认开**）。
     /// <para>2026-12-13（v1.5.0）从"默认关"改成"默认开"：用户口径"正式版的默认设置要和我自己
     /// 现在用的那套一样"，他存档里这条是 <c>true</c>。只动默认值，开关逻辑一字未改。</para></summary>
-    public static bool Enabled = true;
+    public static volatile bool Enabled = true;
 
     /// <summary>剧情 CG 期间静默（2026-12-05 用户要求：「进入剧情 cg 的状态下不能再播报了，影响玩家看
     /// boss 剧情；剧情结束后就恢复」）。
@@ -165,6 +169,10 @@ public static class CombatTracker
 
     static Timer? _timer;
     static bool _started;
+    /// <summary>定时器实例的启动身份；Stop 最先清掉它，已经交出去或迟到的旧回调不能借用新表。</summary>
+    static volatile object? _startToken;
+    /// <summary>开关轮次：关闭时递增，让关闭前已经投递的游戏线程工作失效；重新打开后沿用当前定时器。</summary>
+    static int _switchRound;
 
     // ── 本场记账（只给日志/性能对账用，一个字节都不影响播报）──
     static bool _inFight;          // 上一跳在不在战斗里（用来认"这一场刚开打"）
@@ -194,8 +202,15 @@ public static class CombatTracker
     /// 关掉时把本场记账清干净（不算"这场打完了"，不写汇总日志）。</summary>
     public static void SetEnabled(bool on)
     {
-        Enabled = on;
-        if (!on) ResetFight();
+        if (!on)
+        {
+            // 先关门再换轮次，避免定时线程在“轮次已换、Enabled 还没落”的窗口里投出可执行任务。
+            Enabled = false;
+            Interlocked.Increment(ref _switchRound);
+            ResetFight();
+            return;
+        }
+        Enabled = true;
     }
 
     /// <summary>CG 状态跳变（<c>CgSpeaker</c> 的电影事件直调，2026-12-05；**游戏线程**）。
@@ -271,26 +286,58 @@ public static class CombatTracker
     {
         if (_started) return;
         _started = true;
-        _timer = new Timer(_ =>
+        var start = new object();
+        _startToken = start;
+        try
         {
-            try
-            {
-                if (!Enabled) return;
-                FThreading.RunOnGameThread(Poll);
-            }
-            catch { }
-        }, null, INTERVAL_MS, INTERVAL_MS);
+            _timer = new Timer(TimerTick, start, INTERVAL_MS, INTERVAL_MS);
+        }
+        catch (Exception ex)
+        {
+            if (ReferenceEquals(_startToken, start)) _startToken = null;
+            _started = false;
+            A11yLog.Warning($"[CombatTracker] ⏱ 战斗追踪定时器启动失败: {ex.GetType().Name}: {ex.Message}");
+            throw;
+        }
         A11yLog.Debug($"[CombatTracker] ⏱ 战斗追踪定时器已启动（{INTERVAL_MS}ms）");
+    }
+
+    /// <summary>正式定时器回调：先核对启动身份和开关轮次再投递，旧表回调在新表建立后也不得借用新身份。</summary>
+    internal static void TimerTick(object? state)
+    {
+        try
+        {
+            int round = Volatile.Read(ref _switchRound);
+            if (!TimerStillCurrent(state, round)) return;
+            FThreading.RunOnGameThread(() =>
+            {
+                // 游戏线程真正执行前再核对投递当时的启动身份与开关轮次；失效在 Poll 之前返回。
+                if (!TimerStillCurrent(state, round)) return;
+                Poll();
+            });
+        }
+        catch { }
+    }
+
+    /// <summary>定时器身份与当前启动/开关轮次是否仍有效；调用方只在游戏线程执行 Poll 前再次核对。</summary>
+    static bool TimerStillCurrent(object? start, int round)
+    {
+        return Enabled
+            && ReferenceEquals(start, _startToken)
+            && round == Volatile.Read(ref _switchRound);
     }
 
     /// <summary>热重载/卸载（<c>ModMain.DeInit</c> 调用）：停定时器并清状态，旧程序集不再开口。
     /// <see cref="Enabled"/> 一并归假——新实例会照 WkConfig.json 把用户设的值贴回来。</summary>
     public static void Stop()
     {
+        _startToken = null;
         _started = false;
         Enabled = false;
-        try { _timer?.Dispose(); } catch { }
+        Interlocked.Increment(ref _switchRound);
+        var timer = _timer;
         _timer = null;
+        try { timer?.Dispose(); } catch { }
         ResetFight();
     }
 
@@ -402,7 +449,9 @@ public static class CombatTracker
                 A11yLog.Debug($"[CombatTracker] 有人正在念 → 跳过这一跳（不排队、不抢断）: \"{text}\"");
                 return;
             }
-            PassiveSpeech.Announce(text);
+            // 第三阶段第 3 项第七批：只发布整句，由 ModMain 固定按 CombatTracker 来源交 SpeechRouter；
+            // 通道排队/菜单静音/横幅占用/失败回退仍由 PassiveSpeech 现有逻辑处理。
+            OnAnnounce?.Invoke(text);
             _spoken++;
             if (attack != null) _hitTicks++;   // 真念出去了才算（被让路/静音挡下的不计，与 _spoken 同口径）
             A11yLog.Debug($"[CombatTracker] 第 {_spoken} 跳（扫战场 {sw.ElapsedMilliseconds}ms）: {text}");

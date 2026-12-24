@@ -1,3 +1,5 @@
+using Timer = System.Threading.Timer;
+using Timeout = System.Threading.Timeout;
 using System.Text;
 using WkAccess.A11y;
 using WkAccess.A11yMod.Patches;
@@ -47,9 +49,15 @@ public static class LoginNoticeAnnouncer
     /// 只拿来比字符串，不引游戏枚举——不依赖那套类型在本仓能否引用。</summary>
     const string ArchiveMark = "ArchiveMark";
 
-    static bool _pending;   // 已经挂了一支待判定的延时（同一屏重复通知不再挂第二支）
-    static bool _stopped;   // mod 卸载/热重载：到点了也不再开口
-    static System.Threading.Timer? _timer;
+    static readonly object TimerLock = new();
+    static bool _stopped;
+    // 本次定时器本身就是待处理任务的身份，包括已投递、尚未执行的阶段。
+    static Timer? _timer;
+
+    public static void Start()
+    {
+        lock (TimerLock) _stopped = false;
+    }
 
     /// <summary>页面激活通知（<c>SceneMonitor.OnEvtUIActived</c> 的 active 分支调用）。</summary>
     public static void NotifyPageActivated(EnPageID pageId)
@@ -61,39 +69,57 @@ public static class LoginNoticeAnnouncer
     /// <summary>停止（mod 卸载/热重载，<c>ModMain.DeInit</c> 调）：把待判定的延时摘掉。</summary>
     public static void Stop()
     {
-        _stopped = true;
-        _pending = false;
-        try { _timer?.Dispose(); } catch { }
-        _timer = null;
+        lock (TimerLock)
+        {
+            _stopped = true;
+            _timer?.Dispose();
+            _timer = null;
+        }
     }
 
-    /// <summary>挂一支<b>一次性</b>延时（到点判定一次就结束，没有周期）。</summary>
+    static bool IsCurrent(Timer owner)
+    {
+        lock (TimerLock) return !_stopped && ReferenceEquals(_timer, owner);
+    }
+
+    static void Finish(Timer owner)
+    {
+        lock (TimerLock)
+        {
+            if (!ReferenceEquals(_timer, owner)) return;
+            _timer = null;
+            owner.Dispose();
+        }
+    }
+
     static void Schedule()
     {
-        if (_stopped || _pending) return;
-        _pending = true;
         try
         {
-            try { _timer?.Dispose(); } catch { }
-            _timer = new System.Threading.Timer(_ =>
+            lock (TimerLock)
             {
-                // 播报要在游戏线程上做（其余播报器同款走法，见 FarmAnnouncer.ScheduleOpenName）
-                try { FThreading.RunOnGameThread(Decide); }
-                catch { }
-            }, null, SettleMs, System.Threading.Timeout.Infinite);
+                if (_stopped || _timer != null) return;
+                Timer? timer = null;
+                timer = new Timer(_ =>
+                {
+                    if (timer == null || !IsCurrent(timer)) return;
+                    try { FThreading.RunOnGameThread(() => Decide(timer)); }
+                    catch { Finish(timer); }
+                }, null, Timeout.Infinite, Timeout.Infinite);
+                _timer = timer;
+                try { timer.Change(SettleMs, Timeout.Infinite); }
+                catch { Finish(timer); throw; }
+            }
         }
         catch (Exception ex)
         {
-            _pending = false;
-            A11yLog.Warning($"{T} 起延时异常: {ex.GetType().Name}: {ex.Message}");
+            A11yLog.Warning($"{T} 起延时异常: {ex.GetType().Name}");
         }
     }
 
-    /// <summary>到点了：看这一屏装的是哪份公告，是存档标记就播报。</summary>
-    static void Decide()
+    static void Decide(Timer owner)
     {
-        _pending = false;
-        if (_stopped) return;
+        if (!IsCurrent(owner)) return;
         try
         {
             var page = GSUIPagePropWatch.FindPage(PageId);
@@ -104,6 +130,7 @@ public static class LoginNoticeAnnouncer
             }
 
             bool isArchiveMark = IsArchiveMarkScreen(page, out string notices);
+            if (!IsCurrent(owner)) return;
             if (!isArchiveMark)
             {
                 // 健康忠告/Logo 那屏（每次启动都有）：它自己 6 秒左右播完就走，不用玩家按任何键。
@@ -112,12 +139,13 @@ public static class LoginNoticeAnnouncer
             }
 
             A11yLog.Info($"{T} 存档标记那屏（公告表：{notices}）→ 播报“按 e 键确认”");
-            A11yTolk.Speak("登录公告页面，按e键确认。", interrupt: true);
+            if (IsCurrent(owner)) A11yTolk.Speak("登录公告页面，按e键确认。", interrupt: true);
         }
         catch (Exception ex)
         {
             A11yLog.Warning($"{T} 判定异常: {ex.GetType().Name}: {ex.Message}");
         }
+        finally { Finish(owner); }
     }
 
     /// <summary>这一屏是不是「存档标记」那屏：读 <c>DataStore.NoticeList</c> 的枚举表，

@@ -21,6 +21,7 @@ internal static class ModSourceBridge
     static readonly FieldInfo BundledPathsField = RequireField("_bundledPaths");
     static readonly FieldInfo BundledLoadedField = RequireField("_bundledLoaded");
     static readonly FieldInfo TestBundledPathFileField = RequirePublicField("TestBundledPathFile");
+    static readonly FieldInfo TestBundledNarrowFileField = RequirePublicField("TestBundledNarrowFile");
     static readonly FieldInfo TestLastMatchedRouteField = RequirePublicField("TestLastMatchedRoute");
     static readonly FieldInfo TestLastMatchedReversedField = RequirePublicField("TestLastMatchedReversed");
     static readonly MethodInfo LoadBundledPathsMethod = RequirePublicMethod(
@@ -118,6 +119,7 @@ internal static class ModSourceBridge
         _ = GetRoutes();
         if (BundledLoadedField.GetValue(null) is not bool) throw new ToolException("提取的 RouteFollower._bundledLoaded 字段类型异常。");
         _ = TestBundledPathFileField;
+        _ = TestBundledNarrowFileField;
         _ = TestLastMatchedRouteField;
         _ = TestLastMatchedReversedField;
         _ = LoadBundledPathsMethod;
@@ -158,6 +160,50 @@ internal static class ModSourceBridge
             throw new ToolException($"调用提取的 RouteFollower.LoadBundledPaths 失败：{ex.InnerException.Message}", ex.InnerException);
         }
         return new List<RouteFollower.CachedPath>(list);
+    }
+
+    /// <summary>为读取行为用例隔离初始化路线列表、已加载标记和观察数据；组内重复加载不再调用它。</summary>
+    public static void PrepareReaderLoad(string filePath, string narrowFilePath)
+    {
+        GetRoutes().Clear();
+        BundledLoadedField.SetValue(null, false);
+        TestBundledPathFileField.SetValue(null, filePath);
+        TestBundledNarrowFileField.SetValue(null, narrowFilePath);
+        TestObservations.Reset();
+    }
+
+    /// <summary>直接调用正式的 LoadBundledPaths()，不清空缓存，不重置已加载标记，也不重置观察数据。</summary>
+    public static List<RouteFollower.CachedPath> InvokeLoadBundledPathsDirect()
+    {
+        try
+        {
+            LoadBundledPathsMethod.Invoke(null, null);
+        }
+        catch (TargetInvocationException ex) when (ex.InnerException != null)
+        {
+            throw new ToolException($"调用提取的 RouteFollower.LoadBundledPaths 失败：{ex.InnerException.Message}", ex.InnerException);
+        }
+        return new List<RouteFollower.CachedPath>(GetRoutes());
+    }
+
+    public static void ResetReaderObservations() => TestObservations.Reset();
+
+    public static IReadOnlyList<string> ReaderLogs => TestObservations.Logs;
+    public static IReadOnlyList<string> ReaderSequence => TestObservations.Sequence;
+    public static int NarrowParseCount => TestObservations.NarrowParseCount;
+    public static int NarrowSetLinesCount => TestObservations.NarrowSetLinesCount;
+    public static int NarrowSawRouteCount => TestObservations.NarrowSawRouteCount;
+
+    public static bool NarrowThrow
+    {
+        get => TestObservations.NarrowThrow;
+        set => TestObservations.NarrowThrow = value;
+    }
+
+    public static bool BundledLoaded
+    {
+        get => BundledLoadedField.GetValue(null) is bool value && value;
+        set => BundledLoadedField.SetValue(null, value);
     }
 
     public static List<RouteFollower.CachedPath> GetRoutes()

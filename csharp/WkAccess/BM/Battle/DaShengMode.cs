@@ -40,6 +40,7 @@ public static class DaShengMode
 
     /// <summary>开关真值。补丁每帧读它，默认关。</summary>
     static volatile bool _enabled;
+    static int _verifyVersion;
 
     /// <summary>开关真值（只读）。默认关：重启后不接管任何东西。</summary>
     public static bool Enabled => _enabled;
@@ -53,8 +54,19 @@ public static class DaShengMode
     public static void SetEnabled(bool on)
     {
         _enabled = on;
-        if (!on) return;
+        if (!on)
+        {
+            System.Threading.Interlocked.Increment(ref _verifyVersion);
+            return;
+        }
         VerifyAfterEnable();
+    }
+
+    /// <summary>卸载/热重载：关闭旧程序集的开关并作废未完成的校验任务。</summary>
+    public static void Stop()
+    {
+        _enabled = false;
+        System.Threading.Interlocked.Increment(ref _verifyVersion);
     }
 
     /// <summary>冷启动/热重载时把 WkConfig.json 里的值贴回来（2026-10-01 修）——**只设真值，不跑校验**。
@@ -120,6 +132,7 @@ public static class DaShengMode
 
     static void VerifyAfterEnable()
     {
+        int verifyVersion = System.Threading.Interlocked.Increment(ref _verifyVersion);
         try
         {
             Task.Run(async () =>
@@ -129,12 +142,12 @@ public static class DaShengMode
                     // ① 没穿齐就补一句「需完整大圣套装」。
                     //    注意：开关**仍然是开**——回头穿上套装，游戏下一帧自己就会变（那一刻不播，用户第 3 条决定）。
                     await Task.Delay(SET_HINT_DELAY_MS);
-                    if (!_enabled) return;
+                    if (!_enabled || verifyVersion != _verifyVersion) return;
                     FThreading.RunOnGameThread(() =>
                     {
                         try
                         {
-                            if (!_enabled) return;          // 用户已经关掉了 / 热重载过了
+                            if (!_enabled || verifyVersion != _verifyVersion) return;   // 用户已经关掉了 / 热重载过了
                             // 不在关卡里（主菜单/加载条）读不到身上装备，这时候说"不齐"是误报 —— 直接闭嘴（2026-10-01 修）
                             if (!GameState.IsInGame) return;
                             if (IsSetComplete()) return;
@@ -146,12 +159,12 @@ public static class DaShengMode
                     // ② 补丁从未命中 = 那个方法太短，被 JIT 内联进调用处了（实施计划 6.1 风险 1）。
                     //    这时开关是"空转"的，必须让用户知道，而不是干等一个没反应的功能。
                     await Task.Delay(PATCH_ALIVE_DELAY_MS);
-                    if (!_enabled || _patchHit) return;
+                    if (!_enabled || _patchHit || verifyVersion != _verifyVersion) return;
                     FThreading.RunOnGameThread(() =>
                     {
                         try
                         {
-                            if (!_enabled || _patchHit) return;
+                            if (!_enabled || _patchHit || verifyVersion != _verifyVersion) return;
                             // "两秒没被调用"只有在关卡里才说明补丁没生效：主菜单/启动加载条上
                             // 游戏根本不跑那套判定，这时下结论就是误报（2026-10-01 修）
                             if (!GameState.IsInGame) return;

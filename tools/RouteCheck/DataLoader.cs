@@ -79,7 +79,7 @@ internal static class DataLoader
 
         a.Log.Pass("原始 JSON 数据读取", $"共 {a.RawRoutes.Count} 条原始路线");
         a.Log.Pass("调用模组实际 LoadBundledPaths 加载入口", $"实际加载 {a.Loaded.Count} 条");
-        a.Log.Pass("原始条目与模组解析结果一一对应", $"已按地图、备注、起终点、路径点/接力点、单向标记完成核对（共 {a.Loaded.Count} 条）");
+        a.Log.Pass("原始条目与模组解析结果一一对应", $"已按地图、备注、起终点、路径点/接力点、单向标记完成核对（共 {a.Loaded.Count} 条；加载顺序与逐条 LenCm 对照见第六节）");
     }
 
     static RawRoute ParseRawRoute(JsonElement el, int index)
@@ -244,7 +244,13 @@ internal static class DataLoader
         if (pointCount == 0 && relayCount == 0)
             r.HardIssues.Add(new RouteIssue { Message = "空路线：points 与 relays 都没有可解析的坐标点" });
 
-        bool hasPoints = pointCount >= 3;
+        // 与正式 RouteFollower.ParsePathFile 保持一致。两点折线可以是有效的首尾路线，
+        // 起终点完整且完全相同的记录则专门跳过，避免同坐标剧情站产生原地绕行。
+        bool sameEndpoint = r.From.AllValid && r.To.AllValid
+            && r.From.ParserX == r.To.ParserX
+            && r.From.ParserY == r.To.ParserY
+            && r.From.ParserZ == r.To.ParserZ;
+        bool hasPoints = pointCount >= 2 && !sameEndpoint;
         bool hasRelays = relayCount >= 2;
         r.LoadableByRule = r.Map.Length > 0 && (hasPoints || hasRelays);
         if (!r.LoadableByRule)
@@ -260,12 +266,18 @@ internal static class DataLoader
     static string BuildSkipReason(RawRoute r, int pointCount, int relayCount)
     {
         if (r.Map.Length == 0) return "缺少地图名称（解析器要求 map 非空）";
-        if (pointCount >= 3 || relayCount >= 2) return "";
+        bool sameEndpoint = r.From.AllValid && r.To.AllValid
+            && r.From.ParserX == r.To.ParserX
+            && r.From.ParserY == r.To.ParserY
+            && r.From.ParserZ == r.To.ParserZ;
+        if (sameEndpoint && pointCount >= 2)
+            return "起点和终点坐标完全相同，跳过内置折线，避免同坐标站点原地绕行";
+        if (pointCount >= 2 || relayCount >= 2) return "";
         if (pointCount == 0 && relayCount == 0)
-            return "空路线：折线 0 个路径点、接力点 0 个；当前规则要求折线至少 3 个路径点或接力点至少 2 个";
+            return "空路线：折线 0 个路径点、接力点 0 个；当前规则要求折线至少 2 个路径点或接力点至少 2 个";
         if (relayCount == 1 && pointCount == 0)
-            return "接力点数量为 1，当前解析规则要求至少 2 个接力点（折线路径点为 0 个，要求至少 3 个）";
-        return $"折线路径点数量为 {pointCount}，当前解析规则要求至少 3 个路径点（relays 为 {relayCount} 个，要求至少 2 个）";
+            return "接力点数量为 1，当前解析规则要求至少 2 个接力点（折线路径点为 0 个，要求至少 2 个）";
+        return $"折线路径点数量为 {pointCount}，当前解析规则要求至少 2 个路径点（relays 为 {relayCount} 个，要求至少 2 个）";
     }
 
     static void AddCoordinateIssues(RawPoint p, string label, List<RouteIssue> issues)

@@ -138,13 +138,27 @@ internal static class MenuGate
     {
         try
         {
-            if (_exitTimer == null)
-                _exitTimer = new System.Threading.Timer(_ =>
+            // 每次失效事件单独计时。已投递的旧回调不能借用后一次的 200ms 窗口。
+            long revision = NavMenu.MenuRevision;
+            bool settings = SettingsMenu.IsOpen;
+            System.Threading.Timer? pending = null;
+            pending = new System.Threading.Timer(_ =>
+            {
+                try
                 {
-                    try { FThreading.RunOnGameThread(ConfirmAutoExit); } catch { }
-                }, null, ExitConfirmMs, System.Threading.Timeout.Infinite);
-            else
-                _exitTimer.Change(ExitConfirmMs, System.Threading.Timeout.Infinite);
+                    FThreading.RunOnGameThread(() =>
+                    {
+                        if (!ReferenceEquals(System.Threading.Interlocked.CompareExchange(
+                            ref _exitTimer, null, pending), pending)) return;
+                        pending?.Dispose();
+                        if (settings != SettingsMenu.IsOpen || revision != NavMenu.MenuRevision) return;
+                        ConfirmAutoExit();
+                    });
+                }
+                catch { }
+            }, null, System.Threading.Timeout.Infinite, System.Threading.Timeout.Infinite);
+            System.Threading.Interlocked.Exchange(ref _exitTimer, pending)?.Dispose();
+            pending.Change(ExitConfirmMs, System.Threading.Timeout.Infinite);
         }
         catch (Exception ex) { A11yLog.Warning($"[MenuGate] 挂退出确认延时失败: {ex.Message}"); }
     }
@@ -174,9 +188,10 @@ internal static class MenuGate
     }
 
     /// <summary>卸载/热重载：把待跑的确认延时放掉。</summary>
-    public static void Stop()
+    public static void Stop() => CancelPendingExit();
+
+    internal static void CancelPendingExit()
     {
-        try { _exitTimer?.Dispose(); } catch { }
-        _exitTimer = null;
+        try { System.Threading.Interlocked.Exchange(ref _exitTimer, null)?.Dispose(); } catch { }
     }
 }

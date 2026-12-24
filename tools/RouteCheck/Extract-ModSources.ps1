@@ -14,9 +14,13 @@ if ([string]::IsNullOrWhiteSpace($RepoRoot)) {
 $RepoRoot = (Resolve-Path $RepoRoot).Path
 
 $rfPath = Join-Path $RepoRoot 'csharp\WkAccess\BM\Navigation\RouteFollower.cs'
+$matchingPath = Join-Path $RepoRoot 'csharp\WkAccess\BM\Navigation\RouteFollower.Matching.cs'
 $adPath = Join-Path $RepoRoot 'csharp\WkAccess\BM\Navigation\AreasData.cs'
+$readerPath = Join-Path $RepoRoot 'csharp\WkAccess\BM\Navigation\BundledPathReader.cs'
 $rfLabel = 'csharp\WkAccess\BM\Navigation\RouteFollower.cs'
+$matchingLabel = 'csharp\WkAccess\BM\Navigation\RouteFollower.Matching.cs'
 $adLabel = 'csharp\WkAccess\BM\Navigation\AreasData.cs'
+$readerLabel = 'csharp\WkAccess\BM\Navigation\BundledPathReader.cs'
 
 $outDir = Join-Path $PSScriptRoot 'generated'
 $outFile = Join-Path $outDir 'ModSources.g.cs'
@@ -37,14 +41,26 @@ function Fail([string]$Message) {
 if (-not (Test-Path -LiteralPath $rfPath -PathType Leaf)) {
     Fail "找不到正式源码 $rfLabel（$rfPath）"
 }
+if (-not (Test-Path -LiteralPath $matchingPath -PathType Leaf)) {
+    Fail "找不到正式源码 $matchingLabel（$matchingPath）"
+}
 if (-not (Test-Path -LiteralPath $adPath -PathType Leaf)) {
     Fail "找不到正式源码 $adLabel（$adPath）"
+}
+if (-not (Test-Path -LiteralPath $readerPath -PathType Leaf)) {
+    Fail "找不到正式源码 $readerLabel（$readerPath）"
 }
 
 $utf8 = New-Object System.Text.UTF8Encoding($false)
 $rf = [System.IO.File]::ReadAllText($rfPath, [System.Text.Encoding]::UTF8)
+$matching = [System.IO.File]::ReadAllText($matchingPath, [System.Text.Encoding]::UTF8)
 $ad = [System.IO.File]::ReadAllText($adPath, [System.Text.Encoding]::UTF8)
+$reader = [System.IO.File]::ReadAllText($readerPath, [System.Text.Encoding]::UTF8)
 $regexOptions = [System.Text.RegularExpressions.RegexOptions]::Multiline
+$routeSources = @(
+    [pscustomobject]@{ Text = $rf; Label = $rfLabel; Path = $rfPath },
+    [pscustomobject]@{ Text = $matching; Label = $matchingLabel; Path = $matchingPath }
+)
 
 function Find-Signature([string]$Text, [string]$Pattern, [string]$Label, [string]$FileLabel) {
     $m = [regex]::Match($Text, $Pattern, $regexOptions)
@@ -233,49 +249,123 @@ function Extract-Line([string]$Text, [string]$Pattern, [string]$Label, [string]$
     return $m.Value.Trim()
 }
 
+function Find-RouteMember([string]$Pattern, [string]$Label) {
+    $hits = @()
+    foreach ($src in $routeSources) {
+        $matches = [regex]::Matches($src.Code, $Pattern, $regexOptions)
+        foreach ($m in $matches) {
+            $hits += [pscustomobject]@{ Match = $m; Source = $src }
+        }
+    }
+    if ($hits.Count -eq 0) {
+        Fail "在 RouteFollower 主文件及职责文件中按类名/方法名/签名找不到 $Label。期望匹配的正则：$Pattern"
+    }
+    if ($hits.Count -gt 1) {
+        $labels = ($hits | ForEach-Object { $_.Source.Label }) -join '、'
+        Fail "RouteFollower 成员 $Label 重复定义：$labels。每个成员只能有一个真实实现。"
+    }
+    return $hits[0]
+}
+
+function Extract-RouteBodyBlock([string]$Pattern, [string]$Label) {
+    $hit = Find-RouteMember $Pattern $Label
+    $text = $hit.Source.Text
+    $m = $hit.Match
+    $brace = $hit.Source.Code.IndexOf('{', $m.Index + $m.Length)
+    if ($brace -lt 0) { Fail "在 $($hit.Source.Label) 中提取 $Label 时找不到方法/类体的左花括号" }
+    $semi = $hit.Source.Code.IndexOf(';', $m.Index + $m.Length)
+    if ($semi -ge 0 -and $semi -lt $brace) { Fail "在 $($hit.Source.Label) 中提取 $Label 时签名后先出现了分号，不是预期的块体" }
+    $end = Get-BlockEnd $text $brace $Label
+    return $text.Substring($m.Index, $end - $m.Index + 1)
+}
+
+function Extract-RouteExpressionBody([string]$Pattern, [string]$Label) {
+    $hit = Find-RouteMember $Pattern $Label
+    $text = $hit.Source.Text
+    $m = $hit.Match
+    $semi = $hit.Source.Code.IndexOf(';', $m.Index + $m.Length)
+    if ($semi -lt 0) { Fail "在 $($hit.Source.Label) 中提取表达式体成员 $Label 时找不到结尾分号" }
+    return $text.Substring($m.Index, $semi - $m.Index + 1)
+}
+
+function Extract-RouteLine([string]$Pattern, [string]$Label) {
+    $hit = Find-RouteMember $Pattern $Label
+    return $hit.Match.Value.Trim()
+}
+
 # ── 定位类与成员（按名字和签名，不依赖行号）───────────────────────────
-$routeClassPattern = '(?m)^[ \t]*internal\s+static\s+class\s+RouteFollower\b'
+$routeClassPattern = '(?m)^[ \t]*internal\s+static\s+partial\s+class\s+RouteFollower\b'
 $areasClassPattern = '(?m)^[ \t]*public\s+static\s+class\s+AreasData\b'
 $cachedClassPattern = '(?m)^[ \t]*internal\s+class\s+CachedPath\b'
 $jsonClassPattern = '(?m)^[ \t]*internal\s+class\s+JsonParser\b'
 
-$routeClass = Extract-BodyBlock $rf $routeClassPattern '类 RouteFollower' $rfLabel
+foreach ($src in $routeSources) {
+    # 等长遮掉注释和字面量，用有效代码定位，再按相同下标取原方法体。
+    $src | Add-Member -MemberType NoteProperty -Name Code -Value (Remove-CommentsAndStrings $src.Text)
+    if ($src.Code.Length -ne $src.Text.Length) { Fail "$($src.Label) 的源码定位下标不可靠。" }
+    if (-not [regex]::IsMatch($src.Code, $routeClassPattern)) {
+        Fail "$($src.Label) 中找不到 partial RouteFollower 声明。"
+    }
+}
 $areasClass = Extract-BodyBlock $ad $areasClassPattern '类 AreasData' $adLabel
-$cachedClass = Extract-BodyBlock $rf $cachedClassPattern '嵌套类 RouteFollower.CachedPath' $rfLabel
+$cachedClass = Extract-RouteBodyBlock $cachedClassPattern '嵌套类 RouteFollower.CachedPath'
 $jsonClass = Extract-BodyBlock $ad $jsonClassPattern '嵌套类 AreasData.JsonParser' $adLabel
 
-$bundledField = Extract-Line $rf '(?m)^[ \t]*static\s+readonly\s+List<CachedPath>\s+_bundledPaths\s*=\s*new(?:\s+List<CachedPath>)?\s*\(\s*\)\s*;' '字段 RouteFollower._bundledPaths' $rfLabel
-$bundledLoadedField = Extract-Line $rf '(?m)^[ \t]*static\s+bool\s+_bundledLoaded\s*;' '字段 RouteFollower._bundledLoaded' $rfLabel
-$constMatchCm = Extract-Line $rf '(?m)^[ \t]*const\s+float\s+CacheMatchCm\s*=\s*[^;]+;' '常量 RouteFollower.CacheMatchCm' $rfLabel
-$constMatchZCm = Extract-Line $rf '(?m)^[ \t]*const\s+float\s+CacheMatchZCm\s*=\s*[^;]+;' '常量 RouteFollower.CacheMatchZCm' $rfLabel
-$constGateRatio = Extract-Line $rf '(?m)^[ \t]*const\s+float\s+CacheGateRatio\s*=\s*[^;]+;' '常量 RouteFollower.CacheGateRatio' $rfLabel
-$constMinGateCm = Extract-Line $rf '(?m)^[ \t]*const\s+float\s+CacheMinGateCm\s*=\s*[^;]+;' '常量 RouteFollower.CacheMinGateCm' $rfLabel
+$bundledField = Extract-RouteLine '(?m)^[ \t]*static\s+readonly\s+List<CachedPath>\s+_bundledPaths\s*=\s*new(?:\s+List<CachedPath>)?\s*\(\s*\)\s*;' '字段 RouteFollower._bundledPaths'
+$bundledLoadedField = Extract-RouteLine '(?m)^[ \t]*static\s+bool\s+_bundledLoaded\s*;' '字段 RouteFollower._bundledLoaded'
+$constMatchCm = Extract-RouteLine '(?m)^[ \t]*const\s+float\s+CacheMatchCm\s*=\s*[^;]+;' '常量 RouteFollower.CacheMatchCm'
+$constMatchZCm = Extract-RouteLine '(?m)^[ \t]*const\s+float\s+CacheMatchZCm\s*=\s*[^;]+;' '常量 RouteFollower.CacheMatchZCm'
+$constGateRatio = Extract-RouteLine '(?m)^[ \t]*const\s+float\s+CacheGateRatio\s*=\s*[^;]+;' '常量 RouteFollower.CacheGateRatio'
+$constMinGateCm = Extract-RouteLine '(?m)^[ \t]*const\s+float\s+CacheMinGateCm\s*=\s*[^;]+;' '常量 RouteFollower.CacheMinGateCm'
 
-$parsePathFile = Extract-BodyBlock $rf '(?m)^[ \t]*static\s+List<CachedPath>\s+ParsePathFile\s*\(\s*string\s+filePath\s*\)' '方法 RouteFollower.ParsePathFile(string filePath)' $rfLabel
-$tryCacheRoute = Extract-BodyBlock $rf '(?m)^[ \t]*static\s+bool\s+TryCacheRoute\s*\(\s*FVector\s+origin\s*,\s*FVector\s+goal\s*,\s*out\s+List<FVector>\s+path\s*\)' '方法 RouteFollower.TryCacheRoute(FVector origin, FVector goal, out List<FVector> path)' $rfLabel
+$parsePathFile = Extract-RouteBodyBlock '(?m)^[ \t]*static\s+List<CachedPath>\s+ParsePathFile\s*\(\s*string\s+filePath\s*\)' '方法 RouteFollower.ParsePathFile(string filePath)'
+$tryCacheRoute = Extract-RouteBodyBlock '(?m)^[ \t]*static\s+bool\s+TryCacheRoute\s*\(\s*FVector\s+origin\s*,\s*FVector\s+goal\s*,\s*out\s+List<FVector>\s+path\s*\)' '方法 RouteFollower.TryCacheRoute(FVector origin, FVector goal, out List<FVector> path)'
 
 # 在不改变 TryCacheRoute 选择逻辑的前提下，记录它最终选中的 CachedPath 与方向，
 # 供检查器核对“真实选中的是不是预期路线”。只在 path 赋值前插入两行观察赋值。
 $matchMarkerPattern = '\bpath\s*=\s*new\s+List<FVector>\s*\(\s*best\.Points\s*\)\s*;'
-$matchMarkers = [regex]::Matches($tryCacheRoute, $matchMarkerPattern)
+$matchMarkers = [regex]::Matches((Remove-CommentsAndStrings $tryCacheRoute), $matchMarkerPattern)
 if ($matchMarkers.Count -ne 1) {
     Fail "TryCacheRoute() 中找不到唯一的 'path = new List<FVector>(best.Points);' 选择结果赋值，无法加装路线身份观察字段。请开发者更新 RouteCheck。"
 }
 $markerIndex = $matchMarkers[0].Index
 $observation = "TestLastMatchedRoute = best; TestLastMatchedReversed = bestReverse;`r`n        "
 $tryCacheRoute = $tryCacheRoute.Substring(0, $markerIndex) + $observation + $tryCacheRoute.Substring($markerIndex)
-$endpointHit2 = Extract-ExpressionBody $rf '(?m)^[ \t]*static\s+bool\s+EndpointHit\s*\(\s*FVector\s+a\s*,\s*FVector\s+b\s*\)\s*=>' '方法 RouteFollower.EndpointHit(FVector a, FVector b)' $rfLabel
-$endpointHit3 = Extract-ExpressionBody $rf '(?m)^[ \t]*static\s+bool\s+EndpointHit\s*\(\s*FVector\s+a\s*,\s*FVector\s+b\s*,\s*float\s+gateCm\s*\)\s*=>' '方法 RouteFollower.EndpointHit(FVector a, FVector b, float gateCm)' $rfLabel
-$endpointGateCm = Extract-BodyBlock $rf '(?m)^[ \t]*static\s+float\s+EndpointGateCm\s*\(\s*float\s+lenCm\s*\)' '方法 RouteFollower.EndpointGateCm(float lenCm)' $rfLabel
-$distanceCm = Extract-BodyBlock $rf '(?m)^[ \t]*static\s+float\s+DistanceCm\s*\(\s*FVector\s+a\s*,\s*FVector\s+b\s*\)' '方法 RouteFollower.DistanceCm(FVector a, FVector b)' $rfLabel
-$num = Extract-BodyBlock $rf '(?m)^[ \t]*static\s+long\s+Num\s*\(\s*object\s+v\s*\)' '方法 RouteFollower.Num(object v)' $rfLabel
+$endpointHit2 = Extract-RouteExpressionBody '(?m)^[ \t]*static\s+bool\s+EndpointHit\s*\(\s*FVector\s+a\s*,\s*FVector\s+b\s*\)\s*=>' '方法 RouteFollower.EndpointHit(FVector a, FVector b)'
+$endpointHit3 = Extract-RouteExpressionBody '(?m)^[ \t]*static\s+bool\s+EndpointHit\s*\(\s*FVector\s+a\s*,\s*FVector\s+b\s*,\s*float\s+gateCm\s*\)\s*=>' '方法 RouteFollower.EndpointHit(FVector a, FVector b, float gateCm)'
+$endpointGateCm = Extract-RouteBodyBlock '(?m)^[ \t]*static\s+float\s+EndpointGateCm\s*\(\s*float\s+lenCm\s*\)' '方法 RouteFollower.EndpointGateCm(float lenCm)'
+$distanceCm = Extract-RouteBodyBlock '(?m)^[ \t]*static\s+float\s+DistanceCm\s*\(\s*FVector\s+a\s*,\s*FVector\s+b\s*\)' '方法 RouteFollower.DistanceCm(FVector a, FVector b)'
+$num = Extract-RouteBodyBlock '(?m)^[ \t]*static\s+long\s+Num\s*\(\s*object\s+v\s*\)' '方法 RouteFollower.Num(object v)'
+
+# 读取职责已移到 BundledPathReader.cs。原入口必须保留同名同签名，并且只做转发；
+# 不能把旧解析实现复制回转发方法。新实现由 RouteCheck.csproj 直接链接参加编译。
+$parsePathCode = Remove-CommentsAndStrings $parsePathFile
+$forwardPattern = '(?s)^\s*static\s+List<CachedPath>\s+ParsePathFile\s*\(\s*string\s+filePath\s*\)\s*\{\s*return\s+BundledPathReader\.ParsePathFile\s*\(\s*filePath\s*\)\s*;\s*\}\s*$'
+if (-not [regex]::IsMatch($parsePathCode, $forwardPattern)) {
+    Fail "RouteFollower.ParsePathFile(string filePath) 必须保留带花括号的单行转发，只调用 BundledPathReader.ParsePathFile(filePath)。转发方法中出现业务规则或指到了其他实现，停止提取。"
+}
+
+$readerCode = Remove-CommentsAndStrings $reader
+if (-not [regex]::IsMatch($readerCode, '(?m)^[ \t]*internal\s+static\s+partial\s+class\s+RouteFollower\b')) {
+    Fail "$readerLabel 中找不到 partial RouteFollower 声明。"
+}
+if (-not [regex]::IsMatch($readerCode, '\bclass\s+BundledPathReader\b')) {
+    Fail "$readerLabel 中找不到 BundledPathReader 读取类。"
+}
+if (-not [regex]::IsMatch($readerCode, '\bstatic\s+List<CachedPath>\s+ParsePathFile\s*\(\s*string\s+filePath\s*\)')) {
+    Fail "$readerLabel 中找不到读取方法 BundledPathReader.ParsePathFile(string filePath)。"
+}
+if ((-not [regex]::IsMatch($readerCode, '\bFile\s*\.\s*ReadAllText\s*\(')) -or
+    (-not [regex]::IsMatch($readerCode, '\bnew\s+AreasData\s*\.\s*JsonParser\s*\('))) {
+    Fail "$readerLabel 中找不到真实文件读取和 AreasData.JsonParser 调用，停止提取。"
+}
 
 # 加载入口：提取真实方法体，去掉注释/字符串后确认
 #   ① 仍在调用 ParsePathFile(BundledPathFile)；
 #   ② 解析结果仍紧接着通过 AddRange 加入 _bundledPaths（中间不能插入 Clear/重新赋值/改加其他集合）；
 #   ③ 方法体会参与编译并由工具真实调用，而不是由工具自行填充集合。
 # 入口无法可靠识别时停止检查，提示更新工具；不继续使用旧生成文件。
-$loadMethod = Extract-BodyBlock $rf '(?m)^[ \t]*public\s+static\s+void\s+LoadBundledPaths\s*\(\s*\)' '方法 RouteFollower.LoadBundledPaths()' $rfLabel
+$loadMethod = Extract-RouteBodyBlock '(?m)^[ \t]*public\s+static\s+void\s+LoadBundledPaths\s*\(\s*\)' '方法 RouteFollower.LoadBundledPaths()'
 $loadCode = Remove-CommentsAndStrings $loadMethod
 $callPattern = '\bParsePathFile\s*\(\s*BundledPathFile\s*\)'
 if (-not [regex]::IsMatch($loadCode, $callPattern)) {
@@ -302,7 +392,7 @@ if (-not $loadVerified) {
 $sb = New-Object System.Text.StringBuilder
 [void]$sb.AppendLine('// <auto-generated>')
 [void]$sb.AppendLine('// 由 tools\RouteCheck\Extract-ModSources.ps1 在构建前从正式模组源码提取生成，请勿手工编辑。')
-[void]$sb.AppendLine('// 来源：csharp\WkAccess\BM\Navigation\RouteFollower.cs、AreasData.cs')
+[void]$sb.AppendLine('// 来源：csharp\WkAccess\BM\Navigation\RouteFollower.cs、RouteFollower.Matching.cs、AreasData.cs、BundledPathReader.cs')
 [void]$sb.AppendLine('// </auto-generated>')
 [void]$sb.AppendLine('#pragma warning disable')
 [void]$sb.AppendLine('using System;')
@@ -317,7 +407,7 @@ $sb = New-Object System.Text.StringBuilder
 [void]$sb.AppendLine($jsonClass)
 [void]$sb.AppendLine('    }')
 [void]$sb.AppendLine('')
-[void]$sb.AppendLine('    internal static class RouteFollower')
+[void]$sb.AppendLine('    internal static partial class RouteFollower')
 [void]$sb.AppendLine('    {')
 [void]$sb.AppendLine('        // 提取自正式源码 RouteFollower.CachedPath（嵌套类，按类名定位）。')
 [void]$sb.AppendLine($cachedClass)
@@ -332,13 +422,22 @@ $sb = New-Object System.Text.StringBuilder
 [void]$sb.AppendLine('')
 [void]$sb.AppendLine('        // 离线检查替身：可配置的路线文件位置、日志/窄桥空实现，以及路线身份观察字段。')
 [void]$sb.AppendLine('        public static string TestBundledPathFile = "";')
+[void]$sb.AppendLine('        public static string TestBundledNarrowFile = "";')
 [void]$sb.AppendLine('        public static CachedPath? TestLastMatchedRoute;')
 [void]$sb.AppendLine('        public static bool TestLastMatchedReversed;')
 [void]$sb.AppendLine('        static string BundledPathFile => TestBundledPathFile;')
-[void]$sb.AppendLine('        static string BundledNarrowFile => Path.Combine(Path.GetTempPath(), "routecheck-no-narrow.json");')
-[void]$sb.AppendLine('        static List<(string map, string label, bool silent, float goalAboveZ, List<FVector> pts)> ParseNarrowFile(string filePath) => new();')
+[void]$sb.AppendLine('        static string BundledNarrowFile => TestBundledNarrowFile;')
+[void]$sb.AppendLine('        static List<(string map, string label, bool silent, float goalAboveZ, List<FVector> pts)> ParseNarrowFile(string filePath)')
+[void]$sb.AppendLine('        {')
+[void]$sb.AppendLine('            TestObservations.NarrowParseCount++;')
+[void]$sb.AppendLine('            TestObservations.Sequence.Add("narrow-parse");')
+[void]$sb.AppendLine('            TestObservations.NarrowSawRouteCount = _bundledPaths.Count;')
+[void]$sb.AppendLine('            if (TestObservations.NarrowThrow) throw new IOException("RouteCheck narrow test failure");')
+[void]$sb.AppendLine('            return new();')
+[void]$sb.AppendLine('        }')
 [void]$sb.AppendLine('')
-[void]$sb.AppendLine('        // 以下方法逐字提取自正式源码 RouteFollower.cs（按方法名与完整签名定位）。')
+[void]$sb.AppendLine('        // 以下成员逐字提取自 RouteFollower.cs / RouteFollower.Matching.cs（按名称与完整签名定位，重复定义即失败）；')
+[void]$sb.AppendLine('        // ParsePathFile 为单行转发，实际读取实现由 RouteCheck.csproj 链接 BundledPathReader.cs。')
 [void]$sb.AppendLine($parsePathFile)
 [void]$sb.AppendLine('')
 [void]$sb.AppendLine($tryCacheRoute)
@@ -357,15 +456,39 @@ $sb = New-Object System.Text.StringBuilder
 [void]$sb.AppendLine($loadMethod)
 [void]$sb.AppendLine('    }')
 [void]$sb.AppendLine('')
+[void]$sb.AppendLine('    internal static class TestObservations')
+[void]$sb.AppendLine('    {')
+[void]$sb.AppendLine('        public static readonly List<string> Logs = new();')
+[void]$sb.AppendLine('        public static readonly List<string> Sequence = new();')
+[void]$sb.AppendLine('        public static int NarrowParseCount;')
+[void]$sb.AppendLine('        public static int NarrowSetLinesCount;')
+[void]$sb.AppendLine('        public static int NarrowSawRouteCount;')
+[void]$sb.AppendLine('        public static bool NarrowThrow;')
+[void]$sb.AppendLine('')
+[void]$sb.AppendLine('        public static void Reset()')
+[void]$sb.AppendLine('        {')
+[void]$sb.AppendLine('            Logs.Clear();')
+[void]$sb.AppendLine('            Sequence.Clear();')
+[void]$sb.AppendLine('            NarrowParseCount = 0;')
+[void]$sb.AppendLine('            NarrowSetLinesCount = 0;')
+[void]$sb.AppendLine('            NarrowSawRouteCount = 0;')
+[void]$sb.AppendLine('            NarrowThrow = false;')
+[void]$sb.AppendLine('        }')
+[void]$sb.AppendLine('    }')
+[void]$sb.AppendLine('')
 [void]$sb.AppendLine('    internal static class A11yLog')
 [void]$sb.AppendLine('    {')
-[void]$sb.AppendLine('        public static void Info(string message) { }')
-[void]$sb.AppendLine('        public static void Warning(string message) { }')
+[void]$sb.AppendLine('        public static void Info(string message) { TestObservations.Logs.Add(message); }')
+[void]$sb.AppendLine('        public static void Warning(string message) { TestObservations.Logs.Add(message); }')
 [void]$sb.AppendLine('    }')
 [void]$sb.AppendLine('')
 [void]$sb.AppendLine('    internal static class NarrowCenterline')
 [void]$sb.AppendLine('    {')
-[void]$sb.AppendLine('        public static void SetLines(List<(string map, string label, bool silent, float goalAboveZ, List<FVector> pts)>? lines) { }')
+[void]$sb.AppendLine('        public static void SetLines(List<(string map, string label, bool silent, float goalAboveZ, List<FVector> pts)>? lines)')
+[void]$sb.AppendLine('        {')
+[void]$sb.AppendLine('            TestObservations.NarrowSetLinesCount++;')
+[void]$sb.AppendLine('            TestObservations.Sequence.Add("narrow-set-lines");')
+[void]$sb.AppendLine('        }')
 [void]$sb.AppendLine('    }')
 [void]$sb.AppendLine('}')
 [void]$sb.AppendLine('#pragma warning restore')
@@ -375,16 +498,27 @@ if (-not (Test-Path -LiteralPath $outDir -PathType Container)) {
 }
 [System.IO.File]::WriteAllText($outFile, $sb.ToString(), $utf8)
 
-# 记录来源文件哈希与提取清单，便于报告核对。
-$rfHash = (Get-FileHash -LiteralPath $rfPath -Algorithm SHA256).Hash
-$adHash = (Get-FileHash -LiteralPath $adPath -Algorithm SHA256).Hash
+# 记录来源文件哈希与提取清单，便于报告核对。当前离线环境可能没有
+# Get-FileHash cmdlet，直接使用 .NET SHA256，和其他检查工具保持一致。
+$sha256 = [System.Security.Cryptography.SHA256]::Create()
+try {
+    $rfHash = ([BitConverter]::ToString($sha256.ComputeHash([System.IO.File]::ReadAllBytes($rfPath)))).Replace('-', '')
+    $matchingHash = ([BitConverter]::ToString($sha256.ComputeHash([System.IO.File]::ReadAllBytes($matchingPath)))).Replace('-', '')
+    $adHash = ([BitConverter]::ToString($sha256.ComputeHash([System.IO.File]::ReadAllBytes($adPath)))).Replace('-', '')
+    $readerHash = ([BitConverter]::ToString($sha256.ComputeHash([System.IO.File]::ReadAllBytes($readerPath)))).Replace('-', '')
+}
+finally {
+    $sha256.Dispose()
+}
 $manifest = New-Object System.Text.StringBuilder
 [void]$manifest.AppendLine('RouteCheck 源码提取清单')
 [void]$manifest.AppendLine('生成时间：' + (Get-Date).ToString('yyyy-MM-dd HH:mm:ss'))
 [void]$manifest.AppendLine('来源：' + $rfLabel + ' SHA256=' + $rfHash)
+[void]$manifest.AppendLine('来源：' + $matchingLabel + ' SHA256=' + $matchingHash)
 [void]$manifest.AppendLine('来源：' + $adLabel + ' SHA256=' + $adHash)
+[void]$manifest.AppendLine('来源（链接编译，不复制实现）：' + $readerLabel + ' SHA256=' + $readerHash)
 [void]$manifest.AppendLine('提取成员：')
-[void]$manifest.AppendLine('  类 RouteFollower（仅签名存在性校验，不整体编译）')
+[void]$manifest.AppendLine('  类 RouteFollower（RouteFollower.cs 与 RouteFollower.Matching.cs 均为 partial；仅签名存在性校验，不整体编译）')
 [void]$manifest.AppendLine('  类 RouteFollower.CachedPath')
 [void]$manifest.AppendLine('  字段 RouteFollower._bundledPaths')
 [void]$manifest.AppendLine('  字段 RouteFollower._bundledLoaded')
@@ -392,7 +526,7 @@ $manifest = New-Object System.Text.StringBuilder
 [void]$manifest.AppendLine('  常量 RouteFollower.CacheMatchZCm')
 [void]$manifest.AppendLine('  常量 RouteFollower.CacheGateRatio')
 [void]$manifest.AppendLine('  常量 RouteFollower.CacheMinGateCm')
-[void]$manifest.AppendLine('  方法 RouteFollower.ParsePathFile(string filePath)')
+[void]$manifest.AppendLine('  方法 RouteFollower.ParsePathFile(string filePath)（保留同名同签名，单行转发到 BundledPathReader.ParsePathFile）')
 [void]$manifest.AppendLine('  方法 RouteFollower.TryCacheRoute(FVector origin, FVector goal, out List<FVector> path)')
 [void]$manifest.AppendLine('  方法 RouteFollower.EndpointHit(FVector a, FVector b)')
 [void]$manifest.AppendLine('  方法 RouteFollower.EndpointHit(FVector a, FVector b, float gateCm)')
@@ -402,8 +536,9 @@ $manifest = New-Object System.Text.StringBuilder
 [void]$manifest.AppendLine('  方法 RouteFollower.LoadBundledPaths()（提取并编译真实方法体：ParsePathFile(BundledPathFile) 的结果紧接着 AddRange 到 _bundledPaths；工具真实调用它）')
 [void]$manifest.AppendLine('  TryCacheRoute 选择结果观察：在 path 赋值前记录 TestLastMatchedRoute / TestLastMatchedReversed（不改选择逻辑）')
 [void]$manifest.AppendLine('  类 AreasData.JsonParser')
+[void]$manifest.AppendLine('  类 RouteFollower.BundledPathReader（从 BundledPathReader.cs 链接编译，实际读取实现，非复制代码）')
 [void]$manifest.AppendLine('校验结果：通过')
 [System.IO.File]::WriteAllText($manifestFile, $manifest.ToString(), $utf8)
 
-Write-Host "RouteCheck 源码提取成功：RouteFollower.ParsePathFile / TryCacheRoute / EndpointHit / EndpointGateCm / DistanceCm / Num，AreasData.JsonParser"
+Write-Host "RouteCheck 源码提取成功：RouteFollower.ParsePathFile（转发）→ BundledPathReader.ParsePathFile / TryCacheRoute / EndpointHit / EndpointGateCm / DistanceCm / Num，AreasData.JsonParser"
 Write-Host "  已生成 $outFile"

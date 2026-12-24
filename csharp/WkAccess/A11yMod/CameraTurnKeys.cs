@@ -1,8 +1,8 @@
 using System.Diagnostics;
-using System.Runtime.InteropServices;
 using System.Threading;
 using WkAccess.A11y;
 using WkAccess.A11y.UE;
+using WkAccess.A11yMod.Features.Control;
 using WkAccess.BM;
 using WkAccess.BM.Locale;
 using WkAccess.BM.Navigation;
@@ -294,6 +294,8 @@ internal static class CameraTurnKeys
     static Action? _afterAction;
     static long _afterDueMs;
 
+    static int _session;
+
     public static void Start()
     {
         if (_running) return;
@@ -311,13 +313,18 @@ internal static class CameraTurnKeys
         AutoPath.ResetRuntime();   // 自动转视角（2026-10-24）：热重载/重进游戏不复用上一次的"接管/退出"状态
         // 2026-10-12 §4.1：不再起线程——登记到"游戏每帧泵"上，按 30ms 节流（原来是 30ms 空转线程）。
         // 没按键时这一拍只做一次布尔判断（与旧版"醒来发现没事干就睡回去"等价，但不占线程）。
-        _tickEntry = GameFrameTick.Register("[镜头键] 方向键转镜头（30ms）", PollMs, TickFromHook);
+        int session = unchecked(++_session);
+        _tickEntry = GameFrameTick.Register("[镜头键] 方向键转镜头（30ms）", PollMs, () =>
+        {
+            if (_running && session == _session) TickFromHook();
+        });
         A11yLog.Info("[镜头键] ✅ 启动（游戏内战斗主界面：← → 左右转镜头，↑ ↓ 抬头低头，按住连续转）");
     }
 
     public static void Stop()
     {
         _running = false;
+        global::WkAccess.BM.Features.Control.ControlLockAttemptToken.Shared.Cancel();
         GameFrameTick.Unregister(_tickEntry);   // 2026-10-12 §4.1：从每帧泵上摘掉
         _tickEntry = null;
         _burst = false;   // 镜头输入是每拍现加的，停轮询即可，不需要"补松开"
@@ -396,9 +403,6 @@ internal static class CameraTurnKeys
     {
         try
         {
-            // 自动转视角（2026-10-24）：分号键也是"玩家自己转镜头"的一次（计划 §三），
-            // 先让它退场，免得回中转到一半又被拽回信标方向（两个写镜头的东西不并存）。
-            AutoPath.NotePlayerTurnedCamera("按了视角回中");
             // 自动转向（锁怪补救）正在进行：让它转完，别两个动作抢镜头
             if (_seekTarget != null)
             {
@@ -438,6 +442,8 @@ internal static class CameraTurnKeys
                 return;
             }
 
+            // 确认能开始回中后再交还镜头。拒绝的请求不应改变自动转向。
+            AutoPath.NotePlayerTurnedCamera("按了视角回中");
             EndBurst();                       // 手还按着方向键就先把那一轮结账
             _noRecenterWarned = false;
 
@@ -710,31 +716,17 @@ internal static class CameraTurnKeys
             // 位置在这里、在方向键之前：它平时是"没人按键"的那一路，只有玩家真按了方向键才让位。
             // 上面的视角回中与自动转向**优先于它**：那两个是"玩家刚按的那一下"和"锁怪补救"，
             // 都是一次性动作，等它们做完再回来跟信标。
-            if (AutoPath.Armed)
-            {
-                if (AnyArrowDown())
-                {
-                    // 第 9 条：玩家自己按方向键 = 交还控制（静默退出），下面照常替他转这一下
-                    AutoPath.NotePlayerTurnedCamera("按了方向键");
-                }
-                else if (!Allowed(out _, CameraUser.AutoPath))
-                {
-                    // 页面/开关挡着（菜单、CG、窗口不在前台…）：这一拍**不写镜头，但不算退出**——
-                    // 只有战斗/原生锁定/玩家转镜头才退，玩家关掉菜单回来它接着跟。
-                }
-                else
-                {
-                    var apPc = WkUtils.GetPlayerController() as APlayerController;
-                    var apPawn = WkUtils.GetControlledPawn();
-                    // Step 返回 false = 它没东西可跟（信标没响/锚点太旧）：落到下面"没按方向键就收工"
-                    if (apPc != null && apPawn != null && AutoPath.Step(apPc, apPawn)) return;
-                }
-            }
-
             bool left = KeyDown(VK_LEFT), right = KeyDown(VK_RIGHT);
             bool up = KeyDown(VK_UP), down = KeyDown(VK_DOWN);
+            bool manual = left || right || up || down;
+            if (!manual && AutoPath.Armed && Allowed(out _, CameraUser.AutoPath))
+            {
+                var apPc = WkUtils.GetPlayerController() as APlayerController;
+                var apPawn = WkUtils.GetControlledPawn();
+                if (apPc != null && apPawn != null && AutoPath.Step(apPc, apPawn)) return;
+            }
 
-            if (!left && !right && !up && !down) { EndBurst(); return; }   // 松手：结账
+            if (!manual) { EndBurst(); return; }   // 松手：结账
 
             if (!Allowed(out string why))
             {
@@ -761,6 +753,8 @@ internal static class CameraTurnKeys
                 return;
             }
             _noControllerWarned = false;
+            // 门禁和设备均有效才算手动接管。战斗暂停期间也要记住这次选择。
+            AutoPath.NotePlayerTurnedCamera("按了方向键");
 
             long nowMs = Clock.ElapsedMilliseconds;
             if (!_burst)
@@ -964,8 +958,9 @@ internal static class CameraTurnKeys
 
     static bool KeyDown(int vk)
     {
-        try { return (GetAsyncKeyState(vk) & 0x8000) != 0; }
-        catch { return false; }
+        // 2026-12-24（模块化重构·Control 第三步）：设备读法搬到 ControlCameraInput（唯一 P/Invoke 口），
+        // 判据「最高位 = 按下、读不到按没按」与原来逐字一致；离线验证可整体替换这条边界。
+        return ControlCameraInput.IsKeyDown(vk);
     }
 
     /// <summary>短句播报（回中/锁定中这种即时确认，打断当前那句——用户 2026-10-23 要的是"按下就有回应"）。</summary>
@@ -1023,6 +1018,4 @@ internal static class CameraTurnKeys
         return sb.ToString();
     }
 
-    [DllImport("user32.dll")]
-    static extern short GetAsyncKeyState(int vKey);
 }

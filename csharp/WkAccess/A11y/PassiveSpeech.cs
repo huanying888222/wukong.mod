@@ -4,6 +4,13 @@ using System.Threading;
 
 namespace WkAccess.A11y;
 
+/// <summary>一次被动队列提交的引用身份凭据。凭据只按引用相等认归属，不写入朗读文本、不进入复查记录；
+/// 需要精确撤回的调用方（当前是片尾直连逐行）每行创建一个新实例。</summary>
+public sealed class SpeechTicket
+{
+    // 只按引用身份认归属；没有文本、来源或序号，避免被误当作可比较的内容键。
+}
+
 /// <summary>
 /// 被动播报协调（2026-10-07，用户拍板的"路线 B"）。
 ///
@@ -42,28 +49,54 @@ public static class PassiveSpeech
 {
     const string Prefix = "[被动播报]";
 
-    static readonly object _lock = new();
-    static readonly List<string> _queue = new();
-    static readonly AutoResetEvent _wake = new(false);
+    readonly struct QueuedSpeech
+    {
+        public readonly string Text;
+        public readonly SpeechTicket? Ticket;
+        public QueuedSpeech(string text, SpeechTicket? ticket) { Text = text; Ticket = ticket; }
+    }
 
-    static volatile bool _alive = true;
-    static bool _probeStarted;        // 后台探测线程是否已起（一个程序集只起一次）
+    static readonly object _lock = new();
+    // 文本与凭据放在同一个复合项里，入队、出队、精确撤回都在 _lock 内按这两项一起处理。
+    static readonly List<QueuedSpeech> _queue = new();
+    // 一次 Init 到 DeInit 共用一个对象。旧线程、定时器及已投递的任务只认各自那一轮。
+    internal sealed class Session
+    {
+        internal volatile bool Alive = true;
+        internal readonly AutoResetEvent Wake = new(false);
+        internal bool ProbeStarted;
+        internal int NoMarkStreak;
+        internal bool MarkEverWorked;
+        internal bool RetrySavedLogged;
+    }
+
+    static volatile Session _current = new();
+    internal static Session Current => _current;
+    internal static bool IsStopped => !_current.Alive;
     static Timer? _watchdog;
+
+    internal static void Start()
+    {
+        lock (_lock)
+        {
+            if (_current.Alive) return; // 重复初始化不清空在播内容，也不启动第二个线程
+            _held = _inFlight = _interrupted = false;
+            _inFlightText = _interruptReason = "";
+            _current = new Session();
+        }
+    }
 
     /// <summary>击败横幅占用期（2026-10-17，见 <see cref="BannerHold"/>）：本通道一条都不开。
     /// 必堵这里：本通道是**绕过 <see cref="A11yTolk.Speak"/> 直接对 NVDA 开口**的，
     /// 不堵它，横幅念到一半就会被一条掉落/战斗追踪掐掉（那是最典型的"横幅被抢"）。
     /// 放行由 <see cref="SetBannerHold"/> 负责，即时唤醒，不靠轮询发现。</summary>
-    static volatile bool _held;
+    static bool _held;                // 与取队列、卸载一起受 _lock 保护
 
     static bool _inFlight;            // 有一条被动播报正占着喇叭（直连通道里）
     static int _inFlightAt;           // 它是什么时候开口的（TickCount，看门狗/问话用）
     static string _inFlightText = ""; // 它是什么（给估算兜底 + 日志）
     static bool _interrupted;         // 这条占着喇叭期间，有没有主动播报来抢断
     static string _interruptReason = "";   // 抢断来自谁（只用于日志措辞：按键播报／击败横幅）
-    static int _noMarkStreak;         // 连续"哨子没响且无抢断"的次数
-    static bool _markEverWorked;      // 第一句由哨子确认（打一条 Info 给实机核对）
-    static bool _retrySavedLogged;    // "重发救回一句"是否已经打过 Info（每局最多一条）
 
     /// <summary>被动播报现在是否占着喇叭（正在念，或压着还没念）。给别的模块问话用，
     /// 例如 <see cref="WkAccess.BM.UI.ChapterAwardAnnouncer"/> 用它判断"摘要念完没有"
@@ -102,14 +135,19 @@ public static class PassiveSpeech
     /// 会带上哨子保护并与其他被动播报排队。任何一条走不通都自动退回 Tolk，调用方不用管。
     /// 线程不限（内部只做入队 + 唤醒）。
     /// </summary>
-    public static void Announce(string text)
+    public static void Announce(string text) => Announce(text, null);
+
+    /// <summary>带凭据的被动播报入口；普通来源仍走上面的单文本入口（凭据为空）。</summary>
+    public static void Announce(string text, SpeechTicket? ticket)
     {
-        if (!_alive || string.IsNullOrEmpty(text)) return;
+        var session = Current;
+        if (!session.Alive || string.IsNullOrEmpty(text)) return;
 
         // 静音闸（设置菜单开着）一律交回 Tolk：那一条留痕（"🔇 静音闸挡下"）只在它那儿，
         // 别在两处各写一份口径。
         if (A11yTolk.Suppressed)
         {
+            if (!session.Alive) return;
             A11yTolk.Speak(text, interrupt: true);
             return;
         }
@@ -117,17 +155,27 @@ public static class PassiveSpeech
         bool nvda = A11yTolk.IsNvdaReader();
         if (nvda && NvdaDirect.DirectOn)
         {
-            lock (_lock) _queue.Add(text);
-            _wake.Set();
-            return;
+            lock (_lock)
+            {
+                if (!session.Alive) return;   // 判断读屏期间可能已经开始卸载
+                // 重启时桥可能已可用，确保本轮确有消费者。降级与入队共用这把锁。
+                if (NvdaDirect.DirectOn)
+                {
+                    StartWorker(session);
+                    _queue.Add(new QueuedSpeech(text, ticket));
+                    session.Wake.Set();
+                    return;
+                }
+            }
         }
 
         // 今天那条路：没读屏 / 别家读屏 / 老 NVDA / 探测还没跑完 / 直连已停用
+        if (!session.Alive) return;
         A11yTolk.Speak(text, interrupt: true);
 
         // 第一次遇到被动播报（且读屏确实是 NVDA）→ 把能力探测丢到后台线程去，别占游戏线程；
         // 从**下一次**被动播报起走直连。探测结论见 NvdaDirect 那行「直连通道探测：…」日志。
-        if (nvda && !_probeStarted) StartWorker();
+        if (nvda) StartWorker(session);
     }
 
     /// <summary>主动播报要抢断了（<see cref="A11yTolk.Speak"/> 里 interrupt:true 时调用）。
@@ -155,13 +203,18 @@ public static class PassiveSpeech
     }
 
     /// <summary>击败横幅占用闸（2026-10-17，见 <see cref="BannerHold"/>）：开＝本通道一条都不开；
-    /// 关＝立刻唤醒后台线程继续（<c>_wake.Set()</c>，不是等下一轮 500 毫秒兜底）。</summary>
+    /// 关＝立刻唤醒后台线程继续（<c>Wake.Set()</c>，不是等下一轮 500 毫秒兜底）。</summary>
     public static void SetBannerHold(bool on)
     {
-        _held = on;
+        var session = Current;
+        lock (_lock)
+        {
+            if (!session.Alive) return;   // 旧横幅可能已通过代次检查，直到卸载中才来放行
+            _held = on;
+        }
         if (!on)
         {
-            try { _wake.Set(); } catch { }
+            try { session.Wake.Set(); } catch { }
         }
     }
 
@@ -170,70 +223,139 @@ public static class PassiveSpeech
     /// 就先踢一脚——本局那次仍走退化路线（页面收起），下一次横幅就能吃到哨子。</summary>
     public static void EnsureDirectProbe()
     {
-        if (!_alive) return;
-        StartWorker();
+        StartWorker(Current);
     }
 
-    /// <summary>把**还没开口**的一条撤掉（按文本全等，只撤一条）。
-    /// <para>用途（2026-11-08 片尾报幕）：报幕那边一句一条地喂，收到"片尾结束了"就收工——
-    /// 但工作线程可能还没把最后那条取走，它会在收工之后自己冒出来。收工前按原文撤一次即可；
-    /// 已经在念的那条不受影响（那边由 <c>Tolk_Silence</c> 掐断）。</para>
-    /// <para>不做成"清空整个队列"：这个队列里可能还压着别处的被动播报（掉落/成就），
-    /// 别为了关片尾把别人的话一起吞了。</para></summary>
+    /// <summary>兼容旧调用方的按文本撤回：只撤一条同文，不能区分来源或批次。
+    /// 当前片尾已不再使用这条路径，改用 <see cref="TryRemoveQueued(SpeechTicket)"/> 按凭据精确撤回。</summary>
     public static bool TryRemoveQueued(string text)
     {
         if (string.IsNullOrEmpty(text)) return false;
-        try { lock (_lock) return _queue.Remove(text); }
+        try
+        {
+            lock (_lock)
+            {
+                for (int i = 0; i < _queue.Count; i++)
+                {
+                    if (string.Equals(_queue[i].Text, text, StringComparison.Ordinal))
+                    {
+                        _queue.RemoveAt(i);
+                        return true;
+                    }
+                }
+                return false;
+            }
+        }
         catch { return false; }
     }
 
-    /// <summary>热重载/卸载（ModMain.DeInit 调用）：旧程序集不再开口。记录文件不动。</summary>
+    /// <summary>只查询这次提交是否仍在排队。工作线程已取走的消息不再属于待播队列。</summary>
+    internal static bool IsQueued(SpeechTicket? ticket)
+    {
+        if (ticket == null) return false;
+        lock (_lock)
+        {
+            foreach (var item in _queue)
+                if (ReferenceEquals(item.Ticket, ticket)) return true;
+            return false;
+        }
+    }
+
+    /// <summary>把**还没开口**的一条撤掉（只按本次提交的凭据引用身份，只撤一条）。
+    /// <para>用途（2026-11-08 片尾报幕）：报幕那边一句一条地喂，收到"片尾结束了"就收工——
+    /// 但工作线程可能还没把最后那条取走，它会在收工之后自己冒出来。收工前按凭据精确撤一次；
+    /// 已经在念的那条不受影响（那边由 <c>Tolk_Silence</c> 掐断）。
+    /// 只删除队列里凭据引用相等的那一项；无凭据、已不存在、重复撤回、备用通道行都安全落空。</para>
+    /// <para>不做成"清空整个队列"：这个队列里可能还压着别处的被动播报（掉落/成就），
+    /// 别为了关片尾把别人的话一起吞了。</para></summary>
+    public static bool TryRemoveQueued(SpeechTicket? ticket)
+    {
+        if (ticket == null) return false;
+        try
+        {
+            lock (_lock)
+            {
+                for (int i = 0; i < _queue.Count; i++)
+                {
+                    if (ReferenceEquals(_queue[i].Ticket, ticket))
+                    {
+                        _queue.RemoveAt(i);
+                        return true;
+                    }
+                }
+                return false;
+            }
+        }
+        catch { return false; }
+    }
+
+    /// <summary>卸载的第一步。停止收发与清队列在同一把锁内完成，不等读屏返回。</summary>
+    internal static void BeginStop()
+    {
+        lock (_lock)
+        {
+            _current.Alive = false;
+            _queue.Clear();
+            _inFlight = false;
+            _inFlightText = "";
+            _current.Wake.Set();
+        }
+    }
+
+    /// <summary>单独调用也能停播。即使已提前停收，仍须释放看门狗和原生回调。</summary>
     public static void Stop()
     {
-        _alive = false;
-        try { _watchdog?.Dispose(); } catch { }
-        _watchdog = null;
-        lock (_lock) _queue.Clear();
-        try { _wake.Set(); } catch { }      // 让后台线程立刻醒来看见 _alive=false 收工
+        BeginStop();
+        Timer? watchdog;
+        lock (_lock)
+        {
+            watchdog = _watchdog;
+            _watchdog = null;
+        }
+        try { watchdog?.Dispose(); } catch { }
         NvdaDirect.ClearCallback();         // 别让哨子还回调旧程序集（每次开口都会重注册，清掉无害）
     }
 
     // ── 后台线程 ────────────────────────────────────────────────────────
 
-    static void StartWorker()
+    static void StartWorker(Session session)
     {
         lock (_lock)
         {
-            if (_probeStarted) return;
-            _probeStarted = true;
+            if (!session.Alive || session.ProbeStarted) return;
+            session.ProbeStarted = true;
             // 不存字段：线程在跑的时候由运行时保活，存着反而落一个"只赋不读"的字段
-            var t = new Thread(WorkerLoop) { IsBackground = true };
+            var t = new Thread(() => WorkerLoop(session)) { IsBackground = true };
             try { t.Name = "WkAccess.PassiveSpeech"; } catch { }
             t.Start();
         }
     }
 
-    static void WorkerLoop()
+    static void WorkerLoop(Session session)
     {
+        if (!session.Alive) return;
         try { NvdaDirect.Probe(); }
         catch { }
         if (!NvdaDirect.DirectOn) return;    // 探测不过 → 线程收工，之后一切照 Tolk（Announce 已经这么走了）
 
-        try { _watchdog = new Timer(WatchdogTick, null, 1000, 1000); } catch { }
-
-        while (_alive && NvdaDirect.DirectOn)
+        lock (_lock)
         {
-            // 击败横幅占用期（2026-10-17）：一条都不开——开新句会把横幅掐掉。
-            // 放行时 SetBannerHold(false) 会 _wake.Set()，这里是即时醒来；500 毫秒只是原有兜底。
-            if (_held) { _wake.WaitOne(500); continue; }
+            if (!session.Alive) return;    // 探测可能在 Stop 返回后才结束
+            try { _watchdog = new Timer(WatchdogTick, session, 1000, 1000); } catch { }
+        }
 
+        while (session.Alive && NvdaDirect.DirectOn)
+        {
             string? text;
             lock (_lock)
             {
-                if (_queue.Count > 0)
+                // 循环条件检查后可能刚好开始卸载。取消息和判断横幅占用必须一起做。
+                if (!session.Alive) return;
+                if (!_held && _queue.Count > 0)
                 {
-                    text = _queue[0];
+                    var item = _queue[0];
                     _queue.RemoveAt(0);
+                    text = item.Text;
                     _inFlight = true;
                     _inFlightAt = Environment.TickCount;
                     _inFlightText = text;
@@ -250,31 +372,48 @@ public static class PassiveSpeech
 
             if (text == null)
             {
-                _wake.WaitOne(500);   // 空闲：等唤醒（500ms 兜底轮询，丢一次唤醒也不会卡住）
+                session.Wake.WaitOne(500);   // 空闲或横幅占用，入队、放行和卸载都会唤醒
                 continue;
             }
 
-            try { SpeakOne(text); }
+            try { SpeakOne(session, text); }
             catch (Exception e)
             {
                 A11yLog.Warning($"{Prefix} 直连开口异常：{e.GetType().Name}: {e.Message}");
-                Degrade("开口异常");
+                Degrade(session, "开口异常");
             }
             finally
             {
-                lock (_lock) { _inFlight = false; _inFlightText = ""; }
-                // 2026-10-08：这一条念完之后通道空了 → 通知"念完了"（事件式，替代反复问 IsSpeaking）
                 bool idle;
-                lock (_lock) idle = _queue.Count == 0;
-                if (idle) NotifyIdle();
+                lock (_lock)
+                {
+                    if (session.Alive)
+                    {
+                        _inFlight = false;
+                        _inFlightText = "";
+                    }
+                    idle = session.Alive && _queue.Count == 0;
+                }
+                if (idle) NotifyIdle(session);
             }
         }
     }
 
     /// <summary>说一条（阻塞到哨子响/被掐断/通道报错）。**只在后台线程上调用。**</summary>
-    static void SpeakOne(string text)
+    static void SpeakOne(Session session, string text)
     {
-        var r = NvdaDirect.SpeakWithEndMark(text, out int elapsed, out int err, out int attempts);
+        // 入队时查过静音，但真正开口前设置菜单可能已经打开。旧的 Tolk 路径在放行时会
+        // 再查一次静音并留痕；直连路线必须同样在**开口这一拍**再查，而且这一条已经
+        // 入队，不能再交回 Tolk（否则菜单关闭后会突然补念旧引导）。这里直接丢弃这一条。
+        if (A11yTolk.Suppressed)
+        {
+            A11yLog.Info($"{Prefix} 🔇 静音闸挡下（设置菜单开着，未出声）: \"{Head(text)}\"");
+            return;
+        }
+
+        if (!session.Alive) return;   // 取出后也可能卸载。同步读屏可能阻塞，不能持队列锁调用。
+        var r = NvdaDirect.SpeakWithEndMark(text, out int elapsed, out int err, out int attempts, () => session.Alive);
+        if (!session.Alive) return;
         bool interrupted;
         string why;
         lock (_lock) { interrupted = _interrupted; why = _interruptReason.Length != 0 ? _interruptReason : "按键播报"; }
@@ -282,10 +421,10 @@ public static class PassiveSpeech
         switch (r)
         {
             case NvdaDirect.SpeakResult.Marked:
-                _noMarkStreak = 0;
-                if (!_markEverWorked)
+                session.NoMarkStreak = 0;
+                if (!session.MarkEverWorked)
                 {
-                    _markEverWorked = true;
+                    session.MarkEverWorked = true;
                     // 这一行是"哨子真的在工作"的实机证据，特意留 Info
                     A11yLog.Info($"{Prefix} ✅ 哨子通道打通：第一句被动播报由哨子确认念完（{elapsed}ms）: \"{Head(text)}\"");
                 }
@@ -295,9 +434,9 @@ public static class PassiveSpeech
                 }
                 // 重发救回来的那一句也留一条 Info（每局最多一条）：这是"1223 不再弄死通道"的实机证据。
                 // 平时念完只记 Debug（文件日志门槛 Info），所以默认看不见——这条要特意看得见。
-                if (attempts > 1 && !_retrySavedLogged)
+                if (attempts > 1 && !session.RetrySavedLogged)
                 {
-                    _retrySavedLogged = true;
+                    session.RetrySavedLogged = true;
                     A11yLog.Info($"{Prefix} ✅ 重发救回一句：开口前被掐（1223），第 {attempts} 次开口念完（{elapsed}ms）: \"{Head(text)}\"");
                 }
                 break;
@@ -306,15 +445,15 @@ public static class PassiveSpeech
                 if (interrupted)
                 {
                     A11yLog.Info($"{Prefix} ⚡被动播报被{why}掐断（哨子没响，期间有抢断）: \"{Head(text)}\"");
-                    _noMarkStreak = 0;
+                    session.NoMarkStreak = 0;
                     break;
                 }
                 bool? still = NvdaDirect.StillSpeaking();
-                _noMarkStreak++;
+                session.NoMarkStreak++;
                 A11yLog.Warning($"{Prefix} 哨子没响，期间也没有抢断"
                                 + (still == null ? "" : still.Value ? "，且 NVDA 仍在朗读（「同步返回＝念完」这个前提不成立）" : "，NVDA 已不在朗读")
-                                + $": \"{Head(text)}\"（连续 {_noMarkStreak} 次）");
-                if (still == true || _noMarkStreak >= NoMarkStreakLimit) Degrade("哨子不回调");
+                                + $": \"{Head(text)}\"（连续 {session.NoMarkStreak} 次）");
+                if (still == true || session.NoMarkStreak >= NoMarkStreakLimit) Degrade(session, "哨子不回调");
                 break;
 
             // 1223：这一句**在开口前**被 cancelSpeech 掐掉了，一个字都没念出来。NvdaDirect
@@ -322,17 +461,34 @@ public static class PassiveSpeech
             // 静默丢失——第一次实机就是这么丢掉「等级提升，灵光点 +1」的）；② **通道照旧用**，
             // 绝不因为"这一句黄了"停掉整条腿（2026-10-07 实机教训，见 NvdaDirect.ErrorCancelled）。
             case NvdaDirect.SpeakResult.Cancelled:
-                _noMarkStreak = 0;
+                if (!session.Alive) return;   // 卸载取消的直连不再安排备用播报
+                session.NoMarkStreak = 0;
+                if (interrupted)
+                {
+                    A11yLog.Info($"{Prefix} ⚡这一句在开口前被{why}掐掉（返回码 {err}，重发 {attempts} 次都没成）→ 按主动打断处理，不补播: \"{Head(text)}\"");
+                    break;
+                }
                 A11yLog.Warning($"{Prefix} ⚡这一句在开口前被掐掉（返回码 {err}，重发 {attempts} 次都没成"
-                                + (interrupted ? $"，期间有{why}抢断" : "")
                                 + $"）→ 这一句改走 Tolk，哨子通道继续用: \"{Head(text)}\"");
-                SpeakViaTolk(text);
+                SpeakViaTolk(session, text);
                 break;
 
             case NvdaDirect.SpeakResult.Failed:
+                if (interrupted)
+                {
+                    A11yLog.Info($"{Prefix} ⚡直连开口失败时这句已被{why}掐断（返回码 {err}"
+                                + (err == 1717 ? " = RPC_S_UNKNOWN_IF" : "")
+                                + "）→ 按主动打断处理，不补播: \"" + Head(text) + "\"");
+                    session.NoMarkStreak = 0;
+                    break;
+                }
                 A11yLog.Warning($"{Prefix} 直连开口失败（返回码 {err}"
-                                + (err == 1717 ? " = RPC_S_UNKNOWN_IF" : "") + $"）: \"{Head(text)}\"");
-                Degrade($"返回码 {err}");
+                                + (err == 1717 ? " = RPC_S_UNKNOWN_IF" : "")
+                                + $"）→ 当前句改走 Tolk: \"{Head(text)}\"");
+                // 当前句已经从队列取出，Degrade 看不到它。必须先排到 Tolk，
+                // 再由 Degrade 按原顺序补念剩余队列，避免当前句漏读或排到后句之后。
+                SpeakViaTolk(session, text);
+                Degrade(session, $"返回码 {err}");
                 break;
         }
     }
@@ -346,34 +502,36 @@ public static class PassiveSpeech
     const int NoMarkStreakLimit = 3;
 
     /// <summary>停用直连并把手头压着的那些用 Tolk 老路补念一遍。绝不静默丢播报。</summary>
-    static void Degrade(string reason)
+    static void Degrade(Session session, string reason)
     {
         List<string> leftover;
         lock (_lock)
         {
-            if (!_alive) return;
-            leftover = new List<string>(_queue);
+            if (!session.Alive) return;
+            NvdaDirect.Disable(reason); // 仅更新托管开关，不调用原生接口
+            leftover = new List<string>(_queue.Count);
+            foreach (var item in _queue) leftover.Add(item.Text);
             _queue.Clear();
         }
-        NvdaDirect.Disable(reason);   // 不动原生回调槽：可能正有一条同步调用在里面，注销回调有风险
         A11yLog.Warning($"{Prefix} ⚠ 哨子通道停用（{reason}）：被动播报退回 Tolk 老路，"
                         + "＝回到改动前的行为（不再有哨子保护，也不会更差）");
         if (leftover.Count > 0)
         {
             var text = string.Join("。", leftover);
             A11yLog.Info($"{Prefix} 退回老路补念压着的 {leftover.Count} 条: \"{Head(text)}\"");
-            SpeakViaTolk(text);
+            SpeakViaTolk(session, text);
         }
     }
 
     /// <summary>看门狗：哨子和"同步返回"都没来 → 认定卡住。
     /// 官方变更日志记过这个坑（#20220：speechCanceled 没被接住会让同步调用**永久阻塞**，2026.2 已修），
     /// 这条就是防"撞上它＝被动播报从此哑巴"。上限取"估时 + 10 秒"。</summary>
-    static void WatchdogTick(object? _)
+    static void WatchdogTick(object? state)
     {
+        if (!(state is Session session)) return;
         try
         {
-            if (!_alive || !NvdaDirect.DirectOn) return;
+            if (!session.Alive || !NvdaDirect.DirectOn) return;
             string text;
             int at;
             bool inFlight;
@@ -382,7 +540,7 @@ public static class PassiveSpeech
             int cap = HangCapMs(text);
             if (Environment.TickCount - at < cap) return;
             A11yLog.Warning($"{Prefix} ⚠ 直连开口卡住（{cap / 1000} 秒既没返回也没哨子）——本次放弃");
-            Degrade("同步开口卡住不返回");
+            Degrade(session, "同步开口卡住不返回");
         }
         catch { }
     }
@@ -391,23 +549,37 @@ public static class PassiveSpeech
 
     /// <summary>通道念空了：把 <see cref="OnIdle"/> 挪到游戏线程上通知（订阅方要碰游戏对象）。
     /// 只通知一次"从忙到闲"的跳变；订阅方自己 try/catch，这里再兜一层。</summary>
-    static void NotifyIdle()
+    static void NotifyIdle(Session session)
     {
         try
         {
             var h = OnIdle;
             if (h == null) return;
-            FThreading.RunOnGameThread(() => { try { h(); } catch { } });
+            FThreading.RunOnGameThread(() => { try { if (session.Alive) h(); } catch { } });
         }
         catch { }
     }
 
     /// <summary>从后台线程用 Tolk 说话：挪回游戏线程再开口。
     /// 理由：Tolk 那条路（读屏驱动/COM）一直是游戏线程在用，别在后台线程上另开一路。</summary>
-    static void SpeakViaTolk(string text)
+    static void SpeakViaTolk(Session session, string text)
     {
-        try { FThreading.RunOnGameThread(() => A11yTolk.Speak(text, interrupt: true)); }
-        catch { try { A11yTolk.Speak(text, interrupt: true); } catch { } }
+        try
+        {
+            FThreading.RunOnGameThread(() =>
+            {
+                // 任务可能已经投递，但执行前模块已经卸载；停止返回后旧程序集不得再开口。
+                if (session.Alive) A11yTolk.Speak(text, interrupt: true);
+            });
+        }
+        catch
+        {
+            // 游戏线程投递失败时的同步备用分支也必须看当前会话是否还有效。
+            if (session.Alive)
+            {
+                try { A11yTolk.Speak(text, interrupt: true); } catch { }
+            }
+        }
     }
 
     static string Head(string? t, int n = 20)

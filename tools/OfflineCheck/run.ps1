@@ -43,7 +43,7 @@ $script:SuiteDefinitions = @(
         ProjectRel = 'tools\RouteCheck\RouteCheck.csproj'
         ScriptRel = 'tools\RouteCheck\Tests\run-self-tests.ps1'
         RequiredToolFiles = @('Tests\run-self-tests.ps1', 'RouteCheck.csproj', 'Extract-ModSources.ps1', 'known-issues.json')
-        InputFiles = @('csharp\WkAccess\bundled-paths.json', 'csharp\WkAccess\BM\Navigation\RouteFollower.cs', 'csharp\WkAccess\BM\Navigation\AreasData.cs')
+        InputFiles = @('csharp\WkAccess\bundled-paths.json', 'csharp\WkAccess\BM\Navigation\RouteFollower.cs', 'csharp\WkAccess\BM\Navigation\RouteFollower.Matching.cs', 'csharp\WkAccess\BM\Navigation\AreasData.cs', 'csharp\WkAccess\BM\Navigation\BundledPathReader.cs')
         NeedsGit = $true
         NeedsGetFileHash = $true
         NeedsHarmony = $false
@@ -91,16 +91,39 @@ $script:SuiteDefinitions = @(
         MainReportRel = 'reports\生命周期检查报告.txt'
         SourceGen = $true
     }
+    [pscustomobject]@{
+        Id = 'TeleportCheck'
+        Number = 4
+        DisplayName = '传送'
+        DisplayWithTool = '传送结果检查（TeleportCheck）'
+        ToolRel = 'tools\TeleportCheck'
+        ProjectRel = 'tools\TeleportCheck\TeleportCheck.csproj'
+        ScriptRel = 'tools\TeleportCheck\Tests\run-self-tests.ps1'
+        RequiredToolFiles = @('Tests\run-self-tests.ps1', 'TeleportCheck.csproj', 'known-issues.json', 'samples.json')
+    InputFiles = @('csharp\WkAccess\BM\Navigation\TeleportHelper.cs', 'csharp\WkAccess\A11y\FailureLog.cs')
+        NeedsGit = $false
+        NeedsGetFileHash = $false
+        NeedsHarmony = $false
+        SummaryRel = 'reports\verification\verification-summary.txt'
+        FirstReportRel = 'reports\verification\formal-1.txt'
+        SecondReportRel = 'reports\verification\formal-2.txt'
+        MainReportRel = 'reports\传送检查报告.txt'
+        SourceGen = $false
+    }
 )
 $script:AllFormalInputs = @(
     'csharp\WkAccess\bundled-paths.json',
     'csharp\WkAccess\BM\Navigation\RouteFollower.cs',
+    'csharp\WkAccess\BM\Navigation\RouteFollower.Matching.cs',
     'csharp\WkAccess\BM\Navigation\AreasData.cs',
+    'csharp\WkAccess\BM\Navigation\BundledPathReader.cs',
     'csharp\WkAccess\A11y\PassiveSpeech.cs',
     'csharp\WkAccess\ModMain.cs',
     'csharp\WkAccess\BuildInfo.cs',
     'csharp\WkAccess\A11yMod\GameFrameTick.cs',
-    'csharp\WkAccess\A11yMod\Patches\GameFrameTickPatch.cs'
+    'csharp\WkAccess\A11yMod\Patches\GameFrameTickPatch.cs',
+    'csharp\WkAccess\BM\Navigation\TeleportHelper.cs',
+    'csharp\WkAccess\A11y\FailureLog.cs'
 )
 
 function Get-Sha256Hex {
@@ -546,7 +569,10 @@ function Invoke-ChildSelfTest {
     try {
         if (-not (Test-Path -LiteralPath $script:PowerShellExe -PathType Leaf)) { throw "找不到 Windows PowerShell：$($script:PowerShellExe)" }
         $escaped = $ScriptPath.Replace("'", "''")
-        $wrapper = "if ([Console]::ReadLine() -ne 'run') { exit 1 }; " +
+        # 前一个工具可能将控制台切到 UTF-8。Windows PowerShell 写入管道时可能带 BOM，
+        # 隐藏的子进程却仍按系统代码页读取。用 UTF-8 识别带或不带 BOM 的同一条放行指令。
+        $wrapper = "`$gate = [IO.StreamReader]::new([Console]::OpenStandardInput(), [Text.Encoding]::UTF8, `$true); " +
+                   "if (`$gate.ReadLine() -cne 'run') { [Console]::Error.WriteLine('Invalid OfflineCheck start signal'); exit 1 }; " +
                    "[Console]::OutputEncoding = New-Object System.Text.UTF8Encoding(`$false); " +
                    "`$OutputEncoding = New-Object System.Text.UTF8Encoding(`$false); " +
                    "`$ErrorActionPreference = 'Stop'; " +
@@ -692,6 +718,7 @@ $prepProblems = @{
     'RouteCheck' = New-Object System.Collections.ArrayList
     'SpeechCheck' = New-Object System.Collections.ArrayList
     'LifecycleCheck' = New-Object System.Collections.ArrayList
+    'TeleportCheck' = New-Object System.Collections.ArrayList
 }
 $fileLookup = New-Object 'System.Collections.Generic.Dictionary[string,object]' ([System.StringComparer]::OrdinalIgnoreCase)
 $cleanupResult = [pscustomobject]@{ Success = $true; Message = '尚未创建临时目录。' }
@@ -706,7 +733,8 @@ $reportRoots = @(
     (Join-Path $script:ToolDir 'reports'),
     (Join-Path $script:RepoRoot 'tools\RouteCheck\reports'),
     (Join-Path $script:RepoRoot 'tools\SpeechCheck\reports'),
-    (Join-Path $script:RepoRoot 'tools\LifecycleCheck\reports')
+    (Join-Path $script:RepoRoot 'tools\LifecycleCheck\reports'),
+    (Join-Path $script:RepoRoot 'tools\TeleportCheck\reports')
 )
 
 try {
@@ -839,10 +867,10 @@ try {
     # 逐套串行运行，使用独立 Windows PowerShell 子进程。
     foreach ($outcome in $suiteOutcomes) {
         $suite = $outcome.Definition
-        Write-Host ("[{0}/3] {1} 开始。" -f $suite.Number, $suite.DisplayWithTool)
+        Write-Host ("[{0}/{1}] {2} 开始。" -f $suite.Number, $script:SuiteDefinitions.Count, $suite.DisplayWithTool)
         if ($outcome.SkipReasons.Count -gt 0) {
             Write-Host ("    未执行：{0}" -f ($outcome.SkipReasons -join '；'))
-            Write-Host ("[{0}/3] {1} 结束：未执行。" -f $suite.Number, $suite.DisplayWithTool)
+            Write-Host ("[{0}/{1}] {2} 结束：未执行。" -f $suite.Number, $script:SuiteDefinitions.Count, $suite.DisplayWithTool)
             $outcome.AcceptanceProblems = @($outcome.AcceptanceProblems) + ('未执行：' + ($outcome.SkipReasons -join '；'))
             continue
         }
@@ -1026,13 +1054,13 @@ try {
         }
     }
     if ($accepted) {
-        [void]$sb.AppendLine('本轮验收通过，三套检查均已完成，没有发现新增异常。')
+        [void]$sb.AppendLine('本轮验收通过，四套检查均已完成，没有发现新增异常。')
     }
     elseif ($allFullTestsRan -and $confirmedNew.Count -gt 0) {
-        [void]$sb.AppendLine('本轮验收未通过，三套完整自测均已执行，发现新增异常。')
+        [void]$sb.AppendLine('本轮验收未通过，四套完整自测均已执行，发现新增异常。')
     }
     elseif ($allFullTestsRan) {
-        [void]$sb.AppendLine('本轮验收未通过，三套完整自测均已执行，但自测结论或证据一致性未通过。')
+        [void]$sb.AppendLine('本轮验收未通过，四套完整自测均已执行，但自测结论或证据一致性未通过。')
     }
     elseif ($confirmedNew.Count -gt 0) {
         [void]$sb.AppendLine('本轮验收未通过，部分完整自测未执行或未完成，同时已确认发现新增异常。')
@@ -1086,6 +1114,12 @@ try {
                 if ($report.KnownCount -gt 0 -and $report.NewCount -gt 0) { $line = $line.TrimEnd('。') + "，并发现新增异常 $($report.NewCount) 项。" }
                 [void]$sb.AppendLine($line)
             }
+            elseif ($report.Kind -eq 'TeleportCheck') {
+                $line = "传送　$($report.ScenarioExecuted) 个场景已完成，"
+                if ($report.NewCount -gt 0) { $line += "发现新增异常 $($report.NewCount) 项。" }
+                else { $line += '未发现已知问题或新增异常。' }
+                [void]$sb.AppendLine($line)
+            }
             else {
                 $line = "卸载与调度器　$($report.ScenarioExecuted) 个场景已完成，"
                 $phrases = @()
@@ -1103,6 +1137,7 @@ try {
         }
         elseif ($suite.Id -eq 'RouteCheck') { [void]$sb.AppendLine('路线　本次未完成，路线数量、已知未加载数量和警告数量未知。') }
         elseif ($suite.Id -eq 'SpeechCheck') { [void]$sb.AppendLine('语音　本次未完成，场景结果和已知问题数量未知。') }
+        elseif ($suite.Id -eq 'TeleportCheck') { [void]$sb.AppendLine('传送　本次未完成，场景结果和问题数量未知。') }
         else { [void]$sb.AppendLine('卸载与调度器　本次未完成，场景结果和已知问题数量未知。') }
     }
 
@@ -1127,7 +1162,7 @@ try {
     foreach ($line in (Format-MultilineField $repoAfter.StatusText '    ')) { [void]$sb.AppendLine($line) }
     $repoStable = ($repoBefore.Branch -ceq $repoAfter.Branch -and $repoBefore.Commit -ceq $repoAfter.Commit -and $repoBefore.StatusText -ceq $repoAfter.StatusText)
     [void]$sb.AppendLine('  分支、提交与工作区状态前后一致：' + ($(if ($repoStable) { '是' } else { '否' })))
-    [void]$sb.AppendLine('说明：三套完整自测都在本轮隔离副本中运行。子报告里的“仓库根目录”“工具目录”“正式编译源码”等路径指向该运行副本，而不是原仓库；本报告和证据路径指向原仓库下的本轮证据目录。')
+    [void]$sb.AppendLine('说明：四套完整自测都在本轮隔离副本中运行。子报告里的“仓库根目录”“工具目录”“正式编译源码”等路径指向该运行副本，而不是原仓库；本报告和证据路径指向原仓库下的本轮证据目录。')
     [void]$sb.AppendLine('')
     [void]$sb.AppendLine('一、两层结果')
     [void]$sb.AppendLine('模组当前行为（第一层）：正式检查综合状态 ' + (Format-StatusText $combinedStatus))
@@ -1196,7 +1231,7 @@ try {
 
     foreach ($outcome in $suiteOutcomes) {
         $suite = $outcome.Definition
-        [void]$sb.AppendLine((@('五', '六', '七')[$suite.Number - 1]) + '、' + $suite.DisplayWithTool)
+        [void]$sb.AppendLine((@('五', '六', '七', '八')[$suite.Number - 1]) + '、' + $suite.DisplayWithTool)
         if (-not $outcome.Executed) {
             [void]$sb.AppendLine('执行情况：未执行。')
             if ($outcome.SkipReasons.Count -gt 0) { [void]$sb.AppendLine('未执行原因：' + ($outcome.SkipReasons -join '；')) }
@@ -1302,9 +1337,9 @@ try {
         [void]$sb.AppendLine('')
     }
 
-    [void]$sb.AppendLine('八、建议先看')
+    [void]$sb.AppendLine('九、建议先看')
     if ($accepted) {
-        [void]$sb.AppendLine('本轮无需排查失败。若只想了解当前已知问题，先看三套的正式报告：路线、语音、卸载与调度器各自的第一次报告路径见上文。')
+        [void]$sb.AppendLine('本轮无需排查失败。若只想了解当前已知问题，先看四套的正式报告：路线、语音、卸载与调度器、传送各自的第一次报告路径见上文。')
         [void]$sb.AppendLine('若要看完整自测做了什么，先看各套的 verification-summary.txt 和 完整自测标准输出.txt；故障对照产生的退出码 3、4 属于自测内部对照，不是正式检查失败。')
     }
     else {
@@ -1314,13 +1349,13 @@ try {
         [void]$sb.AppendLine('4. 正式报告缺失、截断、矛盾或出现新增异常：看该套的两次正式报告和本报告对应小节；正式状态 3 或 4 的具体原因以正式报告为准。')
     }
     [void]$sb.AppendLine('')
-    [void]$sb.AppendLine('九、汇总口径与离线边界')
+    [void]$sb.AppendLine('十、汇总口径与离线边界')
     [void]$sb.AppendLine('本工具只调度和汇总，不重写路线匹配、语音送达、补丁所有权或回调时序规则。')
     [void]$sb.AppendLine('只读取本轮隔离副本中的 verification-summary.txt 与指定的两次正式报告；不根据完整自测控制台日志搜“通过”“异常”或数字来判断。fault-* 等故障对照输出不参与正式结论。')
-    [void]$sb.AppendLine('三套正式状态按 4、3、2、0 的优先级汇总。已知问题是否减少不作为拒绝条件，只要两次正式报告完整一致、主程序状态为 0 或 2 且没有新增异常即可通过。')
+    [void]$sb.AppendLine('四套正式状态按 4、3、2、0 的优先级汇总。已知问题是否减少不作为拒绝条件，只要两次正式报告完整一致、主程序状态为 0 或 2 且没有新增异常即可通过。')
     [void]$sb.AppendLine('完整自测的工具自身测试数量已包含其判断逻辑自测，不再重复相加。')
     [void]$sb.AppendLine('离线检查不能证明游戏内路线实际可走、真实读屏听感、真实 NVDA/Tolk 行为、热重载或 Mono/net472 运行正常。')
-    [void]$sb.AppendLine('未执行完整 ModMain.Init/DeInit、未部署、未启动或关闭游戏、未访问存档、未修改正式源码或前三套工具。')
+    [void]$sb.AppendLine('未执行完整 ModMain.Init/DeInit、未部署、未启动或关闭游戏、未访问存档、未修改正式源码或原有三套工具。')
     [void]$sb.AppendLine('临时副本已按本次创建路径核对后清理；若清理失败，会在本轮运行副本一行注明。')
     [void]$sb.AppendLine('')
 

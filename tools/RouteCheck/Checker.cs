@@ -22,6 +22,8 @@ internal static class Checker
         EvaluateReverseMatching(a);
         EvaluateOneWay(a);
         EvaluateBoundaries(a);
+        EvaluateReaderEvidence(a);
+        BundledPathReadTests.Run(a);
         AddNotCovered(a);
     }
 
@@ -614,10 +616,13 @@ internal static class Checker
                 "路线属于 Synthetic/MapA，当前地图设为 Synthetic/OtherMap，预期不匹配",
                 new[] { longRoute }, "Synthetic/OtherMap", longRoute.From, longRoute.To, false);
 
-            // 路径点数量规则：2 点、1 点、空列表都不应被 ParsePathFile 加载
-            CheckNotLoadedSynthetic(a, tempDir, "只有两个路径点的路线",
+            // 路径点数量规则：两点折线应被 ParsePathFile 加载，只有一点或空列表才跳过。
+            CheckLoadedSynthetic(a, tempDir, "只有两个路径点的路线",
                 RouteJson("Synthetic/MapA", (0, 0, 0), (2000, 0, 0),
                     new[] { (0.0, 0.0, 0.0), (2000.0, 0.0, 0.0) }, false, "两点路线"));
+            CheckNotLoadedSynthetic(a, tempDir, "同坐标两点路线",
+                RouteJson("Synthetic/MapA", (1000, 2000, 3000), (1000, 2000, 3000),
+                    new[] { (1100.0, 2000.0, 3000.0), (1000.0, 2000.0, 3000.0) }, false, "同坐标路线"));
             CheckNotLoadedSynthetic(a, tempDir, "只有一个路径点的路线",
                 RouteJson("Synthetic/MapA", (0, 0, 0), (0, 0, 0),
                     new[] { (0.0, 0.0, 0.0) }, false, "一点路线"));
@@ -651,6 +656,150 @@ internal static class Checker
         }
     }
 
+    // ── 内置路线读取：正式库逐字段对照和指定路线证据 ─────────────────────
+
+    static void EvaluateReaderEvidence(Analysis a)
+    {
+        int checkedCount = 0;
+        string? firstMismatch = null;
+        // 身份匹配允许输入文件重排，但加载结果必须保持本次输入中可加载条目的相对顺序。
+        int previousIndex = -1;
+        string? orderError = null;
+        foreach (var cp in a.Loaded)
+        {
+            if (!a.LoadedRawIndex.TryGetValue(cp, out int rawIndex))
+            {
+                firstMismatch ??= "加载路线缺少原始条目对应";
+                orderError ??= "缺少原始条目，无法确认顺序";
+                continue;
+            }
+            var raw = a.RawRoutes[rawIndex];
+            checkedCount++;
+            if (rawIndex <= previousIndex)
+                orderError ??= $"加载顺序错误：第 {checkedCount} 个结果对应原始第 {raw.Index} 条，前一个结果对应第 {previousIndex + 1} 条";
+            previousIndex = rawIndex;
+            string? diff = CompareRawAndLoaded(raw, cp);
+            if (diff != null) firstMismatch ??= $"第 {raw.Index} 条：{diff}";
+        }
+        AddBoundaryCheck(a, "路线加载顺序", orderError == null,
+            orderError ?? $"已加载的 {checkedCount} 条路线保持输入文件中的相对顺序");
+        AddBoundaryCheck(a, "正式库字段逐条对照",
+            firstMismatch == null,
+            $"已对照 {checkedCount} 条已加载路线的 Map、Note、From、To、Points、Relays、OneWay 和 LenCm" +
+            (firstMismatch == null ? "，全部一致" : $"；首个差异：{firstMismatch}"));
+
+        var twoPoint = a.Loaded.FirstOrDefault(cp =>
+            cp.Note.Contains("褐铁战车 → 灰烬林-春秋寨", StringComparison.Ordinal));
+        bool twoOk = false;
+        string twoDetail;
+        if (twoPoint == null)
+        {
+            twoDetail = "正式库中找不到褐铁战车 → 灰烬林-春秋寨路线";
+        }
+        else
+        {
+            ModSourceBridge.SetRoutes(a.Loaded);
+            ModSourceBridge.SetCurrentMap(twoPoint.Map);
+            bool fwdOk = ModSourceBridge.TryCacheRoute(twoPoint.From, twoPoint.To, out var fwd)
+                && ReferenceEquals(ModSourceBridge.LastMatchedRoute, twoPoint)
+                && !ModSourceBridge.LastMatchedReversed
+                && PathEquals(fwd, twoPoint.Points, false);
+            bool revOk = ModSourceBridge.TryCacheRoute(twoPoint.To, twoPoint.From, out var rev)
+                && ReferenceEquals(ModSourceBridge.LastMatchedRoute, twoPoint)
+                && ModSourceBridge.LastMatchedReversed
+                && PathEquals(rev, twoPoint.Points, true);
+            twoOk = twoPoint.Points.Count == 2 && fwdOk && revOk;
+            twoDetail = $"路线文字包含『褐铁战车 → 灰烬林-春秋寨』，路径点 {twoPoint.Points.Count} 个；" +
+                $"地图={twoPoint.Map}；起={FormatVector(twoPoint.From)}；终={FormatVector(twoPoint.To)}；" +
+                $"正向命中={fwdOk}；反向命中并反转点序={revOk}；正向点列={FormatPath(twoPoint.Points)}；反向点列={FormatPath(revOk ? rev : new List<FVector>())}";
+            AddBoundaryCheck(a, "正式库两点路线双向回放", twoOk, twoDetail);
+        }
+
+        var skipped = a.RawRoutes.FirstOrDefault(r =>
+            r.Note.Contains("红孩儿（从陨砖坑可导航到此） → 夜叉王", StringComparison.Ordinal));
+        bool skippedOk = false;
+        string skippedDetail;
+        if (skipped == null)
+        {
+            skippedDetail = "正式库中找不到红孩儿 → 夜叉王路线";
+        }
+        else
+        {
+            bool sameXyz = skipped.From.AllValid && skipped.To.AllValid
+                && skipped.From.ParserX == skipped.To.ParserX
+                && skipped.From.ParserY == skipped.To.ParserY
+                && skipped.From.ParserZ == skipped.To.ParserZ;
+            skippedOk = !skipped.Loaded && sameXyz
+                && (skipped.Points?.Count ?? 0) == 2
+                && skipped.SkipReason.Contains("起点和终点坐标完全相同", StringComparison.Ordinal);
+            skippedDetail = $"原始序号 {skipped.Index}（仅供定位）；地图={skipped.Map}；起={skipped.From}；终={skipped.To}；" +
+                $"两端完整且 XYZ 完全相同={sameXyz}；路径点 {skipped.Points?.Count ?? 0} 个；" +
+                $"是否加载={skipped.Loaded}；跳过原因={skipped.SkipReason}";
+            AddBoundaryCheck(a, "正式库同坐标站点继续跳过", skippedOk, skippedDetail);
+        }
+        ModSourceBridge.SetRoutes(a.Loaded);
+    }
+
+    static string? CompareRawAndLoaded(RawRoute raw, RouteFollower.CachedPath cp)
+    {
+        if (raw.Map != cp.Map) return $"Map={cp.Map}，预期 {raw.Map}";
+        if (raw.Note != cp.Note) return $"Note={cp.Note}，预期 {raw.Note}";
+        if (raw.OneWay != cp.OneWay) return $"OneWay={cp.OneWay}，预期 {raw.OneWay}";
+        if (!SameRawVector(raw.From, cp.From)) return "From 不一致";
+        if (!SameRawVector(raw.To, cp.To)) return "To 不一致";
+        if (!SameRawPoints(raw.Points, cp.Points)) return "Points 不一致";
+        if (!SameRawPoints(raw.Relays, cp.Relays)) return "Relays 不一致";
+        bool sameEndpoint = raw.From.AllValid && raw.To.AllValid
+            && raw.From.ParserX == raw.To.ParserX
+            && raw.From.ParserY == raw.To.ParserY
+            && raw.From.ParserZ == raw.To.ParserZ;
+        float expectedLen = 0f;
+        if ((raw.Points?.Count ?? 0) >= 2 && !sameEndpoint)
+        {
+            for (int i = 1; i < raw.Points!.Count; i++)
+                expectedLen += ModSourceBridge.DistanceCm(raw.Points[i - 1].ParserVector, raw.Points[i].ParserVector);
+        }
+        if (BitConverter.SingleToInt32Bits(cp.LenCm) != BitConverter.SingleToInt32Bits(expectedLen))
+            return $"LenCm={cp.LenCm}，预期 {expectedLen}";
+        return null;
+    }
+
+    static bool SameRawVector(RawPoint raw, FVector loaded)
+        => BitConverter.SingleToInt32Bits(raw.ParserX) == BitConverter.SingleToInt32Bits(loaded.X)
+        && BitConverter.SingleToInt32Bits(raw.ParserY) == BitConverter.SingleToInt32Bits(loaded.Y)
+        && BitConverter.SingleToInt32Bits(raw.ParserZ) == BitConverter.SingleToInt32Bits(loaded.Z);
+
+    static bool SameRawPoints(List<RawPoint>? raw, List<FVector> loaded)
+    {
+        int rawCount = raw?.Count ?? 0;
+        if (rawCount != loaded.Count) return false;
+        for (int i = 0; i < rawCount; i++)
+        {
+            if (!SameRawVector(raw![i], loaded[i])) return false;
+        }
+        return true;
+    }
+
+    static void AddBoundaryCheck(Analysis a, string name, bool ok, string detail)
+    {
+        a.BoundaryTotal++;
+        if (ok)
+        {
+            a.BoundaryPass++;
+            a.Log.Pass("边界测试 " + name, detail);
+        }
+        else
+        {
+            a.Log.Fail("边界测试 " + name, detail);
+        }
+    }
+
+    static string FormatVector(FVector v)
+        => $"({v.X.ToString("0.###", CultureInfo.InvariantCulture)},{v.Y.ToString("0.###", CultureInfo.InvariantCulture)},{v.Z.ToString("0.###", CultureInfo.InvariantCulture)})";
+
+    static string FormatPath(List<FVector> path)
+        => "[" + string.Join(",", path.Select(FormatVector)) + "]";
+
     static void CheckNotLoadedSynthetic(Analysis a, string tempDir, string name, string json)
     {
         a.BoundaryTotal++;
@@ -665,6 +814,23 @@ internal static class Checker
         else
         {
             a.Log.Fail("边界测试 " + name, $"实际 ParsePathFile 加载 {routes.Count} 条，预期 0 条");
+        }
+    }
+
+    static void CheckLoadedSynthetic(Analysis a, string tempDir, string name, string json)
+    {
+        a.BoundaryTotal++;
+        string path = Path.Combine(tempDir, name.Replace(" ", "_") + ".json");
+        WriteUtf8(path, json);
+        var routes = ModSourceBridge.ParseRouteFile(path);
+        if (routes.Count == 1 && routes[0].Points.Count == 2)
+        {
+            a.BoundaryPass++;
+            a.Log.Pass("边界测试 " + name, "实际 ParsePathFile 加载 1 条两点折线，符合当前加载规则");
+        }
+        else
+        {
+            a.Log.Fail("边界测试 " + name, $"实际 ParsePathFile 加载 {routes.Count} 条，预期 1 条且为 2 个路径点");
         }
     }
 

@@ -306,7 +306,7 @@ public static class LearnLegacyTalentAnnouncer
     // ── 数据读取 ──
 
     /// <summary>选中格子的 DSLegacyItem：LegacyItemDSList[SelectedLegacyItemIdx]。</summary>
-    static object? GetLegacyItem(object legacyDs, int idx)
+    static object? GetLegacyItem(object? legacyDs, int idx)
     {
         try
         {
@@ -336,7 +336,7 @@ public static class LearnLegacyTalentAnnouncer
     }
 
     /// <summary>读字段上的 UTextBlock/URichTextBlock 文本。</summary>
-    static string? ReadFieldText(object owner, string name)
+    static string? ReadFieldText(object? owner, string name)
         => ReadWidgetText(ReadField(owner, name));
 
     static string? ReadWidgetText(object? w)
