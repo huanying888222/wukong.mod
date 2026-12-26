@@ -1,0 +1,37 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <LangVersion>latest</LangVersion>
+    <AssemblyName>BindingEditorCheck</AssemblyName>
+    <RootNamespace>BindingEditorCheck</RootNamespace>
+    <DefaultItemExcludes>$(DefaultItemExcludes);_build\**;reports\**;bin\**;obj\**</DefaultItemExcludes>
+    <ModRoot Condition="'$(ModRoot)' == ''">$(MSBuildThisFileDirectory)..\..\csharp\WkAccess</ModRoot>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Lib.Harmony" Version="2.3.3" />
+    <Compile Include="$(ModRoot)\A11yMod\WkConfig.cs" Link="Production\WkConfig.cs" />
+    <Compile Include="$(ModRoot)\A11yMod\ModBindingModel.cs" Link="Production\ModBindingModel.cs" />
+    <Compile Include="$(ModRoot)\A11yMod\ModBindingCatalog.cs" Link="Production\ModBindingCatalog.cs" />
+    <Compile Include="$(ModRoot)\A11yMod\ModBindingStore.cs" Link="Production\ModBindingStore.cs" />
+    <Compile Include="$(ModRoot)\A11yMod\ModBindingCore.cs" Link="Production\ModBindingCore.cs" />
+    <Compile Include="$(ModRoot)\A11yMod\ModBindingRuntime.cs" Link="Production\ModBindingRuntime.cs" />
+    <Compile Include="$(ModRoot)\A11yMod\BindingEditor.cs" Link="Production\BindingEditor.cs" />
+    <Compile Include="$(ModRoot)\A11yMod\BindingEditorCore.cs" Link="Production\BindingEditorCore.cs" />
+    <Compile Include="$(ModRoot)\A11yMod\BindingEditorHost.cs" Link="Production\BindingEditorHost.cs" />
+    <Compile Include="$(ModRoot)\A11yMod\Patches\BindingEditorPatch.cs" Link="Production\BindingEditorPatch.cs" />
+    <Compile Include="$(ModRoot)\A11yMod\NativeKeyText.cs" Link="Production\NativeKeyText.cs" />
+    <Compile Include="$(ModRoot)\A11yMod\NativeGamepadKeyList.cs" Link="Production\NativeGamepadKeyList.cs" />
+    <Compile Include="$(ModRoot)\A11yMod\NativeGamepadSettings.cs" Link="Production\NativeGamepadSettings.cs" />
+    <Compile Include="$(ModRoot)\A11yMod\PadTableRuntime.cs" Link="Production\PadTableRuntime.cs" />
+    <Compile Include="$(ModRoot)\A11yMod\Patches\PadTablePatch.cs" Link="Production\PadTablePatch.cs" />
+  </ItemGroup>
+  <ItemGroup>
+    <Compile Include="$(ModRoot)\A11yMod\BindingSceneRules.cs" Link="Joint\BindingSceneRules.cs" />
+    <Compile Include="$(ModRoot)\A11yMod\BindingHold.cs" Link="Joint\BindingHold.cs" />
+    <Compile Include="$(ModRoot)\A11yMod\ModBindingHold.cs" Link="Joint\ModBindingHold.cs" />
+    <Compile Include="$(ModRoot)\A11yMod\BindingPad.cs" Link="Joint\BindingPad.cs" />
+  </ItemGroup>
+</Project>

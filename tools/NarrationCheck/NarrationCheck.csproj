@@ -1,0 +1,67 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <LangVersion>latest</LangVersion>
+    <AllowUnsafeBlocks>false</AllowUnsafeBlocks>
+    <NoWarn>CS0067;CS0618;CS0649</NoWarn>
+    <RepoRoot Condition="'$(RepoRoot)' == ''">..\..</RepoRoot>
+    <ModRoot Condition="'$(ModRoot)' == ''">$(RepoRoot)\csharp\WkAccess</ModRoot>
+    <NuGetRoot Condition="'$(NuGetRoot)' == ''">$(UserProfile)\.nuget\packages</NuGetRoot>
+  </PropertyGroup>
+
+  <!-- 直接链接本项真实生产文件；唯一替换的是引擎/音频设备/时间/学生1端点，见 Stubs.*.cs。 -->
+  <ItemGroup>
+    <Compile Include="$(ModRoot)\A11y\NarrationAudio.cs" Link="Prod\NarrationAudio.cs" />
+    <Compile Include="$(ModRoot)\A11y\NarrationClock.cs" Link="Prod\NarrationClock.cs" />
+    <Compile Include="$(ModRoot)\A11y\NarrationLog.cs" Link="Prod\NarrationLog.cs" />
+    <Compile Include="$(ModRoot)\A11y\DescriptionBank.cs" Link="Prod\DescriptionBank.cs" />
+    <Compile Include="$(ModRoot)\A11y\ChapterDescriptions.cs" Link="Prod\ChapterDescriptions.cs" />
+    <Compile Include="$(ModRoot)\A11y\ChapterGaps.cs" Link="Prod\ChapterGaps.cs" />
+    <Compile Include="$(ModRoot)\BM\UI\NarrationStory.cs" Link="Prod\NarrationStory.cs" />
+    <Compile Include="$(ModRoot)\BM\UI\AudioDescriptionHandler.cs" Link="Prod\AudioDescriptionHandler.cs" />
+    <Compile Include="$(ModRoot)\BM\UI\AudioDescriptionChapters.cs" Link="Prod\AudioDescriptionChapters.cs" />
+    <Compile Include="$(ModRoot)\A11yMod\NarrationSettings.cs" Link="Prod\NarrationSettings.cs" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <EmbeddedResource Include="$(ModRoot)\BM\Locale\SubtitleStrings.resx" LogicalName="WkAccess.BM.Locale.SubtitleStrings.resources" />
+    <EmbeddedResource Include="$(RepoRoot)\tools\audio_description\approved_edition.tsv" LogicalName="WKAD.ApprovedEdition" />
+    <EmbeddedResource Include="$(RepoRoot)\tools\audio_description\film-routes.tsv" LogicalName="WKAD.Films" />
+    <EmbeddedResource Include="$(RepoRoot)\tools\audio_description\film-edits.tsv" LogicalName="WKAD.FilmEdits" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Reference Include="0Harmony">
+      <HintPath>$(NuGetRoot)\lib.harmony\2.3.3\lib\net8.0\0Harmony.dll</HintPath>
+      <Private>true</Private>
+    </Reference>
+    <Reference Include="NAudio">
+      <HintPath>$(NuGetRoot)\naudio\2.2.1\lib\net6.0\NAudio.dll</HintPath>
+      <Private>true</Private>
+    </Reference>
+    <Reference Include="NAudio.Core">
+      <HintPath>$(NuGetRoot)\naudio.core\2.2.1\lib\netstandard2.0\NAudio.Core.dll</HintPath>
+      <Private>true</Private>
+    </Reference>
+    <Reference Include="NAudio.WinMM">
+      <HintPath>$(NuGetRoot)\naudio.winmm\2.2.1\lib\netstandard2.0\NAudio.WinMM.dll</HintPath>
+      <Private>true</Private>
+    </Reference>
+    <Reference Include="NAudio.Wasapi">
+      <HintPath>$(NuGetRoot)\naudio.wasapi\2.2.1\lib\netstandard2.0\NAudio.Wasapi.dll</HintPath>
+      <Private>true</Private>
+    </Reference>
+  </ItemGroup>
+  <ItemGroup>
+    <Compile Include="$(ModRoot)\BM\UI\StoryMediaSignals.cs" Link="Joint\StoryMediaSignals.cs" />
+    <Compile Include="$(ModRoot)\BM\UI\NarrationStoryWiring.cs" Link="Joint\NarrationStoryWiring.cs" />
+    <Compile Include="$(ModRoot)\BM\UI\NarrationFeedback.cs" Link="Joint\NarrationFeedback.cs" />
+    <Compile Include="$(ModRoot)\BM\UI\NarrationFeedbackArchive.cs" Link="Joint\NarrationFeedbackArchive.cs" />
+    <Compile Include="$(ModRoot)\A11yMod\NarrationFeedbackBridge.cs" Link="Joint\NarrationFeedbackBridge.cs" />
+    <Compile Include="$(ModRoot)\A11yMod\CaptionSettings.cs" Link="Joint\CaptionSettings.cs" />
+    <Compile Include="$(ModRoot)\A11yMod\NarrationFeedbackSettings.cs" Link="Joint\NarrationFeedbackSettings.cs" />
+  </ItemGroup>
+</Project>

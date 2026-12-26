@@ -37,6 +37,7 @@ public sealed class WkAccess : ICSharpMod
     static Action<string>? _onSoulCollectAnnounce;
     static Action<string>? _onWeaponBuildAnnounce;
     static Action<string>? _onEquipBuildAnnounce;
+    static Action<string>? _onEquipChangeAnnounce;
     static Action<string>? _onFarmAnnounce;
     static Action<string>? _onSoulSkillStrengthAnnounce;
     static Action<string>? _onAlchemyAnnounce;
@@ -101,7 +102,13 @@ public sealed class WkAccess : ICSharpMod
                                       // 里才读进来的（读了之后由它调 KeyConfig.Apply 贴一次）。
         SettingsMenu.Stop();          // 热重载复位菜单打开状态与静音闸
         PassiveSpeech.Start();       // 重用程序集时重新接收被动消息，早于所有来源接线
+        StoryCueMenu.Bind(new StoryCuePort());
         SettingsRegistry.Init();      // 建注册表 + 读 WkConfig.json + 应用持久化设置
+        // AD659-04 第40项：先按设置贴回的明确选择校验既有额度，再把本次生命周期交给口述反馈桥。
+        NarrationFeedback.Start(Path.Combine(AppDomain.CurrentDomain.BaseDirectory ?? ".", Common.ModDir, BuildInfo.ModName));
+        NarrationFeedbackBridge.Start();
+        StatusOnset.Start(() => new StatusOnsetPolicy());          // 第43/45项：四灾/特殊状态只订游戏通知；世界晚到时由 SceneMonitor.TryInit 对账
+        NativeLockObserver.Start(new global::WkAccess.A11yMod.Features.Control.LockHealthPolicy()); // AD659-48/49：原生锁敌名字与当前敌人血量；只订事件，无轮询
 #if !WKA_STABLE
         InvisibleMonitor.TryInit();   // 无限隐身轮询兜底（开关在 F3 设置菜单 → 战斗辅助，2026-08-16）
                                       // 正式版 v1.0.0 起不编译（整份 InvisibleMonitor.cs 进同一道闸）
@@ -138,12 +145,21 @@ public sealed class WkAccess : ICSharpMod
         // 内容 = 用户给的素材砍掉拖尾只留 0.5 秒（保持原始电平；+15 dB 那档增益写在代码里，
         // 音量条 50 档 = 用户听着正好的响度）。缺失时回退合成"躲"音——"响的不是这个音"时先看日志有没有这一行。
         SpatialBeep.TryLoadDodgeSample(Path.Combine(modDir, "1224.wav"));
-        // 复查播报记录（F3 设置菜单 → 首页「复查记录」）：读回 mod 目录"复查记录.txt"
-        // （热重载/重装 mod 都不丢，2026-09-21 用户方案）。必须早于下面各处播报，否则开局那几句会记不上。
+        // AD659 第三批第 50 项：读完设置并备好原音频后启独立击杀提示声道；只接 DefeatSpeaker 的原事件，不加订阅/轮询。
+        KillCueRuntime.Start(modDir);
+        // AD659 第四批 36：读入两份独立剧情音；此时设置已从 WkConfig 贴回。
+        StorySounds.Init(modDir);
+        // 复查记录（AD659 第21项）：只在本次进程内存留最近200条、同进程热重载沿用、退出即空；
+        // 不读写旧 复查记录.txt 或清空。必须早于下面各处播报，否则开局那几句会记不上。
         SpeechHistory.Init(modDir);
         ReviewMode.Start();
+        PageHelpFacts.Install(_harmony);
+        BindingInput.Start();
         EnvironmentScanSpeaker.SetAlive();   // 扫描后台任务存活标志（热重载复位，2026-08-11）
         TalentOverviewSpeaker.SetAlive();    // 灵光点修正任务存活标志（热重载复位，2026-08-11）
+        // AD659-42：先接策略订阅，再启动事实观察；只订成功事件，不建计时器/线程。
+        global::WkAccess.A11yMod.Features.Control.StanceSwitchSpeech.Start();
+        PlayerStanceFacts.Start();
         XInputPoller.Start();
         MouseHoldKeys.Start();   // 键盘 J/K = 鼠标左/右键按住松开（2026-10-03 用户键位表）
         CameraTurnKeys.Start();  // 方向键 = 转镜头（只在游戏内战斗主界面生效，2026-10-04 用户需求）
@@ -287,6 +303,14 @@ public sealed class WkAccess : ICSharpMod
         equipBuildAnnounce ??= (text) => A11yTolk.Speak(text, true);
         _onEquipBuildAnnounce = equipBuildAnnounce;
         EquipBuildAnnouncer.OnAnnounce += _onEquipBuildAnnounce;
+        // AD659 05：换装成功后的套装档位变化走同一主读屏出口；排队接在正在播的话后，不抢断，
+        // 后续焦点/操作仍是它们的抢断式播报，可以打断这句。先把本轮状态与订阅接好，再挂结算钩子。
+        var equipChangeAnnounce = _onEquipChangeAnnounce
+            ??= (text) => A11yTolk.Speak(text, interrupt: false);
+        EquipChangeAnnouncer.OnAnnounce -= equipChangeAnnounce;
+        EquipChangeAnnouncer.OnAnnounce += equipChangeAnnounce;
+        _onEquipChangeAnnounce = equipChangeAnnounce;
+        EquipChangeAnnouncer.Start();
         var farmAnnounce = _onFarmAnnounce;
         if (farmAnnounce != null) FarmAnnouncer.OnAnnounce -= farmAnnounce;
         farmAnnounce ??= (text) => A11yTolk.Speak(text, true);
@@ -347,6 +371,8 @@ public sealed class WkAccess : ICSharpMod
         // （玩家反馈"键盘要连按三次才上云"）。现在闸门按游戏自己的"最近一次输入设备"分流，
         // **只管手柄**，键鼠按一下就放行（播报照旧）。细节见 CloudMoveGate 类注释。
         CloudMoveGate.Apply(_harmony);
+        // AD659-42：单独的原生棍式动作闸门；目标类型 internal，按名挂基类唯一 override。
+        StanceGestureGate.Apply(_harmony);
 
         // 大圣模式常驻（2026-10-01 用户需求）：只打一个补丁（开关开着时让游戏那个私有的
         // IsInHGSLevel() 恒回答「在花果山」）。同样按名字挂：挂不上只写日志、开关空转，游戏照旧。
@@ -371,6 +397,8 @@ public sealed class WkAccess : ICSharpMod
         // （BI_ShortcutItemCS.UpdateGrid），滚轮换格即念，不轮询。同样按名字挂：
         // 挂不上只写一行警告，游戏照旧（见 QuickItemSelectPatch 类注释）。
         QuickItemSelectPatch.Apply(_harmony);
+        QuickItemResultPatch.Apply(_harmony);
+        QuickSlotUsePatch.Apply(_harmony);
 
         // 通关结算页（章节奖励）**事件钩子**（2026-10-08 三改，用户原话「我最讨厌轮询，你就不能找到
         // 那个奖励页面的焦点吗？」）：反编译找出游戏自己的焦点回调（UIChapterAward.SetFocusItem）＋
@@ -392,6 +420,7 @@ public sealed class WkAccess : ICSharpMod
         // 兵器铸造/角色兵器铸造（页 46/47）六改（2026-10-08）：原来 100ms 轮询"详情区选中件变了没"，
         // 改挂游戏自己的选中件回调（SelectEquipDetail 的 Uid/ItemId 绑定）+ 列表↔武器树切换 + 构造。
         WeaponBuildPatch.Apply(_harmony);
+        EquipChangeResultPatch.Apply(_harmony);   // AD659 05：仅 ActorWearEquip / ActorUnWearEquip 结算回调
 
         // 行囊页（页 15）二级分类（2026-10-10 性能改造 §四.5·5.2）：原来由 XInputPoller 的
         // 33ms 循环每拍取栈顶页 + 反射读 DSBagMain.WorkingTab，现改挂页面构造后置、订那个 prop。
@@ -402,6 +431,12 @@ public sealed class WkAccess : ICSharpMod
         // 读权威档位，现改挂游戏自己的 FGamepadTracker.Apply() 后置——两个写路径都过它，
         // 切档当拍换口径（见补丁类注释）。
         InputSettingTrackerPatch.Apply(_harmony);
+        // AD659-04 第26项：原生键盘改键页只补 Delete 单项清空；挂载和卸载均在本轮明确配对。
+        NativeKeySettingsPatch.Apply(_harmony);
+        // AD659-05 第27项：原生控制器页末尾入口、两份只读表与第三入口的编辑器交接。
+        PadTablePatch.Apply(_harmony);
+        // AD659-06 改键编辑器：键鼠页独立入口、录入宿主与控制器第三入口交接。
+        BindingEditorPatch.Apply(_harmony);
 
         // 弹窗引导条（页 65/67）与亮度滑块视图（2026-10-10 性能改造 §四.6·6.2 / 6.3）：
         // 前者的 2 秒轮询改挂 UIGuidePopbox.UpdatePageContent（正文写完即念），
@@ -477,6 +512,13 @@ public sealed class WkAccess : ICSharpMod
         // 加载小贴士播报（2026-11-07 夜）不需要补丁：只读 GetLastUseTips 那份账本，
         // 原探针用来数注册条数的两条 Harmony 钩子已随探针一起撤掉。
 
+        // 开场与着色器编译播报（AD659 第 33/35 项）：公告子画面、标题状态写入点、
+        // 着色器页自身回调均只读转发。标题零轮询、不自动按键；存档标记仍走原 LoginNoticeAnnouncer。
+        NativeLockInputPatch.Apply(_harmony);   // AD659-48：只标玩家原生锁定/换敌动作边界，不改输入或返回值
+        StartupAccessPatch.Apply(_harmony);
+        StoryEvents.Apply(_harmony);            // AD659-36：原电影/媒体/操作权事实，固定入集；无轮询
+        SubtitleSpeaker.Apply(_harmony);        // AD659-37：只订原生字幕完成与页面销毁，下一帧合并一次
+
         // 成就播报（2026-11-03，2026-11-04 换钩子，计划 §三）：
         // 主路挂"成就完成"那一拍（AchievementListener，跟平台/UI 无关，Steam 在线也响）；
         // 页 69 那条只留给离线/无平台（那种环境才弹成就提示框）。
@@ -503,6 +545,9 @@ public sealed class WkAccess : ICSharpMod
         // 找不到方法只写日志、触发点不挂，绝不影响启动。开关挂在「界面显示 → 键盘焦点框」上，
         // 机制/闸/风险见 KeyFocusReclaim 类注释。
         KeyFocusReclaimPatch.Apply(_harmony);
+
+        // 普通 GS 滚动框为键鼠开启手柄同款焦点跟随，滚动时机和距离交给游戏。
+        KeyboardScrollPatch.Apply(_harmony);
 
         // 修行页方向键桥接（2026-10-03，同一实验的第三半）：实机日志证明方向键**进了**游戏的 UI 导航，
         // 只是游戏算出来的落点全在被折叠的手柄那棵树上（OnCustomWidgetNav 只查 GPItemDic），
@@ -543,6 +588,11 @@ public sealed class WkAccess : ICSharpMod
         // 只是让 pak 里那份 Oodle 压缩的 IMC 借游戏的解压能力读出来，导出一次就退表，不是轮询。
         ImcDumpOnce.Arm();
 #endif
+
+        // AD659 第38/39项：在学生1已提供同签名剧情/字幕通知之后接单向只读端口，
+        // 再由本组处理器仅挂影片状态/跳转两个口述专用时序钩子。不重复挂剧情/字幕钩子。
+        NarrationStoryWiring.Install();
+        AudioDescriptionHandler.Apply(_harmony, modDir);
 
         // 谁来驱动那张表：钩子在 → 它驱动（零线程）；挂不上/10 秒不响 → 自动起一支
         // 33ms 兜底泵线程（功能一个不少，只是没省下线程）。放在全部补丁挂完之后。
@@ -681,6 +731,21 @@ public sealed class WkAccess : ICSharpMod
         A11yLog.Info($"{ModNameFull} DeInit() Start:");
         ClearAliveSlot();   // 先放坑（热重载残留交接），后面某步抛异常也不会让下一份误报
         EndLifecycle();   // 旧延时任务的本轮编号立即失效，之后才拆线
+        NarrationFeedbackBridge.Stop();
+        NarrationFeedback.Stop();
+        NarrationStoryWiring.Remove();
+        AudioDescriptionHandler.Stop();
+        StoryCueMenu.Bind(null);
+        SubtitleSpeaker.Stop();
+        StoryEvents.Stop();
+        NativeKeySettings.Stop();   // 第26项：先关清空适配并撤销临时空值范围，再拆 Harmony 补丁
+        BindingInput.Stop();
+        QuickSlotUsePatch.Stop();
+        PadTableRuntime.Stop();     // AD659-05 第27项：关表、释放页面屏蔽、撤三行入口和编辑器委托；随后才拆补丁
+        NativeLockObserver.Stop();   // AD659-48/49：先关轮次/活门，退目标属性、玩家目标通知与换角通知；无延时任务
+        QuickItemResultPatch.Stop();
+        KillCueRuntime.Stop();   // AD659 第50项：先关窄门并释放独立声道，后面的旧回调/未完成事件不再响
+        StatusOnset.Stop();   // 第43/45项：先作废旧轮并逐项退订角色/换角/场景通知，重复调用安全
 
         // 拆线全部事件订阅（热重载防重复播报；发布模式下程序集复用，必须 -=）
         PageHintDetector.OnPageEnter -= OnPageHintEnter;
@@ -779,7 +844,14 @@ public sealed class WkAccess : ICSharpMod
         var popupAnnounce = _onPopupAnnounce;
         if (popupAnnounce != null) PopupSpeaker.OnPopupAnnounce -= popupAnnounce;
         _onPopupAnnounce = null;
+        if (_onEquipChangeAnnounce != null)
+        {
+            EquipChangeAnnouncer.OnAnnounce -= _onEquipChangeAnnounce;
+            _onEquipChangeAnnounce = null;
+        }
+        EquipChangeAnnouncer.Stop();   // AD659 05：先关活门/换轮次，已排队的旧回调不再播报
 
+        StartupAccessAnnouncer.Stop();    // 第 33/35 项：先停策略并退订事实，旧页面回调不得借新轮复活
         _harmony.UnpatchAll(HarmonyId);   // 只清理本模组注册的补丁，不能误删其他模组的补丁
         AgreementPolicyScroller.Stop();   // 用户协议页自动滚动（2026-11-28）：摘定时器
         LoginNoticeAnnouncer.Stop();      // 登录公告页「存档标记」播报（2026-11-28）：摘待判定的延时
@@ -803,6 +875,10 @@ public sealed class WkAccess : ICSharpMod
         B1WidgetExtractors.Stop();
         TalentSpellLayout.Stop();
         CloudMoveGate.Stop();
+        // AD659-42：先作废手势/捕获的原生调用，再退播报订阅与成功事件观察。
+        StanceGestureGate.Stop();
+        global::WkAccess.A11yMod.Features.Control.StanceSwitchSpeech.Stop();
+        PlayerStanceFacts.Stop();
         DaShengMode.Stop();
         BattleDamageMonitor.Stop();
         AttackAlertMonitor.Stop();   // 攻击预警信号探针（Phase 0）：退订全局+单位级事件
@@ -875,10 +951,10 @@ public sealed class WkAccess : ICSharpMod
         SoundHintSpeaker.Stop();  // 提示音播报（经验/游记/棍势，2026-09-27 捞回）：退订经验绑定 + 作废在途攒稿
         CommTipsSpeaker.Stop();   // 界面提示朗读（2026-09-27）：旧程序集不再开口
         ConfirmSpeaker.Stop();    // 通用确认弹窗朗读（2026-09-30）：停重试定时器
-        ReviewMode.Stop();        // 复查播报记录：旧程序集不再响应按键回调（记录文件保留）
+        ReviewMode.Stop();        // 复查门：旧程序集静默、游标复位（内存历史留给同域新程序集）
         // 开始卸载时已停收并清队列。横幅等模块停下后再释放看门狗、清空原生哨子回调槽。
         PassiveSpeech.Stop();
-        SpeechHistory.Stop();     // 复查记录缓存清空（文件已在每条记录时逐条落盘，不会丢）
+        SpeechHistory.Stop();     // 复查记录：只释放本程序集所有权；不删共享内存、不碰旧文件
         SettingsMenu.Stop();      // 设置菜单：复位打开状态 + 解除全局静音闸
         EndCreditsAnnouncer.Stop();   // 片尾自动报幕（2026-11-08）：热重载/卸载时把喂播循环停掉
         MapAtlasAnnouncer.Stop();     // 行旅图切图播报（2026-12-02）：放掉待跑的攒稿延时

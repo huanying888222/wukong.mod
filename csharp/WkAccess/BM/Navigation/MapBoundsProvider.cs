@@ -28,10 +28,55 @@ public static class MapBoundsProvider
     static int _lastAttemptMs;
     static double _boundW, _boundH, _boundOx, _boundOy;   // 当前地图边界框（成功解析后缓存，判"点是否在当前图"用，2026-08-18）
 
-    /// <summary>左键短按（建筑扫描）探测半径（米）。</summary>
-    public static double BuildingScanRadius
+    // ── 第59项：建筑扫描“自动”档的独立缓存 ────────────────────────────────
+    // 与上面的传送边界缓存分开：自动半径失败/换图失效只动这组字段，不写 _resolved/_bound*，
+    // 因此 IsSameMap、坐标传送的既有判定和缓存生命周期一字不变。
+    // 旧 _buildingRadius 仍由原边界解析流程写入（只为不改动那块逻辑），扫描不再读它。
+    static double _automaticBuildingRadius = DefaultBuildingRadius;
+    static bool _automaticResolved;
+    static bool _automaticAttempted;
+    static int _automaticLevelId = -1;
+    static string? _automaticMapName;
+    static int _automaticLastAttemptMs;
+    static bool _waitingForLevel;
+
+    // PreLoadMap 只更新地图名，旧关卡号此时仍可读。等游戏发来新编号再信它。
+    internal static void BeginMapChange()
     {
-        get { EnsureResolved(); return _buildingRadius; }
+        InvalidateMapCache();
+        _waitingForLevel = true;
+    }
+
+    internal static void LevelReady()
+    {
+        if (_waitingForLevel) InvalidateMapCache();
+    }
+
+    /// <summary>
+    /// 第59项：自动建筑扫描半径（米）。只由主动扫描或 F3 读句触发；每张图成功结果缓存一次，
+    /// 失败为 <see cref="DefaultBuildingRadius"/>，失败缓存和恢复沿用原逻辑的 60 秒/换图立即重试习惯。
+    /// </summary>
+    public static double AutomaticBuildingScanRadius
+    {
+        get { EnsureAutomaticBuildingRadiusResolved(); return _automaticBuildingRadius; }
+    }
+
+    /// <summary>旧调用名保留为“自动测量值”的同义入口；三类扫描的实际取值走 ScanRadiusPolicy。</summary>
+    public static double BuildingScanRadius => AutomaticBuildingScanRadius;
+
+    /// <summary>
+    /// 换图（含同编号重载）/卸载时只作废自动建筑半径缓存。下一次现有读取入口才重新解析；
+    /// 不新增定时器、重试任务或后台工作，也不清传送边界缓存。
+    /// </summary>
+    public static void InvalidateMapCache()
+    {
+        _automaticBuildingRadius = DefaultBuildingRadius;
+        _automaticResolved = false;
+        _automaticAttempted = false;
+        _automaticLevelId = -1;
+        _automaticMapName = null;
+        _automaticLastAttemptMs = 0;
+        _waitingForLevel = false;
     }
 
     /// <summary>
@@ -165,6 +210,74 @@ public static class MapBoundsProvider
         _cachedLevelId = levelId;
         _lastAttemptMs = Environment.TickCount;
         _resolved = TryResolve(levelId);
+    }
+
+    static void EnsureAutomaticBuildingRadiusResolved()
+    {
+        int levelId = _waitingForLevel ? -1 : GameState.CurrentLevelId;
+        string mapName = GameState.CurrentMapName ?? "";
+        // 用“关卡编号 + 地图名”做身份：编号暂缺后变可用、或地图名变化都立即重试。
+        bool sameIdentity = _automaticAttempted
+            && levelId == _automaticLevelId
+            && string.Equals(mapName, _automaticMapName, StringComparison.Ordinal);
+        if (_automaticResolved && sameIdentity) return;
+        if (!_automaticResolved && sameIdentity && unchecked((uint)(Environment.TickCount - _automaticLastAttemptMs)) < 60000u) return;
+        _automaticLevelId = levelId;
+        _automaticMapName = mapName;
+        _automaticLastAttemptMs = Environment.TickCount;
+        _automaticAttempted = true;
+        // 换图失败会停在解析的任一提前返回/异常分支；每次尝试前先清成回退值，绝不沿用上一张图。
+        _automaticBuildingRadius = DefaultBuildingRadius;
+        _automaticResolved = TryResolveAutomaticBuildingRadius(levelId);
+        if (!_automaticResolved) _automaticBuildingRadius = DefaultBuildingRadius;
+    }
+
+    /// <summary>
+    /// 只算自动建筑半径，不写边界框/传送缓存。只读取“当前图身份”直接指出的那一份地图资产：
+    /// 有 levelId 用它，否则用当前地图名推导；身份缺失或该资产加载/尺寸异常都回退 150 米。
+    /// <b>不猜历史候选图</b>：原 IsSameMap 的 [10,1,1000,1010,20] 兜底只留给传送边界，避免把别的图
+    /// 当成当前图测量值（那会重现“换图读不到仍沿用旧范围”的同类错误）。比例仍为 7%，厘米换米，夹 80~400。
+    /// 只由 EnsureAutomaticBuildingRadiusResolved 调用。
+    /// </summary>
+    static bool TryResolveAutomaticBuildingRadius(int levelId)
+    {
+        _automaticBuildingRadius = DefaultBuildingRadius;
+        try
+        {
+            int mapId = levelId > 0 ? levelId : AreasData.MapIdFromMapName(GameState.CurrentMapName);
+            if (mapId <= 0)
+            {
+                A11yLog.Info($"[MapBounds][自动建筑] 当前地图标识暂缺（levelId={levelId}），回退默认范围 {DefaultBuildingRadius:F0} 米");
+                return false;
+            }
+
+            var data = LoadBase(mapId);
+            if (data == null)
+            {
+                A11yLog.Info($"[MapBounds][自动建筑] 当前地图资产ID={mapId} 加载失败(null)，回退默认范围 {DefaultBuildingRadius:F0} 米");
+                return false;
+            }
+
+            double wCm = data.MapSize.X * data.MapScale;
+            double hCm = data.MapSize.Y * data.MapScale;
+            if (!(wCm > 1 && hCm > 1) || double.IsInfinity(wCm) || double.IsInfinity(hCm))
+            {
+                A11yLog.Info($"[MapBounds][自动建筑] 当前地图资产ID={mapId} 尺寸异常({wCm:F0}x{hCm:F0}cm)，回退默认范围 {DefaultBuildingRadius:F0} 米");
+                return false;
+            }
+
+            double diagM = System.Math.Sqrt(wCm * wCm + hCm * hCm) / 100.0;
+            if (double.IsInfinity(diagM) || double.IsNaN(diagM)) return false;
+            _automaticBuildingRadius = Clamp(diagM * BuildingRadiusRatio, BuildingRadiusMin, BuildingRadiusMax);
+            A11yLog.Warning($"[MapBounds][自动建筑] levelId={levelId} 资产ID={mapId} 地图={wCm / 100.0:F0}x{hCm / 100.0:F0}米 对角线={diagM:F0}米 → 自动建筑扫描={_automaticBuildingRadius:F0}米");
+            return true;
+        }
+        catch (Exception ex)
+        {
+            A11yLog.Warning($"[MapBounds][自动建筑] 解析地图尺寸异常: {ex.Message}");
+            _automaticBuildingRadius = DefaultBuildingRadius;
+            return false;
+        }
     }
 
     static bool TryResolve(int levelId)

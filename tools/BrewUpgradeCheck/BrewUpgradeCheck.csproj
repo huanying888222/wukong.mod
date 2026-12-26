@@ -1,0 +1,37 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <LangVersion>latest</LangVersion>
+    <AssemblyName>BrewUpgradeCheck</AssemblyName>
+    <RootNamespace>BrewUpgradeCheck</RootNamespace>
+    <NuGetAudit>false</NuGetAudit>
+    <ProdRoot Condition="'$(ProdRoot)' == ''">..\..\csharp\WkAccess</ProdRoot>
+  </PropertyGroup>
+
+  <!-- 直接链接正式生产源码；游戏对象、配置表、读屏只做替身，不重写算法。 -->
+  <ItemGroup>
+    <Compile Include="$(ProdRoot)\BM\UI\BrewingUpgradeReader.cs" Link="ModSources\BrewingUpgradeReader.cs" />
+    <Compile Include="$(ProdRoot)\BM\UI\BrewingForgeCell.cs" Link="ModSources\BrewingForgeCell.cs" />
+    <Compile Include="$(ProdRoot)\BM\UI\BagGridLocator.cs" Link="ModSources\BagGridLocator.cs" />
+    <Compile Include="$(ProdRoot)\BM\UI\BagItemTracker.cs" Link="ModSources\BagItemTracker.cs" />
+    <Compile Include="$(ProdRoot)\BM\UI\NpcInteractAnnouncer.cs" Link="ModSources\NpcInteractAnnouncer.cs" />
+    <Compile Include="$(ProdRoot)\A11yMod\Features\Page\PageBrewingUpgradePolicy.cs" Link="ModSources\PageBrewingUpgradePolicy.cs" />
+    <Compile Include="$(ProdRoot)\A11yMod\UIFocusBuffer.cs" Link="ModSources\UIFocusBuffer.cs" />
+    <Compile Include="$(ProdRoot)\A11yMod\UIFocusSpeaker.cs" Link="ModSources\UIFocusSpeaker.cs" />
+    <Compile Include="$(ProdRoot)\A11yMod\UIFocusTracker.cs" Link="ModSources\UIFocusTracker.cs" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Using Include="UnrealEngine.UMG" />
+    <Using Include="UnrealEngine.Runtime" />
+    <Using Include="B1UI.GSUI" />
+    <Using Include="WkAccess.BM" />
+    <Using Include="WkAccess.BM.UI" />
+    <Using Include="BrewUpgradeCheck" />
+  </ItemGroup>
+
+</Project>

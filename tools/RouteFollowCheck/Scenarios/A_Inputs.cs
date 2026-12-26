@@ -487,7 +487,7 @@ namespace WkAccess.RouteFollowCheck
             {
                 Id = "A4.8",
                 Group = "A4",
-                Title = "正式库 285 条折线不含接力链",
+                Title = "正式库折线条数、单向数量及无接力链",
                 Kind = CaseKind.Normal,
                 UsesOfficialData = true,
                 InputNote = "只读取正式库核对：当前正式数据不能用来声称走过接力链。",

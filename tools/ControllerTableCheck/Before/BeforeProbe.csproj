@@ -1,0 +1,19 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <LangVersion>latest</LangVersion>
+    <AssemblyName>BeforeProbe</AssemblyName>
+    <RootNamespace>ControllerTableCheck</RootNamespace>
+    <DefaultItemExcludes>$(DefaultItemExcludes);.work\**;bin\**;obj\**</DefaultItemExcludes>
+    <DefineConstants>$(DefineConstants);BEFORE</DefineConstants>
+    <BaseOutputPath Condition="'$(BaseOutputPath)' == ''">$(MSBuildThisFileDirectory).work\build\</BaseOutputPath>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Lib.Harmony" Version="2.3.3" />
+    <Compile Include="..\Stubs.cs" Link="SharedStubs.cs" />
+    <None Update="BaselineSnapshot\BUI_Button.cs" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+</Project>

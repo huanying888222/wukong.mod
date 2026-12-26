@@ -53,10 +53,33 @@ namespace UnrealEngine.Runtime
     }
 }
 
+namespace b1
+{
+    public class APawn { }
+    public class ACharacter : APawn
+    {
+        public bool Jumping;
+        public Movement CharacterMovement { get; } = new();
+    }
+    public sealed class Movement
+    {
+        public bool IsDestroyed, Falling;
+        public bool OnGround = true;
+        public bool IsFalling() => Falling;
+        public bool IsMovingOnGround() => OnGround;
+    }
+    public enum EBGUUnitState { JumpMoving }
+    public static class BGUFunctionLibraryCS
+    {
+        public static bool BGUHasUnitState(APawn pawn, EBGUUnitState state) =>
+            state == EBGUUnitState.JumpMoving && pawn is ACharacter c && c.Jumping;
+    }
+}
+
 namespace WkAccess.A11y.UE
 {
     /// <summary>模拟角色对象；IsDestroyed 与 GetActorLocation 由当前回放输入决定。</summary>
-    public sealed class ControlledPawn
+    public sealed class ControlledPawn : ACharacter
     {
         public bool IsDestroyed => ReplayRuntime.Current?.PawnDestroyed ?? true;
 

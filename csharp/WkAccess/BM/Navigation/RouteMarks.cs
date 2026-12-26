@@ -11,11 +11,29 @@ namespace WkAccess.BM.Navigation;
 /// </summary>
 public static class RouteMarks
 {
+    /// <summary>manual=1 的独立提示点。由 bundled-marks.json 原样读出，旧宽范围检查不再消费。</summary>
+    internal sealed class ManualPoint
+    {
+        internal string Map { get; }
+        internal float X { get; }
+        internal float Y { get; }
+        internal float Z { get; }
+        internal string Note { get; }
+        internal string Source { get; }
+
+        internal ManualPoint(string map, float x, float y, float z, string note, string source)
+        {
+            Map = map; X = x; Y = y; Z = z; Note = note; Source = source;
+        }
+    }
+
     class Mark
     {
         public string Map = "";
         public float X, Y, Z;
         public string Note = "";
+        public bool Manual;      // 仅由新的 TerrainHint 专项通道消费，旧宽范围 CheckNearby 跳过。
+        public string Source = "";
         public bool NearSpoken;   // 本次靠近是否已报（离开 25m 后复位）
         public bool LevelSkipped; // 只因"不在同一层"被跳过（日志去重，2026-09-26）
     }
@@ -27,7 +45,11 @@ public static class RouteMarks
     const double MarkVerticalM = 10.0;
 
     static readonly List<Mark> _marks = new();
+    static readonly List<ManualPoint> _manualPoints = new();
     static bool _loaded;
+
+    /// <summary>八处 manual=1 入口的只读集合；只随 LoadBundled 成功读入一次。</summary>
+    internal static IReadOnlyList<ManualPoint> ManualPoints => _manualPoints;
 
     static string BundledMarksFile => Path.Combine(
         AppDomain.CurrentDomain.BaseDirectory ?? ".", Common.ModDir, BuildInfo.ModName, "bundled-marks.json");
@@ -39,7 +61,13 @@ public static class RouteMarks
         _loaded = true;
         try
         {
-            _marks.AddRange(ParseFile(BundledMarksFile));
+            var loaded = ParseFile(BundledMarksFile);
+            _marks.AddRange(loaded);
+            foreach (var mark in loaded)
+            {
+                if (mark.Manual)
+                    _manualPoints.Add(new ManualPoint(mark.Map, mark.X, mark.Y, mark.Z, mark.Note, mark.Source));
+            }
             if (_marks.Count > 0) A11yLog.Info($"[路线标记] 内置标记加载: {_marks.Count} 个");
         }
         catch (Exception ex)
@@ -61,21 +89,24 @@ public static class RouteMarks
             foreach (var obj in arr)
             {
                 if (obj is not Dictionary<string, object> od) continue;
-                string map = "", note = "";
+                string map = "", note = "", source = "";
                 float x = 0, y = 0, z = 0;
+                bool manual = false;
                 foreach (var kv in od)
                 {
                     switch (kv.Key)
                     {
+                        case "manual": manual = Num(kv.Value) == 1; break;
                         case "map": map = kv.Value as string ?? ""; break;
                         case "note": note = kv.Value as string ?? ""; break;
+                        case "source": source = kv.Value as string ?? ""; break;
                         case "x": x = (float)Num(kv.Value); break;
                         case "y": y = (float)Num(kv.Value); break;
                         case "z": z = (float)Num(kv.Value); break;
                     }
                 }
                 if (map == "") continue;
-                result.Add(new Mark { Map = map, X = x, Y = y, Z = z, Note = note });
+                result.Add(new Mark { Map = map, X = x, Y = y, Z = z, Note = note, Manual = manual, Source = source });
             }
         }
         catch (Exception ex)
@@ -93,6 +124,8 @@ public static class RouteMarks
         {
             foreach (var m in _marks)
             {
+                // manual=1 必须走 TerrainHint 的朝向/横向/高差专项判断，不能在这里按旧宽范围先读一遍。
+                if (m.Manual) continue;
                 if (m.Map != GameState.CurrentMapName) continue;
                 double dx = m.X - playerPos.X, dy = m.Y - playerPos.Y;
                 double dist = System.Math.Sqrt(dx * dx + dy * dy) / 100.0;

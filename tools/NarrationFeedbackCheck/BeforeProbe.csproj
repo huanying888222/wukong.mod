@@ -1,0 +1,22 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <LangVersion>latest</LangVersion>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+    <GenerateAssemblyInfo>false</GenerateAssemblyInfo>
+    <AssemblyName>NarrationFeedbackBeforeProbe</AssemblyName>
+    <InvariantGlobalization>true</InvariantGlobalization>
+    <WkRoot Condition="'$(WkRoot)' == ''">..\..\csharp\WkAccess</WkRoot>
+    <GeneratedDir Condition="'$(GeneratedDir)' == ''">$(MSBuildThisFileDirectory).work\before-generated</GeneratedDir>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="Stubs.cs" />
+    <Compile Include="BeforeProbeProgram.cs" />
+    <Compile Include="$(GeneratedDir)\*.g.cs" />
+    <Compile Include="$(WkRoot)\A11yMod\KeyTable.cs" Link="Baseline\KeyTable.cs" />
+    <Compile Include="$(WkRoot)\A11yMod\KeyConfig.cs" Link="Baseline\KeyConfig.cs" />
+  </ItemGroup>
+</Project>

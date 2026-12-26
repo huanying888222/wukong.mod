@@ -30,6 +30,38 @@ public struct FVector
     public FVector(float x, float y, float z) { X = x; Y = y; Z = z; }
 }
 
+// 第 54 项 BossDistance 所需的最小编译替身；控制边界用例没有配置大型 Boss 网格，估距原样回扫描距离。
+public struct FName
+{
+    public string? Name;
+    public static readonly FName None = new FName();
+    public FName(string name) { Name = name; }
+    public bool Equals(FName other) => string.Equals(Name ?? "", other.Name ?? "", StringComparison.OrdinalIgnoreCase);
+    public override bool Equals(object? obj) => obj is FName other && Equals(other);
+    public override int GetHashCode() => StringComparer.OrdinalIgnoreCase.GetHashCode(Name ?? "");
+}
+
+public interface IBUC_PartMgrData
+{
+    int PartRuleID { get; }
+    bool GetAllPartInfo(out Dictionary<int, PartInfoData> parts);
+}
+
+public class BUC_PartMgrData : IBUC_PartMgrData
+{
+    public int PartRuleID { get; set; }
+    public bool GetAllPartInfo(out Dictionary<int, PartInfoData> parts)
+    {
+        parts = new Dictionary<int, PartInfoData>();
+        return false;
+    }
+}
+
+public class PartInfoData
+{
+    public List<string>? RootBoneName;
+}
+
 public struct FRotator
 {
     public float Yaw;
@@ -54,6 +86,8 @@ public class UObject { }
 
 public class AActor
 {
+    static readonly object TestWorld = new();
+    public object? World = TestWorld;
     public bool IsDestroyed;
     public string Name = "actor";
     public IntPtr Address = new IntPtr(100);
@@ -67,6 +101,11 @@ public class AActor
     public FVector GetActorLocation() => Location;
     public FRotator GetActorRotation() => Rotation;
     public FVector GetActorForwardVector() => Forward;
+    public virtual void GetActorBounds(bool bOnlyCollidingComponents, out FVector origin, out FVector boxExtent, bool bIncludeFromChildActors)
+    {
+        origin = Location;
+        boxExtent = default;
+    }
 
     public T? GetComponentByClass<T>() where T : class
         => Components.TryGetValue(typeof(T), out var c) ? c as T : null;
@@ -109,6 +148,24 @@ public class USkeletalMeshComponent
 {
     public UAnimInstance? Anim;
     public UAnimInstance? GetAnimInstance() => Anim;
+    public AActor? Owner;
+    public bool IsDestroyed;
+    public AActor? GetOwner() => Owner;
+    public bool GetClosestPointOnPhysicsAsset(FVector worldPosition, out FVector closestWorldPosition, out FVector normal, out FName boneName, out float distance)
+    {
+        closestWorldPosition = default;
+        normal = default;
+        boneName = FName.None;
+        distance = 0f;
+        return false;
+    }
+    public int GetBoneIndex(FName boneName) => -1;
+    public float GetClosestPointOnCollision(FVector point, out FVector pointOnBody, FName boneName)
+    {
+        pointOnBody = default;
+        return 0f;
+    }
+    public FVector GetSocketLocation(FName socketName) => default;
 }
 
 namespace b1
@@ -195,6 +252,7 @@ namespace b1
     {
         public BtlShare.EBGUBloodBarType BarType;
         public bool IsDead;
+        public bool PlayerInBossBattle;
     }
 
     public class BUC_InteractData
@@ -218,6 +276,8 @@ namespace b1
     public class BGUCharacterCS : AActor
     {
         public int ResId;
+        public USkeletalMeshComponent? Mesh;
+        public BUC_PartMgrData? DebugParts;
         public int GetResID() => ResId;
     }
 
@@ -261,6 +321,8 @@ namespace b1
     {
         public static T? GetReadOnlyData<T>(AActor? actor) where T : class
             => actor?.GetData<T>();
+        public static IT? GetReadOnlyData<IT, T>(AActor? actor) where IT : class where T : class
+            => actor is BGUCharacterCS c ? c.DebugParts as IT : null;
     }
 
     public static class BGUFunctionLibraryCS
@@ -557,6 +619,16 @@ namespace WkAccess.A11yMod
 
     public static class SettingsMenu
     {
+        public static bool IsNarrationPreviewRow => false;
+        public static bool CanPreviewSound => false;
+        public static bool IsSoundMenuActive => false;
+        public static void PreviewCurrentSound() { }
+        public static void OnUp() { }
+        public static void OnDown() { }
+        public static void OnLeft() { }
+        public static void OnRight() { }
+        public static void OnEnter() { }
+        public static void OnBack() { }
         public static bool IsOpen;
         public static void Toggle() => IsOpen = !IsOpen;
         public static void Close() => IsOpen = false;
@@ -583,6 +655,8 @@ namespace WkAccess.BM.UI
 {
     public static class ReviewMode
     {
+        // 这里回放 F2、F3、J 和手柄。复查翻阅键由 ReviewSessionCheck 链接真实实现。
+        internal static bool TryHandleKey(FKey key, bool shift, bool ctrl, bool alt) => false;
         public static bool IsOpen;
         public static void Toggle() => IsOpen = !IsOpen;
     }

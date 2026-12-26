@@ -1,0 +1,45 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <LangVersion>latest</LangVersion>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+    <AssemblyName>QuickSlotUseCheck</AssemblyName>
+    <RootNamespace>QuickSlotUseCheck</RootNamespace>
+    <ModRoot Condition="'$(ModRoot)' == ''">..\..\csharp\WkAccess</ModRoot>
+    <BaseIntermediateOutputPath>$(MSBuildProjectDirectory)\obj\</BaseIntermediateOutputPath>
+    <BaseOutputPath>$(MSBuildProjectDirectory)\bin\</BaseOutputPath>
+    <DefineConstants Condition="'$(MirrorAdapter)' == 'true'">$(DefineConstants);MIRROR_ADAPTER</DefineConstants>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="GlobalUsings.cs" />
+    <Compile Include="Stubs.cs" />
+    <Compile Include="SlotStubs.cs" />
+    <Compile Include="Harness.cs" />
+    <Compile Include="Harness.Mirror.cs" />
+    <Compile Include="Cases.Core.cs" />
+    <Compile Include="Cases.Control.cs" />
+    <Compile Include="Cases.Lifecycle.cs" />
+    <Compile Include="Cases.Mirror.cs" />
+    <Compile Include="Program.cs" />
+  </ItemGroup>
+  <ItemGroup>
+    <Compile Include="$(ModRoot)\A11yMod\QuickSlotAction.cs" Link="Production\QuickSlotAction.cs" />
+    <Compile Include="$(ModRoot)\A11yMod\Patches\QuickSlotUsePatch.cs" Link="Production\QuickSlotUsePatch.cs" />
+    <Compile Include="$(ModRoot)\BM\UI\QuickItemResultReader.cs" Link="Production\QuickItemResultReader.cs" />
+    <Compile Include="$(ModRoot)\BM\UI\EquipLayout.cs" Link="Production\EquipLayout.cs" />
+    <Compile Include="$(ModRoot)\A11yMod\Features\Item\QuickItemResultPolicy.cs" Link="Production\QuickItemResultPolicy.cs" />
+    <Compile Include="$(ModRoot)\A11yMod\Patches\QuickItemResultPatch.cs" Link="Production\QuickItemResultPatch.cs" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(MirrorAdapter)' == 'true'">
+    <Compile Include="MirrorStubs.cs" />
+    <Compile Include="$(ModRoot)\A11yMod\TestAdapters\QuickSlotMirrorAdapter.cs" Link="MirrorWiring\QuickSlotMirrorAdapter.cs" />
+    <Compile Include="$(ModRoot)\A11yMod\KeyTable.cs" Link="MirrorWiring\KeyTable.cs" />
+    <Compile Include="$(ModRoot)\A11yMod\KeyboardPoller.cs" Link="MirrorWiring\KeyboardPoller.cs" />
+  </ItemGroup>
+  <ItemGroup>
+    <PackageReference Include="Lib.Harmony" Version="2.3.3" />
+  </ItemGroup>
+</Project>

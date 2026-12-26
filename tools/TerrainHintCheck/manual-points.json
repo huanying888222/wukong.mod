@@ -1,0 +1,74 @@
+[
+  {
+    "map": "/Game/00Main/Maps/HFS01/HFS01_PersistentLevel",
+    "x": -81379,
+    "y": 60976,
+    "z": -739,
+    "note": "请手动钻过石缝",
+    "manual": 1,
+    "source": "poi-0977 / UnitID 2022"
+  },
+  {
+    "map": "/Game/00Main/Maps/HFM02/HFM02_PersistentLevel",
+    "x": -49198,
+    "y": 12047,
+    "z": -1281,
+    "note": "请手动钻过石缝",
+    "manual": 1,
+    "source": "poi-0983 / UnitID 2022, #75/76"
+  },
+  {
+    "map": "/Game/00Main/Maps/BYS/BYS_persistentlevel",
+    "x": -108754,
+    "y": 290656,
+    "z": 37275,
+    "note": "请手动钻过石缝",
+    "manual": 1,
+    "source": "UnitID 2022, #5/166"
+  },
+  {
+    "map": "/Game/00Main/Maps/PSD01/PSD_PersistentLevel",
+    "x": 152181,
+    "y": -57443,
+    "z": -2922,
+    "note": "前方单向网滑，请手动通过",
+    "manual": 1,
+    "source": "#203 p23"
+  },
+  {
+    "map": "/Game/00Main/Maps/PSD01/PSD_PersistentLevel",
+    "x": 139498,
+    "y": -48469,
+    "z": -787,
+    "note": "前方单向网滑，落差约17米，请手动通过",
+    "manual": 1,
+    "source": "#206 p11"
+  },
+  {
+    "map": "/Game/00Main/Maps/LYS/LYS_PersistentLevel",
+    "x": 52364,
+    "y": -41496,
+    "z": -14120,
+    "note": "前方单向雪坡，请手动通过",
+    "manual": 1,
+    "source": "#120 p21 / #121 p25"
+  },
+  {
+    "map": "/Game/00Main/Maps/LYS/LYS_PersistentLevel",
+    "x": -73435,
+    "y": -319200,
+    "z": -1920,
+    "note": "前方单向滑坡，请手动通过",
+    "manual": 1,
+    "source": "#146 p3"
+  },
+  {
+    "map": "/Game/00Main/Maps/HYS01/HYS_PersistentLevel",
+    "x": 53416,
+    "y": -33777,
+    "z": 17030,
+    "note": "前方是剧情断崖，请手动确认通行",
+    "manual": 1,
+    "source": "#264 p22"
+  }
+]

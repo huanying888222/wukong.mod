@@ -374,6 +374,20 @@ public static class InteractLanding
         return ok;
     }
 
+    // AD659-61 新落点只编译到此数据入口。旧回归没有对象扫描三要素数据；返回“无完整交互数据”，
+    // 让扫描直传只走到明确失败，不得借此冒充实机几何成功；不改变旧入口的 TryComputeLanding 替身。
+    public struct InteractInfo
+    {
+        public FVector Anchor, ActorPos;
+        public double ActivableCm, InteractCm, AngleDeg, Fx, Fy;
+        public bool HasForward;
+    }
+    public static bool TryReadInfo(AActor actor, out InteractInfo info)
+    {
+        info = default;
+        return false;
+    }
+
     public static bool TryGetFacingYaw(AActor actor, out float yaw)
     {
         yaw = NavTestState.FacingYaw;

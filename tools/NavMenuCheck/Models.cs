@@ -88,8 +88,8 @@ public sealed class StateSnapshot
     public int? Sel { get; set; }
     public int? LineSel { get; set; }
     public bool? InStations { get; set; }
-    public int? LastMenuIndex { get; set; }
-    public int? LastLineSel { get; set; }
+    public List<LineMemoryEntry> LineMemory { get; set; } = new();
+    public List<StationMemoryEntry> StationMemory { get; set; } = new();
     public int? LineCount { get; set; }
     public int? ChapterId { get; set; }
     public int? LastBackAt { get; set; }
@@ -101,6 +101,19 @@ public sealed class StateSnapshot
     public string InteractLock { get; set; } = "null";
     public string StoryLock { get; set; } = "null";
     public string LastLock { get; set; } = "null";
+}
+
+public sealed class LineMemoryEntry
+{
+    public int Chapter { get; set; }
+    public int Line { get; set; }
+}
+
+public sealed class StationMemoryEntry
+{
+    public int Chapter { get; set; }
+    public int Line { get; set; }
+    public int Station { get; set; }
 }
 
 public sealed class StepRecord

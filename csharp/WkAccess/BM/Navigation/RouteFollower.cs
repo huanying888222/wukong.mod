@@ -52,7 +52,7 @@ namespace WkAccess.BM.Navigation;
 ///   毛病是"近"和"同层"被当成了一回事。现在三处选点（<see cref="NearestIndex"/> /
 ///   <see cref="ProjectNearestPoint"/> / <see cref="ProjectPolyline"/>）都先按 ±3m 同层带
 ///   （<see cref="FloorBandCm"/>）把不同层的路段筛掉、再比远近；一段同层都没有（人真换层了）
-///   就由 <see cref="FollowStep"/> 当场重算路线（<see cref="FloorDriftCm"/> / <see cref="FloorJumpCm"/>），
+///   就由 <see cref="FollowStep"/> 判断换层（跳跃、下落时等落地稳定再判），
 ///   不再等"偏离 18m 持续 3.5 秒"。设计见 docs\浮屠界-同层导航-20261024.md。
 /// 2026-08-22：战斗闸门——跟随循环看到 CombatGate.IsActive 即整轮静默（线程保活不杀），
 ///   脱战自动续上；进战斗不再解锁/停导航（当时 NavMenu.OnCombatStarted 只退菜单）。
@@ -490,6 +490,7 @@ internal static partial class RouteFollower
                 FVector pos = default;
                 double yaw = 0;
                 bool hasPos = false;
+                GroundState ground = GroundState.Unknown;
                 FThreading.RunOnGameThread(() =>
                 {
                     var player = WkUtils.GetControlledPawn();
@@ -498,6 +499,7 @@ internal static partial class RouteFollower
                         pos = player.GetActorLocation();
                         yaw = PathGuidance.GetPlayerYaw();
                         hasPos = true;
+                        ground = ReadGroundState(player);
                     }
                     // 声呐信标"只在战斗主页面响"那条闸（2026-10-09 用户口径，见 NavigationBeacon.RefreshUiGate）：
                     // 判据要碰页面清单与游戏输入态，只有游戏线程能问——顺手搭在**这一趟已有的投递**里
@@ -510,6 +512,7 @@ internal static partial class RouteFollower
                 // 用 hasPos 判断，绝不能用 pos 是否全零判断——有效角色真实站在原点时必须正常处理。
                 if (!hasPos)
                 {
+                    session.Landing.InterruptGroundContact();
                     FailureLog.ReportCode("导航", "路线跟随", "读取玩家", "missing-player",
                         "跳过本拍，保留路线、锁槽与停止能力");
                     return;
@@ -524,6 +527,7 @@ internal static partial class RouteFollower
                 // 换层判据的"上一拍高度"（2026-10-24）：每拍都记一次，下面那些 return 的分支也不会漏。
                 float prevZ = _lastTickZ;
                 if (hasPos) _lastTickZ = pos.Z;
+                bool waitForLanding = session.Landing.Wait(ground, Environment.TickCount);
 
                 // 跳点标记提醒（2026-08-17）：附近有用户标记（如墙缝"向前跳跃"）→ 播报提示。
                 if (hasPos) RouteMarks.CheckNearby(pos);
@@ -573,12 +577,12 @@ internal static partial class RouteFollower
                         _endReachedSpoken = false;  // 允许之后再次播"路线尽头"
                         replanned = true;           // 本轮跳过偏离检查（新路径以当前位置为起点）
                         _lastProgressM = (int)(remaining / (ProgressStepM * 100f)) * ProgressStepM;
-                        if (!silent) A11yTolk.Speak("导航路线已刷新", interrupt: false);
+            if (!silent) A11yTolk.Speak("导航路线已刷新", interrupt: true);
                         A11yLog.Warning($"[路线跟随] {who}: 终点距目标 {oldEndGap / 100f:F0}m -> {newEndGap / 100f:F0}m（距目标 {toGoal / 100f:F0}m）");
                     }
                     else
                     {
-                        if (!silent) A11yTolk.Speak("没问到路", interrupt: false);
+            if (!silent) A11yTolk.Speak("没问到路", interrupt: true);
                         A11yLog.Warning($"[路线跟随] {who}失败（NavMesh 无路径），保持原路线继续跟随");
                     }
                 }
@@ -588,7 +592,7 @@ internal static partial class RouteFollower
                     return;
 
                 // 偏离判断（投影、同层换层、9 米前进宽限、确认窗口与等待）集中在 Deviation 职责文件。
-                if (HandleDeviation(pos, prevZ, replanned, session, out float projWalked) == DeviationTickResult.Stop)
+                if (HandleDeviation(pos, prevZ, replanned, waitForLanding, session, out float projWalked) == DeviationTickResult.Stop)
                     return;
 
                 // 窄桥居中引导（2026-09-26 蛛丝桥）：走进关卡数据里抠出来的桥面中线范围就切换"过桥模式"——
@@ -689,6 +693,9 @@ internal static partial class RouteFollower
                 if (hasPos)
                 {
                     NavigationBeacon.Update(_path, _cumCm, walked, pos, yaw, new FVector(_goalX, _goalY, _goalZ));
+                    // 第 71 项：只用本轮已重算并校验过的路线、同轮投影进度与有效玩家位置。
+                    // 到这里到达/偏离/换层重算均已处理完毕；无下一顶点或路线已结束时不猜方向。
+                    TerrainHint.AfterNavigationUpdate(pos, _path, _cumCm, projWalked);
                 }
 
                 // 2026-10-12 §4.2：原这里是 Thread.Sleep(200)（循环周期 600→200 于 2026-09-14，

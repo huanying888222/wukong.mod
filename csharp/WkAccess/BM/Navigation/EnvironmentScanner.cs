@@ -31,8 +31,10 @@ public class ScanTarget
 /// </summary>
 public static class EnvironmentScanner
 {
-    public const double ScanRadius = 100.0;   // 交互物扫描半径（米）
-    public const double EnemyScanRadius = 60.0;   // 怪物扫描半径（米）
+    // 三类主动扫描都从同一个 ScanRadiusPolicy 取本次生效半径（默认：交互物 100、怪物 60、建筑自动）。
+    // 原来的 const 会绕开 F3 的设置，故改成只读入口；扫描判断与日志仍读这两个/下一个属性。
+    public static double ScanRadius => ScanRadiusPolicy.InteractRadiusMeters;           // 交互物扫描半径（米）
+    public static double EnemyScanRadius => ScanRadiusPolicy.EnemyRadiusMeters;          // 怪物扫描半径（米）
     public const int MaxTargets = 8;         // 单轮播报上限
 
     /// <summary>下键怪物扫描是否包含"环境生物"（Ctrl+Q 开关，2026-09-21 用户需求）：默认 <c>false</c> = 不扫。
@@ -162,6 +164,8 @@ public static class EnvironmentScanner
                 A11yLog.Debug("[Scan] 玩家位置不可用");
                 return result;
             }
+            // 本次主动扫描的同一个生效半径：ECS、交互清单、图标兜底三条路径共用，不在循环中逐项重取。
+            double radius = ScanRadius;
 
             // 1) 全量：ECS 世界枚举（所有带交互组件的 actor，无内部距离限制，距离统一按 ScanRadius 过滤）
             var allActors = WorldEntityScanner.GetInteractableActors();
@@ -177,7 +181,7 @@ public static class EnvironmentScanner
                     if (actor as BGURebirthPointBase != null) continue;
                     var pos = actor.GetActorLocation();
                     var dist = HorizontalDistance(playerPos.Value, pos);
-                    if (dist > ScanRadius) continue;
+                    if (dist > radius) continue;
 
                     result.Add(new ScanTarget
                     {
@@ -204,7 +208,7 @@ public static class EnvironmentScanner
                     if (actor as BGURebirthPointBase != null) continue;   // 土地庙归左键导航
                     var pos = actor.GetActorLocation();
                     var dist = HorizontalDistance(playerPos.Value, pos);
-                    if (dist > ScanRadius) continue;
+                    if (dist > radius) continue;
 
                     result.Add(new ScanTarget
                     {
@@ -236,7 +240,7 @@ public static class EnvironmentScanner
                             if (actor as BGURebirthPointBase != null) continue;   // 土地庙归左键导航
                             var pos = actor.GetActorLocation();
                             var dist = HorizontalDistance(playerPos.Value, pos);
-                            if (dist > ScanRadius) continue;
+                            if (dist > radius) continue;
 
                             result.Add(new ScanTarget
                             {
@@ -604,6 +608,7 @@ public static class EnvironmentScanner
         var result = new List<ScanTarget>();
         var enemyList = new List<AActor>();
         int ambientFiltered = 0;   // 被"环境生物"开关挡掉的数量（只进日志，便于复盘）
+        double radius = EnemyScanRadius;   // 本次枚举统一使用这一份生效值
         try
         {
             AreasData.TryLoad();
@@ -624,7 +629,7 @@ public static class EnvironmentScanner
                     if (unit == null || unit.IsDestroyed) continue;
                     var pos = unit.GetActorLocation();
                     var dist = HorizontalDistance(playerPos.Value, pos);
-                    if (dist > EnemyScanRadius) continue;
+                    if (dist > radius) continue;
 
                     // 环境生物开关（Ctrl+Q，默认不扫）：关着的时候小动物直接不进列表——
                     // 既不念、也不能长按下键锁定（2026-09-21 用户需求）
@@ -673,7 +678,7 @@ public static class EnvironmentScanner
         if (result.Count > MaxTargets) result.RemoveRange(MaxTargets, result.Count - MaxTargets);
         // 扫怪结果进日志（与建筑扫描同款：名字@距离(血量%)）——"下键说附近没有怪物"这类反馈
         // 事后要能复盘，光靠播报是查不出来的（2026-09-20 花果山那次的教训）。
-        A11yLog.Info($"[Scan] 怪物扫描: 敌人列表={enemyList.Count} 半径{EnemyScanRadius:F0}米内={result.Count}" +
+        A11yLog.Info($"[Scan] 怪物扫描: 敌人列表={enemyList.Count} 半径{radius:F0}米内={result.Count}" +
                      (ambientFiltered > 0 ? $"（已滤环境生物 {ambientFiltered} 个，Ctrl+Q 可含）" : "") +
                      (result.Count > 0
                         ? ": " + string.Join(" | ", result.Select(DescribeEnemy))
@@ -819,8 +824,8 @@ public static class EnvironmentScanner
     static int _buildingPtr;
     public static ScanTarget? LastSpokenBuilding { get; private set; }
 
-    /// <summary>左键短按（建筑扫描）探测半径（米）：按当前地图尺寸动态计算（MapBoundsProvider），失败回退 150 米。</summary>
-    public static double BuildingScanRadius => MapBoundsProvider.BuildingScanRadius;
+    /// <summary>左键短按（建筑扫描）探测半径（米）：自动按地图尺寸（失败回退 150 米），固定档直接用所选值。</summary>
+    public static double BuildingScanRadius => ScanRadiusPolicy.BuildingRadiusMeters;
 
     /// <summary>扫描并排序附近建筑（近→远）。每次按键重扫。</summary>
     public static List<ScanTarget> ScanBuildings()
@@ -1034,6 +1039,7 @@ public static class EnvironmentScanner
         {
             var playerPos = GetPlayerPosition();
             if (playerPos == null) return result;
+            double radius = BuildingScanRadius;   // 两份建筑来源、排序前的过滤与扫描日志共用同一值
             var seen = new HashSet<AActor>(new ActorRefComparer());
 
             // 土地庙（RebirthPoint）+ 打坐点（MeditationPoint），游戏实时交互列表
@@ -1047,7 +1053,7 @@ public static class EnvironmentScanner
                     var pos = actor.GetActorLocation();
                     pos = ResolveBuildingPosition(actor, type, pos);
                     var dist = HorizontalDistance(playerPos.Value, pos);
-                    if (dist > BuildingScanRadius) continue;
+                    if (dist > radius) continue;
                     result.Add(new ScanTarget
                     {
                         Distance = dist,
@@ -1071,7 +1077,7 @@ public static class EnvironmentScanner
                     var pos = actor.GetActorLocation();
                     pos = ResolveBuildingPosition(actor, EInteractType.RebirthPoint, pos);
                     var dist = HorizontalDistance(playerPos.Value, pos);
-                    if (dist > BuildingScanRadius) continue;
+                    if (dist > radius) continue;
                     result.Add(new ScanTarget
                     {
                         Distance = dist,
@@ -1086,7 +1092,7 @@ public static class EnvironmentScanner
             }
 
             result.Sort((a, b) => a.Distance.CompareTo(b.Distance));
-            A11yLog.Info($"[Scan] 建筑扫描({BuildingScanRadius:F0}m)共{result.Count}个: " +
+            A11yLog.Info($"[Scan] 建筑扫描({radius:F0}m)共{result.Count}个: " +
                 string.Join(" | ", result.Select(t => $"{t.Name}@{t.Distance:F0}m")));
         }
         catch (Exception ex)

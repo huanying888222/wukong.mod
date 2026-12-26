@@ -1,6 +1,6 @@
 # NavMenuCheck
 
-`NavMenuCheck` 是导航菜单的回放检查工具，直接编译正式源码并在 net8.0 离线进程中由真实菜单入口驱动。它不启动游戏、不访问 `GameDir`、不部署、不读写玩家数据。
+`NavMenuCheck` 是导航菜单的回放检查工具，直接编译正式源码并在 net8.0 离线进程中由真实菜单入口驱动。它不启动游戏、不访问 `GameDir`、不部署、不读写玩家数据。当前 `--all` 共 **73** 例：既有 S00–S19 二十例，加 AD659 F2 浏览位置记忆的 A01–F06 五十二例，以及同进程连续回放 `R01-continuous-playback`。
 
 当前正式拆分后的默认源集合是 S2：`NavMenu.cs`、`NavMenu.StoryMenu.cs`、`NavMenu.Teleport.cs`，另显式链接 `AreasData.cs`、`TeleportHelper.cs`。S0/S1 旧版回归时用 `-p:NavMenuStage=S0` 或 `-p:NavMenuStage=S1` 明确指定，不在缺文件时自动降级。
 
@@ -11,6 +11,7 @@
 - 始终包含：`csharp\WkAccess\BM\Navigation\NavMenu.cs`、`AreasData.cs`、`TeleportHelper.cs`
 - `NavMenuStage=S0`：只加主文件；`S1`：另加 `NavMenu.StoryMenu.cs`；`S2`（默认）：再加 `NavMenu.Teleport.cs`
 - **不要用 `Condition=Exists` 自动回退**；指定了阶段但文件不存在，构建会失败。
+- AD659 的浏览记忆仍实现在 `NavMenu.StoryMenu.cs` 内，没有新增生产源文件；新增的 `StoryScenarios*.cs` 是测试源码，由测试工程默认条目编译，不进入生产工程的显式编译清单。
 
 S0/S1 必须配套使用当时版本的菜单和 TeleportHelper。当前新增断言会检出历史错误，旧版构建示例如下。
 
@@ -41,7 +42,9 @@ dotnet .\tools\NavMenuCheck\bin\Release\net8.0\NavMenuCheck.dll --compare <旧�
 dotnet .\tools\NavMenuCheck\bin\Release\net8.0\NavMenuCheck.dll --sources
 ```
 
-`--all` 每个案例启动一个独立子进程，保证静态构造函数、事件订阅、`_lastMenuIndex/_lastLineSel/_lastLockSlot/_lastBackAt` 等没有跨案例残留。单个案例的进程也是新进程。
+`--all` 每个案例启动一个独立子进程，保证静态构造函数、事件订阅、`_lastLineByChapter/_lastStationByChapterLine/_lastLockSlot/_lastBackAt` 等没有跨案例残留。单个案例的进程也是新进程。`StateProbe` 只读探针改为读取生产实际使用的两份会话字典（`LineMemory`/`StationMemory`）；旧的全局 `_lastMenuIndex/_lastLineSel` 已从生产源码删除，不保留测试专用影子状态。`NavTestState.Reset` 如被调用，会用反射清空这两份真实字典完成隔离。
+
+`--fresh-process-probe` 是 D10 的内部子进程入口：不读取旧报告，只输出当前进程的初始模式与两份字典计数（期望 `mode=Idle lineMemory=0 stationMemory=0`），由 D10 在同一进程证明有记忆之后再启动它，用真实新进程证明重启自然清空。
 
 ### 退出码
 
@@ -73,7 +76,19 @@ dotnet .\tools\NavMenuCheck\bin\Release\net8.0\NavMenuCheck.dll --sources
 | S16–S18 | 发出一次传送后换站、空槽新锁及新确认框、重开站点表。预载放行时间由测试控制 |
 | S19 | 模拟起步失败，检查同槽和跨槽换锁 |
 
-每步记录：操作名、返回值、模式、只读探针的状态（线路/站点下标、待确认对象标签、选项、四锁标签、最近锁、上次退格时刻）、新增播报全文、真实/替身调用。每个案例保留完整 JSON 和文本报告；`BusinessFingerprint` 只覆盖业务记录，不包含进程号、运行时间、源码绝对路径等动态信息。
+### AD659 F2 浏览位置记忆专项
+
+| 编号 | 覆盖 |
+|---|---|
+| A01–A10 | 第一次打开、只浏览线路/站点、返回后重进、多次开关、向上/向下/两端循环、浏览后主动确认仍正常导航 |
+| B01–B08 | 主线和多条支线分别记忆、反复切换、不同站数、同名站点、只浏览支线不进入、退出重开、返回线路表 |
+| C01–C08 | 两章/三章独立、10/20/30 站示例、同线路序号、同名线路、章节未知、切图期间旧菜单、超出新数据范围 |
+| D01–D10 | 空线路/空章、单线/单站、无效线路或站点下标、站数缩短、加载失败、距离无法解析、真实新进程清空 |
+| E01–E10 | 纯浏览不锁、不自动导航/传送，三种取消传送路径，其它锁/导航/F3/外部入口隔离，闸门拦截，退格与长按返回一致 |
+| F01–F06 | 恢复序号、线路名、站名、按当前位置重算距离（且只解析一次）、无重复播报、无额外记忆提示或提示音 |
+| R01 | 同一进程连续回放：第一章主线第3站与支线一第2站纯浏览→退出重开→切第二章浏览线路/站→回第一章仍恢复 |
+
+每步记录：操作名、返回值、模式、只读探针的状态（线路/站点下标、两份会话记忆的完整有序快照、待确认对象标签、选项、四锁标签、最近锁、上次退格时刻）、新增播报全文、真实/替身调用。每个案例保留完整 JSON 和文本报告；`BusinessFingerprint` 只覆盖业务记录，不包含进程号、运行时间、源码绝对路径等动态信息。
 
 对象身份用 `ReferenceEquals` 比较，替身和报告用 `landmarkA`、`interactB`、`story#1` 等稳定标签；不使用运行时 `GetHashCode`。
 
@@ -118,6 +133,19 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\tools\NavMenuCheck\Tests\r
 5. 反向副本及失败证据保存在 `reports\self-tests\<时间>\reverse\<故障名>\`。
 
 自测的故障定位不是写死 `NavMenu.cs`：它遍历本次显式源集合，要求目标文本在集合中恰好出现 1 次。S1/S2 移动方法后，只要传入新的 StoryMenu/Teleport 源文件，仍按同一机制定位。
+
+### AD659 专项证据脚本
+
+修前复现需要升级前的干净快照。以下示例中 $before 指向保留旧源码及旧工具的工程根目录。日常回归和反向验证无需此快照。输出目录必须是新路径。
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File .\tools\NavMenuCheck\Tests\run-story-before-repro.ps1 -OriginalTool "$before\tools\NavMenuCheck" -OriginalStory "$before\csharp\WkAccess\BM\Navigation\NavMenu.StoryMenu.cs" -OutRoot .\tools\NavMenuCheck\reports\before-repro
+powershell -NoProfile -ExecutionPolicy Bypass -File .\tools\NavMenuCheck\Tests\run-story-reverse.ps1 -OutRoot .\tools\NavMenuCheck\reports\reverse-verification
+```
+
+- `run-story-before-repro.ps1` 用交付中保存的修前工具/修前 `NavMenu.StoryMenu.cs` 快照建独立副本，再放入 `Tests\PreChangeRepro.cs`（正常正式工程通过 `Tests\**\*.cs` 排除），跑 P01/P02 证明“只浏览退出丢失”和“不同线路共用站点下标”确实复现；不改动正式源码。该脚本要求输出目录事先不存在。
+- `run-story-reverse.ps1` 为八类故障各建一份独立临时源码副本，先成功编译再跑指定真实入口场景，要求退出码 3 且失败步骤/断言精确命中；随后用正式源码跑同场景及全量 73 例要求通过。它只删自己创建的临时目录，不覆盖旧报告；输出目录也必须不存在。脚本文件带 UTF-8 BOM，供 Windows PowerShell 5.1 正确读取中文。
+- `PreChangeRepro.cs` 引用的是修前 `StateProbe.LastMenuIndex/LastLineSel`，只可在上述修前副本编译；当前正式测试工程将其排除。
 
 ## 替身与模拟边界
 

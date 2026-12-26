@@ -117,7 +117,11 @@ public static class SpatialBeep
     // ——共用的话换音效会连带把路线声呐的音色也改掉，而且两者要能同时响。
     static float[]? _sampleMarker;                // 路标声呐音效（lubiao.wav），null 则回退合成尖嘀 _pingSharp
     static WaveOutEvent? _markerPlayer;
-    static SpatialPingProvider? _markerProvider;
+    // 2026-12-26 第 51 项：路标声呐改用专职方向渲染（MarkerDirection.cs），不再走共用 SpatialPingProvider。
+    // 滤波器组按当前 _hrirs 引用缓存，每声仍重建一个单发 voice；其它声道和共用 provider 不变。
+    static MarkerDirectionBank? _markerDirectionBank;
+    static bool _markerReady; // 仅在本轮初始化成功后允许路标起声，由 _markerLock 保护。
+    static MarkerDirectionVoice? _markerProvider;
     static readonly object _markerLock = new object();
 
     // 攻击预警"躲"音的音色（2026-10-13 用户需求，计划 docs\攻击预警提示音-实施计划.md）：1224.wav
@@ -235,6 +239,13 @@ public static class SpatialBeep
         // （每次加载只调一次）、这一支从未执行过，整块删掉。
         // 万一将来加载器改成复用程序集：那时静态字段会带过来，需要重新加守卫防"重复读 144 个 wav +
         // 重建设备"；下面 lock 里"替换设备前先释放旧设备"的防泄漏处理一直都在。
+        // 同一程序集内再次加载时，先断开上一轮路标。读取方向文件失败也不能让旧声继续跟随。
+        lock (_markerLock)
+        {
+            _markerReady = false;
+            StopMarkerLocked();
+            _markerDirectionBank = null;
+        }
         try
         {
             var dir = Path.Combine(dataDir, HRTF_DIR);
@@ -269,6 +280,7 @@ public static class SpatialBeep
             }
             // 攻击预警那一声**不另建声道**：它跟三类扫描音共用 _player（2026-10-13 用户拍板，见 PlayDodge）
             A11yLog.Info($"[SpatialBeep] ✅ HRIR 加载完成（{AZ_COUNT} 方位），引擎就绪");
+            lock (_markerLock) _markerReady = true;
             return true;
         }
         catch (Exception ex)
@@ -396,6 +408,7 @@ public static class SpatialBeep
     /// 调用方据此跳过"跟方位"的循环，免得空转还把别人的叮声拖到自己这个方位上。</summary>
     public static bool PlayScan(ScanKind kind, double azimuthDeg, double distMeters)
     {
+        if (!SoundCueState.IsScanEnabled(kind)) return false;   // 第41项单项开关：只静音，不取消扫描
         int vol = GetScanVolume(kind);
         if (vol <= 0) return false;   // 静音：连共享播放器都不占，也不去掐别的"叮"
         var tone = _scanSamples[(int)kind] ?? SynthScan(kind);
@@ -409,9 +422,12 @@ public static class SpatialBeep
     /// 仍然只有距离衰减。
     /// <para>2026-10-08：原来这里写的是"锁怪雷达那一声"——雷达（战斗中每 3 秒自动念一路）
     /// 当天撤掉，它从来没走过这个叮；这四个场景一个没变。</para></summary>
-    public static void PlayRadar(double azimuthDeg, double distMeters)
+    public static bool PlayRadar(double azimuthDeg, double distMeters)
     {
-        PlayCore(_pingSharp, azimuthDeg, distMeters, 0.15);
+        if (!SoundCueState.NearEnabled) return false;
+        int vol = SoundCueState.NearVolume;
+        if (vol <= 0) return false;
+        return PlayCore(_pingSharp, azimuthDeg, distMeters, 0.15, vol / 100.0);
     }
 
     public static int GetScanVolume(ScanKind kind) => kind switch
@@ -638,7 +654,6 @@ public static class SpatialBeep
         lock (_markerLock)
         {
             if (_markerPlayer != null) return;
-            try { _markerPlayer?.Stop(); _markerPlayer?.Dispose(); } catch { }   // 防御性：与上面两条声道同款写法
             try { _markerPlayer = new WaveOutEvent(); } catch { }
         }
     }
@@ -681,25 +696,34 @@ public static class SpatialBeep
     {
         int vol = _markerVolume;
         if (vol <= 0) return false;                                   // 静音：连播放器都不占
-        EnsureMarkerChannel();
-        if (_markerPlayer == null || _hrirs == null) return false;
-        var tone = _sampleMarker ?? _pingSharp ?? _ping;              // 没文件 → 合成尖嘀 → 兜底"叮"
-        if (tone == null) return false;
+        if (!MarkerDirectionVoice.IsFiniteTarget(azimuthDeg, distMeters)) return false;
         lock (_markerLock)
         {
+            if (!_markerReady) return false;
+            EnsureMarkerChannel();
+            var hrirs = _hrirs;
+            var tone = _sampleMarker ?? _pingSharp ?? _ping;
+            if (_markerPlayer == null || hrirs == null || tone == null) return false;
             try
             {
-                _markerProvider = new SpatialPingProvider(_hrirs, tone);
-                _markerProvider.ExtraFade = false;                                    // 不叠"越远越闷"那道额外压低（2026-10-09 用户口径：远处也要听得见）
                 // 2026-10-12：近端压到 MarkerGainNear（0.85）、远端地板抬到 0.485，见 MarkerGainFloor 的账
-                _markerProvider.SetTarget(azimuthDeg, distMeters, MarkerGainFloor, vol / 100.0, MarkerGainNear);
+                // ExtraFade=false 仍写在公式外：路标声呐不叠"越远越闷"那道额外压低（2026-10-09 用户口径：远处也要听得见）。
+                // 新 voice 自己完成首块直接定角、相邻双耳响应插值、跨零短弧与块间平滑；增益口径逐项沿用上式。
+                var bank = _markerDirectionBank;
+                if (bank == null || !ReferenceEquals(bank.Hrirs, hrirs))
+                    _markerDirectionBank = bank = new MarkerDirectionBank(hrirs);
+                var voice = new MarkerDirectionVoice(bank, tone, azimuthDeg, distMeters,
+                                                      MarkerGainFloor, vol / 100.0, MarkerGainNear);
                 _markerPlayer.Stop();
-                _markerPlayer.Init(_markerProvider);
+                _markerPlayer.Init(voice);
                 _markerPlayer.Play();
+                _markerProvider = voice;
                 return true;
             }
             catch (Exception ex)
             {
+                // 部分失败不留下可被后续 33ms 更新误认成当前声音的旧 voice；下一次到点可干净重开。
+                StopMarkerLocked();
                 A11yLog.Error($"[SpatialBeep] 路标声呐 Play 异常: {ex.Message}");
                 return false;
             }
@@ -724,9 +748,19 @@ public static class SpatialBeep
     /// <summary>停路标声呐声道（关掉声呐 / 卸载时调）。</summary>
     public static void StopMarkerDedicated()
     {
-        lock (_markerLock)
+        lock (_markerLock) StopMarkerLocked();
+    }
+
+    // 调用者持有 _markerLock。正常停声仍复用设备，停声失败才释放，下一次播放时重建。
+    static void StopMarkerLocked()
+    {
+        _markerProvider = null;
+        var player = _markerPlayer;
+        try { player?.Stop(); }
+        catch
         {
-            try { _markerPlayer?.Stop(); } catch { }
+            _markerPlayer = null;
+            try { player?.Dispose(); } catch { }
         }
     }
 
@@ -847,6 +881,87 @@ public static class SpatialBeep
         int r = (int)Math.Round(azimuthDeg / 5.0) * 5;
         r = ((r % 360) + 360) % 360;
         return r / 5;
+    }
+
+    // 第41项：其余既有提示音的专用试听声道。
+    // 所有试听只写 _previewPlayer；_player 上正在响的实战预警/扫描、_beaconPlayer、_markerPlayer 均不碰。
+    // 它们沿用实战的音源选择、距离地板、音量倍数和原始音频，不查 Enabled（主动试听不改开关）。
+    static void PlayPreviewSample(float[]? tone, double gainMin, double gainScale, double compress = 1.0)
+    {
+        if (tone == null || _hrirs == null || gainScale <= 0) return;
+        lock (_previewLock)
+        {
+            try
+            {
+                if (_previewPlayer == null) _previewPlayer = new WaveOutEvent();
+                _previewProvider = new SpatialPingProvider(_hrirs, tone);
+                _previewProvider.SetTarget(0.0, 0.0, gainMin, gainScale, compress);
+                _previewPlayer.Stop();
+                _previewPlayer.Init(_previewProvider);
+                _previewPlayer.Play();
+            }
+            catch (Exception ex)
+            {
+                A11yLog.Error($"[SpatialBeep] 提示音试听异常: {ex.Message}");
+            }
+        }
+    }
+
+    /// <summary>试听当前这一类扫描音：与 PlayScan 同一音色、同一距离地板/音量，0 档不占声道，关闭开关仍可主动试听。</summary>
+    public static void PlayScanPreview(ScanKind kind)
+    {
+        int vol = GetScanVolume(kind);
+        if (vol <= 0) return;
+        var tone = _scanSamples[(int)kind] ?? SynthScan(kind);
+        PlayPreviewSample(tone, 0.15, vol / 100.0);
+    }
+
+    /// <summary>试听近距方位音：与 PlayRadar 同一尖嘀和音量，不创建/改写实战方位跟随的 _provider。</summary>
+    public static void PlayNearPreview()
+    {
+        int vol = SoundCueState.NearVolume;
+        if (vol <= 0) return;
+        PlayPreviewSample(_pingSharp, 0.15, vol / 100.0);
+    }
+
+    /// <summary>试听路标声呐：与 PlayMarkerDedicated 同一 lubiao 样本、同一个方向渲染器与同一组增益，正前方贴脸。</summary>
+    public static void PlayMarkerPreview()
+    {
+        int vol = _markerVolume;
+        if (vol <= 0) return;
+        var hrirs = _hrirs;
+        if (hrirs == null) return;
+        var tone = _sampleMarker ?? _pingSharp ?? _ping;
+        if (tone == null) return;
+        lock (_markerLock)
+        {
+            if (!_markerReady) return;
+            try
+            {
+                var bank = _markerDirectionBank;
+                if (bank == null || !ReferenceEquals(bank.Hrirs, hrirs))
+                    _markerDirectionBank = bank = new MarkerDirectionBank(hrirs);
+                var voice = new MarkerDirectionVoice(bank, tone, 0.0, 0.0, MarkerGainFloor, vol / 100.0, MarkerGainNear);
+                lock (_previewLock)
+                {
+                    if (_previewPlayer == null) _previewPlayer = new WaveOutEvent();
+                    _previewPlayer.Stop();
+                    _previewPlayer.Init(voice);
+                    _previewPlayer.Play();
+                }
+            }
+            catch (Exception ex) { A11yLog.Error($"[SpatialBeep] 路标声呐试听异常: {ex.Message}"); }
+        }
+    }
+
+    /// <summary>第41项退出/切换收尾：只停专用试听设备，不影响任何实战声道或正在循环的路标/信标。</summary>
+    public static void StopPreview()
+    {
+        lock (_previewLock)
+        {
+            try { _previewPlayer?.Stop(); } catch { }
+            _previewProvider = null;
+        }
     }
 }
 

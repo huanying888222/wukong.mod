@@ -12,7 +12,11 @@ internal static partial class MenuProbe
         public List<Item> Items = new();
     }
 
+    static void StopSoundPreview() { }
+    static class AudioDescriptionHandler { public static void StopPreview() { } }
     static bool _open;
+    static readonly List<object> _groupTrail = new();
+    static readonly List<int> _trailIndex = new();
     static int _listIdx, _entryIdx, _level;
     static string[]? _entries;
     static MenuList? _list;
@@ -38,7 +42,10 @@ internal static partial class MenuProbe
             throw new Exception("条目异常破坏列表");
         _listIdx++;
         if (CurrentText() != "下一条") throw new Exception("下一条不可读");
+        _groupTrail.Add(new object());
+        _trailIndex.Add(1);
         Close();
+        if (_groupTrail.Count != 0 || _trailIndex.Count != 0) throw new Exception("退出后仍残留子菜单层级");
         if (_open || A11yTolk.Suppressed || !Cancelled) throw new Exception("退出时静音或键位未释放");
         if (A11yLog.Lines.Count(s => s.Contains("[故障]")) != 2
             || A11yLog.Lines.Count(s => s.Contains("[故障恢复]")) != 2)

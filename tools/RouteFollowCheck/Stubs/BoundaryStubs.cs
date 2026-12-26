@@ -57,6 +57,14 @@ namespace WkAccess.BM.Navigation
         }
     }
 
+    // 第 71 项新增提示不在旧 254 例的观察范围；这里只提供最小的链接面，保持旧场景输入与断言不变。
+    public static class TerrainHint
+    {
+        public static void Reset() { }
+        public static void AfterNavigationUpdate(FVector player,
+            IReadOnlyList<FVector>? path, IReadOnlyList<float>? cumulative, float progressCm) { }
+    }
+
     public static class PathGuidance
     {
         public static double GetPlayerYaw() => ReplayRuntime.Current?.PlayerYaw ?? 0;

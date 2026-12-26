@@ -1,0 +1,20 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <LangVersion>latest</LangVersion>
+    <AssemblyName>NativeUnbindCheck</AssemblyName>
+    <RootNamespace>NativeUnbindCheck</RootNamespace>
+    <ModRoot Condition="'$(ModRoot)' == ''">$(MSBuildThisFileDirectory)..\..\csharp\WkAccess</ModRoot>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Lib.Harmony" Version="2.3.3" />
+    <Compile Include="$(ModRoot)\A11yMod\NativeKeyModel.cs" Link="Production\NativeKeyModel.cs" />
+    <Compile Include="$(ModRoot)\A11yMod\NativeKeyText.cs" Link="Production\NativeKeyText.cs" />
+    <Compile Include="$(ModRoot)\A11yMod\NativeKeySettings.cs" Link="Production\NativeKeySettings.cs" />
+    <Compile Include="$(ModRoot)\A11yMod\NativeKeyUnbound.cs" Link="Production\NativeKeyUnbound.cs" />
+    <Compile Include="$(ModRoot)\A11yMod\Patches\NativeKeySettingsPatch.cs" Link="Production\NativeKeySettingsPatch.cs" />
+  </ItemGroup>
+</Project>

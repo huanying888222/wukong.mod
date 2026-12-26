@@ -28,9 +28,13 @@ public static class DefeatSpeaker
     static BGW_EventCollection? _global;
     static Del_Void_ActorActor? _onBeKilled;   // b1.EventDelDefine（cecilprobe 实锤，非嵌套委托）
     static bool _subscribed;
+    static int _registrationCounter;
+    static int _activeRegistration;
 
     /// <summary>被击杀事件订上了没有（2026-10-12 性能改造 §0.3：供 2 秒心跳做闸）。</summary>
     public static bool Subscribed => _subscribed;
+    /// <summary>第 50 项：当前真正订在游戏事件上的那一轮委托代号；Stop 后为 0，旧闭包不能借新轮复活。</summary>
+    internal static int CallbackRegistration => _activeRegistration;
 
     /// <summary>订阅原生被击杀事件（SceneMonitor.OnTick 驱动，内部防重）。</summary>
     public static void TryInit(UObject context)
@@ -40,13 +44,16 @@ public static class DefeatSpeaker
         {
             _global = BGW_EventCollection.Get(context);
             if (_global == null) return;
-            _onBeKilled = OnBeKilled;
+            int registration = ++_registrationCounter;
+            _onBeKilled = (victim, killer) => OnBeKilled(victim, killer, registration);
             _global.Evt_BGW_BeKilled += _onBeKilled;
             _subscribed = true;
+            _activeRegistration = registration;
             A11yLog.Info("[DefeatSpeaker] ✅ 已订阅 Evt_BGW_BeKilled（击杀登记；播报由 DefeatBannerSpeaker 按横幅负责）");
         }
         catch (Exception ex)
         {
+            if (!_subscribed) _activeRegistration = 0;
             A11yLog.Warning($"[DefeatSpeaker] 订阅失败: {ex.Message}");
         }
     }
@@ -57,7 +64,7 @@ public static class DefeatSpeaker
     public static event Action<string>? Defeated;
 
     /// <summary>被击杀回调：A=被击杀者，B=击杀者（玩家）。只处理 Boss/头目，小怪静默。</summary>
-    static void OnBeKilled(AActor victim, AActor killer)
+    static void OnBeKilled(AActor victim, AActor killer, int registration)
     {
         try
         {
@@ -67,6 +74,11 @@ public static class DefeatSpeaker
             // 约 0.1 秒那声 EVT_ui_hud_hint_travelnote_drop（游记/影神图新增条目）要认它，小怪一样
             // 算名字（图鉴新增多数就是打小怪开出来的）。放在 Boss/头目过滤之前，小怪也记。
             try { SoundHintSpeaker.NoteKill(EnvironmentScanner.ResolveUnitName(victim, out _)); } catch { }
+
+            // AD659 第三批第 50 项：只在这里转交一次已发生的击杀事实，位置仍在 Boss/头目过滤之前。
+            // 新逻辑整体隔离；它静默/异常/未接线都不改变下面任何旧分支。registration 供旧回调拒收。
+            try { global::WkAccess.A11yMod.KillCueSignal.Submit(victim, killer, registration); }
+            catch (Exception ex) { A11yLog.Warning($"[KillCue] 转交隔离异常: {ex.Message}"); }
 
             // 只处理 Boss/头目（BossBar/EliteBar），小怪（EnemyBar）静默
             var bar = BGU_DataUtil.GetReadOnlyData<BUC_UnitBarInfoData>(victim);
@@ -103,6 +115,7 @@ public static class DefeatSpeaker
     /// <summary>热重载退订。</summary>
     public static void Stop()
     {
+        _activeRegistration = 0;
         if (_subscribed && _global != null)
         {
             if (_onBeKilled != null) { try { _global.Evt_BGW_BeKilled -= _onBeKilled; } catch { } }

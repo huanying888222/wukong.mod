@@ -407,6 +407,12 @@ public static class CombatTracker
             var attack = FindAttackTarget(playerPos, nowMs, out float attackHp, out double attackDist);
 
             string text;
+            AActor announcedActor;
+            string announcedName;
+            float announcedHp;
+            string announcedDir;
+            double announcedOriginalDistance;
+            string announcedHeight = "";
             if (attack != null)
             {
                 if (!ReferenceEquals(attack, _hitTarget))
@@ -417,22 +423,34 @@ public static class CombatTracker
                 }
                 FVector ap;
                 try { ap = attack.GetActorLocation(); } catch { return; }
+                announcedActor = attack;
+                announcedName = _hitName;
+                announcedHp = attackHp;
+                announcedDir = EnvironmentScanner.AzimuthToWord(EnvironmentScanner.RecalcAzimuth(ap));
+                announcedOriginalDistance = attackDist;
                 text = EnvironmentScanner.FormatAliveTarget(_hitName, attackHp,
-                    EnvironmentScanner.AzimuthToWord(EnvironmentScanner.RecalcAzimuth(ap)), attackDist);
+                    announcedDir, attackDist);
                 double dzA = (ap.Z - playerPos.Z) / 100.0;
                 if (Math.Abs(dzA) >= VERTICAL_HINT_M)
-                    text += $"，目标在你正{(dzA > 0 ? "上方" : "下方")}约{Math.Abs(dzA):F0}米";
+                    announcedHeight = $"，目标在你正{(dzA > 0 ? "上方" : "下方")}约{Math.Abs(dzA):F0}米";
+                text += announcedHeight;
             }
             else
             {
                 _hitTarget = null;      // 这几跳没打人（躲招/跑位/刚开打）→ 回到老口径
                 _hitName = "";
                 double dist = HorizontalDistance(playerPos, bossPos);
+                announcedActor = boss;
+                announcedName = _bossName;
+                announcedHp = pick.HpPercent;
+                announcedDir = EnvironmentScanner.AzimuthToWord(EnvironmentScanner.RecalcAzimuth(bossPos));
+                announcedOriginalDistance = dist;
                 text = EnvironmentScanner.FormatAliveTarget(_bossName, pick.HpPercent,
-                    EnvironmentScanner.AzimuthToWord(EnvironmentScanner.RecalcAzimuth(bossPos)), dist);
+                    announcedDir, dist);
                 double dzM = (bossPos.Z - playerPos.Z) / 100.0;
                 if (Math.Abs(dzM) >= VERTICAL_HINT_M)
-                    text += $"，目标在你正{(dzM > 0 ? "上方" : "下方")}约{Math.Abs(dzM):F0}米";
+                    announcedHeight = $"，目标在你正{(dzM > 0 ? "上方" : "下方")}约{Math.Abs(dzM):F0}米";
+                text += announcedHeight;
             }
 
             // 菜单让位（照抄撤掉那条雷达的规矩）：mod 自己的剧情站点/传送确认菜单开着，
@@ -451,6 +469,11 @@ public static class CombatTracker
             }
             // 第三阶段第 3 项第七批：只发布整句，由 ModMain 固定按 CombatTracker 来源交 SpeechRouter；
             // 通道排队/菜单静音/横幅占用/失败回退仍由 PassiveSpeech 现有逻辑处理。
+            // 第 54 项：到这里才确认这一跳真要开口。只在最终拼句处换大型 Boss 的播报距离；前面被菜单/忙闲
+            // 让路时不算几何。名字、血量、方位、中心高差原文、标点与触发顺序全保留；失败原样回 announcedOriginalDistance。
+            double spokenDistance = BossDistance.ForSpeech(player, announcedActor, announcedOriginalDistance);
+            text = EnvironmentScanner.FormatAliveTarget(announcedName, announcedHp, announcedDir, spokenDistance)
+                 + announcedHeight;
             OnAnnounce?.Invoke(text);
             _spoken++;
             if (attack != null) _hitTicks++;   // 真念出去了才算（被让路/静音挡下的不计，与 _spoken 同口径）

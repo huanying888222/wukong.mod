@@ -165,6 +165,8 @@ public static class AchievementAnnouncer
             string text = RewardRules.Achievements.Compose(names);
             A11yLog.Info($"[成就] 念「{text}」");
             if (!ReferenceEquals(session, _session)) return;
+            // AD659 第 22 项：攒稿合并后的整句只记一条，内容与紧接着的唯一一次播报完全相同。
+            SpeechHistory.Add(text);
             A11yTolk.Speak(text, interrupt: false);
         }
         catch (Exception ex)

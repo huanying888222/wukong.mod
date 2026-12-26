@@ -19,10 +19,15 @@
     <Compile Remove="Tests/**/*.cs" />
     <Compile Include="$(ModRoot)\A11yMod\KeyboardPoller.cs" Link="ModSources\KeyboardPoller.cs" />
     <Compile Include="$(ModRoot)\BM\Navigation\XInputPoller.cs" Link="ModSources\XInputPoller.cs" />
+    <Compile Include="$(ModRoot)\BM\Navigation\XInputPoller.BindingPad.cs" Link="ModSources\XInputPoller.BindingPad.cs" />
+    <Compile Include="$(ModRoot)\A11yMod\ModBindingModel.cs" Link="ModSources\ModBindingModel.cs" />
     <Compile Include="$(ModRoot)\BM\InteractMonitor.cs" Link="ModSources\InteractMonitor.cs" />
     <Compile Include="$(ModRoot)\A11yMod\InteractSpeaker.cs" Link="ModSources\InteractSpeaker.cs" />
     <Compile Include="$(ModRoot)\A11yMod\EnvironmentScanSpeaker.cs" Link="ModSources\EnvironmentScanSpeaker.cs" />
+    <Compile Include="$(ModRoot)\BM\Battle\BossDistance.cs" Link="ModSources\BossDistance.cs" />
     <Compile Include="$(ModRoot)\A11yMod\CameraTurnKeys.cs" Link="ModSources\CameraTurnKeys.cs" />
+    <!-- AD659-06 第3组：只补持续动作状态机的链接依赖，旧的边界行为断言不改。 -->
+    <Compile Include="$(ModRoot)\A11yMod\BindingHold.cs" Link="ModSources\BindingHold.cs" />
     <Compile Include="$(ModRoot)\A11yMod\GameTargetLock.cs" Link="ModSources\GameTargetLock.cs" />
     <Compile Include="$(ModRoot)\BM\Features\Control\ControlGestureRules.cs" Link="ModSources\ControlGestureRules.cs" />
     <Compile Include="$(ModRoot)\BM\Features\Control\ControlLockAttemptToken.cs" Link="ModSources\ControlLockAttemptToken.cs" />
@@ -49,4 +54,7 @@
     <Using Include="System.Linq" />
   </ItemGroup>
 
+  <ItemGroup>
+    <Compile Include="$(ModRoot)\A11yMod\Sounds\SoundMenuGamepadInput.cs" Link="ModSources\SoundMenuGamepadInput.cs" />
+  </ItemGroup>
 </Project>

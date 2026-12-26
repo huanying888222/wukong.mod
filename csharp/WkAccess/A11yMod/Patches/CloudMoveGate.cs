@@ -1,4 +1,6 @@
 using System.Threading.Tasks;
+using HarmonyLib;
+using BtlShare;
 using b1.Plugins.GSInput;   // EGSInputType（判"这一下是手柄还是键鼠"用）
 using WkAccess.A11y;
 using WkAccess.A11y.UE;
@@ -72,17 +74,26 @@ static class CloudMoveGate
     const int WATCH_MS = 2500;       // 放行后盯云状态多久（等召唤/落云动画播完）
     const int WATCH_STEP_MS = 120;
 
+    /// <summary>测试可替换单调毫秒时钟；生产仍读 Environment.TickCount，等价于原来的整数毫秒比较。</summary>
+    internal static Func<long> Clock = () => unchecked((uint)Environment.TickCount);
+    /// <summary>既有云状态观察的两个时间参数；测试只缩短等待，不改变触发条件或反馈文字。</summary>
+    internal static int WatchTimeoutMs = WATCH_MS;
+    internal static int WatchStepMs = WATCH_STEP_MS;
+
     /// <summary>本轮已连按几下（0=没有进行中的手势）。只在游戏线程读写。</summary>
     static int _pressCount;
     /// <summary>上一下按下时刻。</summary>
-    static int _lastPressAt;
+    static long _lastPressAt;
     /// <summary>最近一次"该掐掉扫怪"的时刻（0=没有）：手势的第 2 下与放行的第 3 下各挂一次，
     /// 轮询线程在松开沿一次性消费。</summary>
-    static int _suppressAt;
+    static long _suppressAt;
     /// <summary>上面那一次是不是"放行的招云那下"（false = 手势中间那下）。</summary>
     static bool _suppressIsFire;
     /// <summary>看门循环代际：每次招云/落云递增，旧循环看到代际变了就自行退出。</summary>
     static int _watchSeq;
+    static bool _active;
+
+    internal static bool Active => _active;
 
     /// <summary>挂补丁（ModMain.Init 在 PatchAll 之后调用）。</summary>
     public static void Apply(Harmony harmony)
@@ -108,11 +119,13 @@ static class CloudMoveGate
                 return;
             }
             harmony.Patch(target, prefix: new HarmonyMethod(prefix));
+            _active = true;
             A11yLog.Info("[CloudMoveGate] ✅ 已挂载：手柄连按三下下键=上云/落云（单击扫怪、长按锁怪不受影响）；"
                          + "键鼠（G）不套手势、按一下就放行");
         }
         catch (Exception ex)
         {
+            _active = false;
             A11yLog.Error($"[CloudMoveGate] 挂载异常（筋斗云闸门未启用）: {ex.Message}");
         }
     }
@@ -120,7 +133,29 @@ static class CloudMoveGate
     /// <summary>卸载/热重载：作废还在等云状态翻转的延时任务。</summary>
     public static void Stop()
     {
+        _active = false;
         System.Threading.Interlocked.Increment(ref _watchSeq);
+        ResetBindingState();
+    }
+
+    /// <summary>绑定改动/失焦/断连时只清原生旧三连及跳扫标记，不打断已经放行的云状态观察。</summary>
+    internal static void ResetBindingState()
+    {
+        _pressCount = 0;
+        _lastPressAt = 0;
+        _suppressAt = 0;
+        _suppressIsFire = false;
+    }
+
+    /// <summary>改绑路径沿用默认路径的模组级前置归属，不把这些限制重复写进输入分发。</summary>
+    internal static bool AllowsRebound(out string why)
+    {
+        if (NavMenu.CurrentMode != NavMenu.Mode.Idle) { why = "剧情/传送菜单占用中"; return false; }
+        if (EnvironmentScanSpeaker.IsInputPageBlocked()) { why = "输入型页面占用中"; return false; }
+        if (CombatGate.IsActive) { why = "战斗中不发起模组招云"; return false; }
+        if (NavMenu.EnemyLockUsable) { why = "可用活怪锁占用，先走原询问/锁定路径"; return false; }
+        why = "";
+        return true;
     }
 
     /// <summary>找目标类：优先用"已有补丁打过的同一个程序集"（btlSvr.Main.dll），退一步全 AppDomain 按名字找。</summary>
@@ -152,12 +187,12 @@ static class CloudMoveGate
     public static bool ConsumeCloudPress(out bool isCloudFire)
     {
         isCloudFire = false;
-        int at = _suppressAt;
+        long at = _suppressAt;
         if (at == 0) return false;
         _suppressAt = 0;
         bool fire = _suppressIsFire;
         _suppressIsFire = false;
-        if (Environment.TickCount - at > SKIP_SCAN_MS) return false;   // 太久以前的事，跟这一下无关
+        if (NowClock() - at > SKIP_SCAN_MS) return false;   // 太久以前的事，跟这一下无关
         isCloudFire = fire;
         A11yLog.Debug($"[CloudMoveGate] 下键连按招云：跳过本次扫怪（{(fire ? "放行的第 3 下" : "手势中间那下")}）");
         return true;
@@ -180,11 +215,39 @@ static class CloudMoveGate
         }
     }
 
+    static long NowClock()
+    {
+        try { return Clock(); }
+        catch { return unchecked((uint)Environment.TickCount); }
+    }
+
     /// <summary>招云动作前置：只放行"连按三下的第三下"，其余一律拦掉（键还给 mod）。</summary>
     static bool Prefix(ref bool __result)
     {
         try
         {
+            // 学生 4 已判好的改绑新键候选：只经真实注册处理器送来一次，放行给原游戏模板。
+            // 不再数进旧 DPad 的三下，也不挂跳扫标记；否则会吞掉下一次普通下键扫描。
+            // 同一同步请求若回调重复到达，令牌的第二次起一律拦下。
+            if (BindingNative.IsInjectedCallback(EInputActionType.ToggleCloudMove, out bool allowInjected))
+            {
+                if (!allowInjected)
+                {
+                    __result = false;
+                    return false;
+                }
+                if (TryReadOnCloud(out bool reboundBefore))
+                {
+                    A11yLog.Info($"[CloudMoveGate] 改绑候选原样放行一次（当前在云上={reboundBefore}），等待真实云状态反馈");
+                    WatchCloudToggle(reboundBefore);
+                }
+                else
+                {
+                    A11yLog.Info("[CloudMoveGate] 改绑候选原样放行一次（云状态读不到，本次不播报）");
+                }
+                return true;
+            }
+
             // ★ 键鼠不套手势（2026-11-28）：键盘 G 与手柄十字键下是同一个动作 IA_B1RideMount，
             // 但键盘跟 mod 的扫怪/锁怪一根键都不重合 → 按一下就交给游戏原逻辑（播报照旧）。
             var device = CurrentInputType();
@@ -194,7 +257,7 @@ static class CloudMoveGate
                 // 同一下的重复调用照旧去抖：这个动作"同一下会连调两声"是切棍式那边实测过的同族毛病
                 // （间隔 15~47ms）。放行后两声都会翻一次云状态 → 上云紧接着落云，所以第二声必须拦。
                 // 尺子与手柄那条同一把（DEDUP_MS），只是不记账、不需要三下。
-                int nowKb = Environment.TickCount;
+                long nowKb = NowClock();
                 if (_lastPressAt != 0 && nowKb - _lastPressAt < DEDUP_MS)
                 {
                     A11yLog.Info($"[CloudMoveGate] 键鼠招云 {nowKb - _lastPressAt}ms 内的重复调用，去抖不计");
@@ -214,37 +277,16 @@ static class CloudMoveGate
                 return true;
             }
 
-            // 菜单/传送确认开着：十字键归 mod（菜单里装聋），不给招云
-            if (NavMenu.CurrentMode != NavMenu.Mode.Idle)
-            {
-                ResetGesture();
-                __result = false;
-                return false;
-            }
-            // 输入型页面（背包/修行/设置等）：不招云
-            if (EnvironmentScanSpeaker.IsInputPageBlocked())
-            {
-                ResetGesture();
-                __result = false;
-                return false;
-            }
-            // 战斗中不招云：游戏自己也会拒并弹提示，这里先拦住，免得误按出声
-            if (CombatGate.IsActive)
-            {
-                ResetGesture();
-                __result = false;
-                return false;
-            }
-            // 锁着"还活着的怪" → 这一下双击归"怪物传送询问"（用户 2026-09-19 选的方案 A：这条不改），云不放行。
-            // 锁的目标已经死了/没了 → 让位给招云（不然打完一只小怪就飞不起来了）
-            if (NavMenu.EnemyLockUsable)
+            // 菜单、输入页、战斗、活怪锁沿用模组原归属。有效绑定已改走别处/清空时，
+            // 物理旧 DPad 带来的原生回调也在这里一律拦下，且不累计旧三连。
+            if (!AllowsRebound(out _) || !BindingNative.UsesOriginalGesture("kb.cloud.toggle"))
             {
                 ResetGesture();
                 __result = false;
                 return false;
             }
 
-            int now = Environment.TickCount;
+            long now = NowClock();
 
             // 同一下的重复调用去抖：不计数、也不刷新"上一下"时刻。
             // 注意**不能**写成 `_pressCount > 0 && …`：放行后计数已清零，那种写法会把
@@ -316,9 +358,10 @@ static class CloudMoveGate
             try
             {
                 var sw = System.Diagnostics.Stopwatch.StartNew();
-                while (sw.ElapsedMilliseconds < WATCH_MS && seq == _watchSeq)
+                int timeout = WatchTimeoutMs, step = WatchStepMs;
+                while (sw.ElapsedMilliseconds < timeout && seq == _watchSeq)
                 {
-                    await Task.Delay(WATCH_STEP_MS);
+                    await Task.Delay(step);
                     FThreading.RunOnGameThread(() =>
                     {
                         try
@@ -336,10 +379,13 @@ static class CloudMoveGate
                 if (seq == _watchSeq)
                 {
                     _watchSeq++;
-                    A11yLog.Info($"[CloudMoveGate] 招云后 {WATCH_MS}ms 云状态没翻（禁飞区/冷却/其它限制）");
+                    long completed = seq + 1;
+                    A11yLog.Info($"[CloudMoveGate] 招云后 {timeout}ms 云状态没翻（禁飞区/冷却/其它限制）");
                     FThreading.RunOnGameThread(() =>
                     {
-                        if (seq != _watchSeq) return;
+                        // 超时分支已把本轮标成完成（completed）。只有仍是这一完成轮且未被新的
+                        // 招云/卸载换代覆盖时才报；原先把完成后的 seq 再与自身比较会把反馈永远吞掉。
+                        if (_watchSeq != completed) return;
                         A11yTolk.Speak(before ? "没下云" : "没上云", interrupt: true);
                     });
                 }

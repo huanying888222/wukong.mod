@@ -1,0 +1,20 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <LangVersion>latest</LangVersion>
+    <AllowUnsafeBlocks>false</AllowUnsafeBlocks>
+    <NoWarn>CS0067;CS8600;CS8601;CS8602;CS8603;CS8604;CS8625;CS0169;CS0414</NoWarn>
+    <ModRoot Condition="'$(ModRoot)' == ''">$(MSBuildThisFileDirectory)..\..\csharp\WkAccess</ModRoot>
+    <AssemblyName>LockHealthCheck</AssemblyName>
+    <RootNamespace>LockHealthCheck</RootNamespace>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="$(ModRoot)\BM\Battle\NativeLockObserver.cs" Link="Production\NativeLockObserver.cs" />
+    <Compile Include="$(ModRoot)\BM\Battle\LockedEnemyHealthSubscription.cs" Link="Production\LockedEnemyHealthSubscription.cs" />
+    <Compile Include="$(ModRoot)\A11yMod\Features\Control\LockHealthPolicy.cs" Link="Production\LockHealthPolicy.cs" />
+    <Compile Include="$(ModRoot)\A11yMod\Patches\NativeLockInputPatch.cs" Link="Production\NativeLockInputPatch.cs" />
+  </ItemGroup>
+</Project>

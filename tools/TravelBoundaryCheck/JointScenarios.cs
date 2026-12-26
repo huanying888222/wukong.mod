@@ -20,11 +20,16 @@ public static partial class TravelScenarios
     static void T18(ScenarioResult result)
     {
         NavTestState.FThreadingQueueMode = true;
+        SceneProbe.Calls.Clear();
         SceneProbe.StartFallbackTimer();
+        SceneProbe.StartFallbackTimer();
+        Check(SceneProbe.Calls.SequenceEqual(new[] {"reset-gates"}), "同一轮启动只重置一次订阅状态");
         SceneProbe.Fire();
         Check(FThreading.QueueCount == 1,"旧轮未投递");
         SceneProbe.Stop();
+        SceneProbe.Calls.Clear();
         SceneProbe.StartFallbackTimer();
+        Check(SceneProbe.Calls.SequenceEqual(new[] {"reset-gates"}), "重启没有重置订阅状态");
         SceneProbe.Calls.Clear();
         FThreading.FlushQueued();
         Note(result,"停止重启后放行旧检查 " + string.Join(" ",SceneProbe.Calls));

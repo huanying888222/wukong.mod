@@ -1,92 +1,148 @@
+using UnrealEngine.InputCore;
 using WkAccess.A11y;
 
 namespace WkAccess.BM.UI;
 
 /// <summary>
-/// 复查播报记录（2026-09-21 用户方案）：门内用 <b>上下光标</b> 翻条目，
-/// <b>Ctrl+回车</b> 清空（清内存 + 删记录文件）。
+/// 语音复查门（AD659 第 21 项，沿用原 F3 入口，不新增打开快捷键）。
 ///
-/// 为什么要有它：掉落/教学/弹窗的播报会被后来的播报抢断（扫周围时突然插一句"获得X"），
-/// 事后靠记忆查不回来。记录本身在 <see cref="SpeechHistory"/>（落盘 + 内存环形），这里只管翻看。
+/// <para><b>翻阅口径</b>：打开时从最新一条开始；↑/← 向旧一条，↓/→ 向新一条；
+/// PageUp/PageDown 每次向旧/向新 20 条，不足 20 条时停在首/尾；Home 到最早，End 到最新，
+/// 回车重读当前条。游标按记录 ID 定位，打开后新增记录不会让当前条漂移；
+/// 当前条被 200 条上限挤出时，下一次动作明确提示并从剩余最旧一条继续。</para>
 ///
-/// 键位为什么这样定（用户实测 + 代码取证）：
-///   - 上下光标在游戏里没绑功能（用户实机确认），可以放心当翻页键；
-///   - 记录器是"按键偷看"（加载器的 GetKeyState 轮询），**不抢按键**，所以进门后按上下光标
-///     游戏那边也收得到——当前游戏里方向键没功能，不受影响；
-///   - 清空要按住 Ctrl 再回车（两道手），且**只在门内生效**：清空不可逆，
-///     得防"门内随手回车"和"平时手一抖"把刚打完 boss 的记录洗掉。
+/// <para><b>入口与关闭不变</b>：仍由 F3 设置首页的「复查记录」或既有 F3 复查分支打开；
+/// F3、ESC、退格照原分支关闭，关闭后方向键、PageUp/PageDown、回车各归原绑定，
+/// 复查自身不写 F2、不打开暂停、不改任何键位表项、不写 SpeechHistory。</para>
 ///
-/// <para><b>2026-10-02 键位变更（用户要求撤掉全部键盘绑定）：</b>本类自己原来的 <c>Ctrl+L</c> /
-/// <c>Ctrl+Shift+L</c> 两条绑定已撤。现在<b>开门</b>的唯一入口是设置菜单首页那条「复查记录」
-/// （F3 → 回车），<b>关门</b>用 F3（<see cref="A11yMod.KeyBindings.OnMenuKey"/> 在复查门开着时改去关复查），
-/// <b>清空</b>改为门内 <b>Ctrl+回车</b>（2026-10-02 用户指定；组合键判断在键位层
-/// <see cref="A11yMod.KeyBindings.TryFixedMenuEnter"/>，本类只管"门开着没有"这层状态）。
-/// 门内翻条目仍是 ↑↓（那两条绑定留给设置菜单用，分发顺序"复查优先"不变）。</para>
+/// <para><b>输入细节</b>：翻页不再用旧 120ms 节流；键盘边沿去重和按住丢弃由既有
+/// KeyboardPoller 负责。带 Shift/Ctrl/Alt 的翻阅键/回车在门内静默吞下，不触发旧清空，
+/// 也不透传到游戏；F3/ESC/退格的修饰键口径沿用各自原分支。</para>
 ///
-/// 念法：进门报「复查，共N条」+ 最新那条；以后每翻一下只念条目本身（用户要求短，
-/// 不带时间、不带"被打断"标记——都来复查了，不需要再解释）。
+/// <para><b>生命周期</b>：Start/Stop 只复位本实例的门与游标；记录容器在 SpeechHistory，
+/// 同域新程序集接管后旧实例的 IsOpen/方法均因所有者令牌失效而静默。</para>
 /// </summary>
 public static class ReviewMode
 {
-    /// <summary>翻页最小间隔（毫秒）：防"按住键连响"一次跳好几条。</summary>
-    const int NAV_GUARD_MS = 120;
+    enum CursorAction { Read, Older, Newer, PageOlder, PageNewer, Oldest, Newest }
 
-    /// <summary>清空最小间隔（毫秒）：防"按住 Ctrl+回车 连清连念"。</summary>
-    const int CLEAR_GUARD_MS = 400;
-
-    static volatile bool _alive = true;
+    static readonly object Gate = new();
+    static readonly HistoryCursor Cursor = new();
+    static volatile bool _alive;
     static volatile bool _open;
-    static int _pos;             // 0 = 最旧，Count-1 = 最新
-    static int _lastNavAt;
-    static int _lastClearAt;
 
-    public static bool IsOpen => _open;
+    public static bool IsOpen => _alive && _open && SpeechHistory.IsCurrentSession;
 
-    /// <summary>Init：热重载复位（旧程序集的静态状态由旧实例自己管）。</summary>
+    /// <summary>Init/热重载：门先关，游标复位；历史由同一个 SpeechHistory 会话保留。</summary>
     public static void Start()
     {
-        _alive = true;
-        _open = false;
-        _pos = 0;
-        _lastNavAt = 0;
-        _lastClearAt = 0;
+        lock (Gate)
+        {
+            _alive = true;
+            _open = false;
+            Cursor.Reset();
+        }
     }
 
-    /// <summary>DeInit：旧程序集不再响应按键回调（热重载后残留绑定兜底）。</summary>
+    /// <summary>DeInit/卸载：本实例立即静默，旧按键回调不再翻动任何东西。</summary>
     public static void Stop()
     {
-        _alive = false;
-        _open = false;
+        lock (Gate)
+        {
+            _alive = false;
+            _open = false;
+            Cursor.Reset();
+        }
     }
 
-    /// <summary>开门/关门（2026-10-02 起由设置菜单首页「复查记录」条目的回车调用；原先的 Ctrl+L 已撤键）。
-    /// <para>原来这里有一条"按着 Shift 不响应"的前置判断，是给 Ctrl+L / Ctrl+Shift+L 两条绑定分工用的；
-    /// 两条绑定都撤了（关门现在走 F3），这条判断就只剩坏处：键盘上按着 Shift（跑步一类）时按 F3
-    /// 会静默失效。故 2026-10-02 一并删除。</para></summary>
-    public static void Toggle()
+    /// <summary>
+    /// 幂等打开（AD659-05 第 23 项：独立快捷入口复用原复查，不另开记录或界面）。
+    /// 门未开时执行与 <see cref="Toggle"/> 完全相同的“从最新一条开始”流程；门已经开着时
+    /// 只返回 true，不重复朗读、不重排游标、更不会把第二次来路变成关闭。返回 false 只表示
+    /// 本实例尚未启动/已失效，此时不改门、不朗读。F3、ESC、退格的原有开关语义仍走 Toggle。
+    /// </summary>
+    public static bool OpenAtLatest()
     {
-        if (!_alive) return;
+        if (!_alive || !SpeechHistory.IsCurrentSession) return false;
+        string? speech = null;
+        int n = 0;
         try
         {
-            if (_open)
+            lock (Gate)
             {
-                _open = false;
+                if (!_alive || !SpeechHistory.IsCurrentSession) return false;
+                if (_open) return true;
+                if (!OpenInsideGate(out speech, out n)) return false;
+            }
+            A11yLog.Info(n == 0
+                ? "[Review] 打开复查：没有记录（空会话保持打开）"
+                : $"[Review] 打开复查：共 {n} 条，从最新一条开始");
+            if (speech != null) Speak(speech);
+            return true;
+        }
+        catch (Exception ex)
+        {
+            A11yLog.Error($"[Review] 幂等打开异常: {ex.Message}");
+            return _open;
+        }
+    }
+
+    // 调用方已持有 Gate，并已在锁内核对存活与会话。Toggle 与 OpenAtLatest 共用这一小段，
+    // 因此两个入口得到的是同一份记录、同一个游标复位和同一句开场白。
+    static bool OpenInsideGate(out string? speech, out int n)
+    {
+        speech = null;
+        n = 0;
+        if (!_alive || _open || !SpeechHistory.IsCurrentSession) return false;
+        var entries = SpeechHistory.Snapshot();
+        _open = true;
+        n = entries.Length;
+        Cursor.Latest(entries);
+        if (n == 0)
+        {
+            Cursor.Reset();
+            speech = "复查，没有记录";
+        }
+        else
+        {
+            speech = $"复查，共{n}条。{Cursor.Read(entries)}";
+        }
+        return true;
+    }
+
+    /// <summary>开/关复查（原 F3 入口与 ESC/退格分支调用）。回调里不发表新增录音，只读记录并朗读。</summary>
+    public static void Toggle()
+    {
+        if (!_alive || !SpeechHistory.IsCurrentSession) return;
+        string? speech = null;
+        int n = 0;
+        bool closing = false;
+        try
+        {
+            lock (Gate)
+            {
+                if (!_alive || !SpeechHistory.IsCurrentSession) return;
+                if (_open)
+                {
+                    _open = false;
+                    Cursor.Reset();
+                    closing = true;
+                    speech = "复查关闭";
+                }
+                else
+                {
+                    if (!OpenInsideGate(out speech, out n)) return;
+                }
+            }
+            if (closing)
+            {
                 A11yLog.Info("[Review] 关闭复查");
-                A11yTolk.Speak("复查关闭", interrupt: true);
-                return;
             }
-
-            int n = SpeechHistory.Count;
-            if (n == 0)
+            else
             {
-                A11yTolk.Speak("复查，没有记录", interrupt: true);
-                return;
+                A11yLog.Info(n == 0 ? "[Review] 打开复查：没有记录（空会话保持打开）" : $"[Review] 打开复查：共 {n} 条，从最新一条开始");
             }
-
-            _open = true;
-            _pos = n - 1;   // 最新一条（刚打完 boss 想听的就是它）
-            A11yLog.Info($"[Review] 打开复查：共 {n} 条");
-            A11yTolk.Speak($"复查，共{n}条。{SpeechHistory.GetAt(_pos)}", interrupt: true);
+            if (speech != null) Speak(speech);
         }
         catch (Exception ex)
         {
@@ -94,88 +150,89 @@ public static class ReviewMode
         }
     }
 
-    /// <summary>↑：往旧的翻。</summary>
-    public static void Prev()
+    /// <summary>↑：向旧一条。</summary>
+    public static void Prev() => Navigate(CursorAction.Older);
+
+    /// <summary>↓：向新一条。</summary>
+    public static void Next() => Navigate(CursorAction.Newer);
+
+    /// <summary>PageUp：向旧跳 20 条（到最早为止）。</summary>
+    public static void PageOlder() => Navigate(CursorAction.PageOlder);
+
+    /// <summary>PageDown：向新跳 20 条（到最新为止）。</summary>
+    public static void PageNewer() => Navigate(CursorAction.PageNewer);
+
+    /// <summary>Home：最早一条。</summary>
+    public static void Oldest() => Navigate(CursorAction.Oldest);
+
+    /// <summary>End：最新一条。</summary>
+    public static void Newest() => Navigate(CursorAction.Newest);
+
+    /// <summary>回车：重读当前条（若当前条已被挤出，按 HistoryCursor 的失效提示落到剩余最旧一条）。</summary>
+    public static void ReadCurrent() => Navigate(CursorAction.Read);
+
+    static void Navigate(CursorAction action)
     {
-        if (!_alive || !_open) return;
-        if (!NavGate()) return;
+        if (!_alive || !SpeechHistory.IsCurrentSession) return;
+        string? text = null;
+        int n = 0;
         try
         {
-            int n = SpeechHistory.Count;
-            if (n == 0) { A11yTolk.Speak("复查，没有记录", interrupt: true); return; }
-            if (_pos > n - 1) _pos = n - 1;   // 门开着时又进了新记录 → 位置跟着贴到最新
-            if (_pos <= 0) { A11yTolk.Speak("已经是最早一条", interrupt: true); return; }
-            _pos--;
-            SpeakCurrent(n);
+            lock (Gate)
+            {
+                if (!_alive || !_open || !SpeechHistory.IsCurrentSession) return;
+                var entries = SpeechHistory.Snapshot();
+                n = entries.Length;
+                text = action switch
+                {
+                    CursorAction.Read => Cursor.Read(entries),
+                    CursorAction.Older => Cursor.Older(entries),
+                    CursorAction.Newer => Cursor.Newer(entries),
+                    CursorAction.PageOlder => Cursor.Older(entries, 20),
+                    CursorAction.PageNewer => Cursor.Newer(entries, 20),
+                    CursorAction.Oldest => Cursor.Oldest(entries),
+                    CursorAction.Newest => Cursor.Newest(entries),
+                    _ => null
+                };
+            }
+            if (text == null) return;
+            A11yLog.Info($"[Review] {action}（{n} 条）");
+            Speak(text);
         }
         catch (Exception ex)
         {
-            A11yLog.Error($"[Review] 翻页异常: {ex.Message}");
+            A11yLog.Error($"[Review] 翻阅异常: {ex.Message}");
         }
     }
 
-    /// <summary>↓：往新的翻。</summary>
-    public static void Next()
+    /// <summary>
+    /// 复查门开着时由 KeyboardPoller 在 KeyTable 匹配之前调用：命中门内导航键返回 true，
+    /// 防止 PageUp/PageDown 继续走丹药格滚轮/改键后的其它动作。门关着时恒为 false，
+    /// 不改变全局键位表、改键架构或原有绑定。带修饰键时门内只吞下、不动作。
+    /// </summary>
+    internal static bool TryHandleKey(FKey key, bool shift, bool ctrl, bool alt)
     {
-        if (!_alive || !_open) return;
-        if (!NavGate()) return;
-        try
-        {
-            int n = SpeechHistory.Count;
-            if (n == 0) { A11yTolk.Speak("复查，没有记录", interrupt: true); return; }
-            if (_pos >= n - 1) { A11yTolk.Speak("已经是最新一条", interrupt: true); return; }
-            _pos++;
-            SpeakCurrent(n);
-        }
-        catch (Exception ex)
-        {
-            A11yLog.Error($"[Review] 翻页异常: {ex.Message}");
-        }
-    }
+        if (!IsOpen) return false;
+        bool up = key.Equals(EKeys.Up) || key.Equals(EKeys.Left);
+        bool down = key.Equals(EKeys.Down) || key.Equals(EKeys.Right);
+        bool pageUp = key.Equals(EKeys.PageUp);
+        bool pageDown = key.Equals(EKeys.PageDown);
+        bool home = key.Equals(EKeys.Home);
+        bool end = key.Equals(EKeys.End);
+        bool enter = key.Equals(EKeys.Enter);
+        if (!(up || down || pageUp || pageDown || home || end || enter)) return false;
+        if (shift || ctrl || alt) return true;
 
-    /// <summary>清空（**只在门内生效**，且要按住 Ctrl 再回车）。清内存 + 删记录文件，念一句确认。
-    /// <para>2026-10-02：原 Ctrl+Shift+L 绑定撤掉后，用户指定改挂"复查门内 Ctrl+回车"，
-    /// 由 <see cref="A11yMod.KeyBindings.TryFixedMenuEnter"/> 分发。原来那条"必须按着 Shift"
-    /// 的前置判断（给 Ctrl+L / Ctrl+Shift+L 分工用的）随之删除——Ctrl 这层改由键位层判断。</para></summary>
-    public static void ClearAll()
-    {
-        if (!_alive) return;
-        if (!_open)
-        {
-            A11yTolk.Speak("要先进复查再清空", interrupt: true);
-            return;
-        }
-        // 防"按住 Ctrl+回车 连清"：加载器的按键是 10ms 轮询、没有边沿检测，
-        // 按住不放会每 10ms 调一次（翻页那边的 NAV_GUARD_MS 是同一个道理）。
-        int now = Environment.TickCount;
-        if (now - _lastClearAt < CLEAR_GUARD_MS) return;
-        _lastClearAt = now;
-        try
-        {
-            int n = SpeechHistory.Clear();
-            _pos = 0;
-            A11yTolk.Speak($"记录已清空，共{n}条", interrupt: true);
-        }
-        catch (Exception ex)
-        {
-            A11yLog.Error($"[Review] 清空异常: {ex.Message}");
-        }
-    }
-
-    static void SpeakCurrent(int n)
-    {
-        var t = SpeechHistory.GetAt(_pos);
-        if (string.IsNullOrEmpty(t)) return;
-        A11yLog.Info($"[Review] 第{_pos + 1}/{n}条: {t}");
-        A11yTolk.Speak(t!, interrupt: true);
-    }
-
-    /// <summary>翻页防抖。</summary>
-    static bool NavGate()
-    {
-        int now = Environment.TickCount;
-        if (now - _lastNavAt < NAV_GUARD_MS) return false;
-        _lastNavAt = now;
+        if (up) Prev();
+        else if (down) Next();
+        else if (pageUp) PageOlder();
+        else if (pageDown) PageNewer();
+        else if (home) Oldest();
+        else if (end) Newest();
+        else if (enter) ReadCurrent();
         return true;
     }
+
+    /// <summary>复查翻阅只走既有 A11yTolk 读屏出口；不调用 SpeechHistory.Add，不另开暂停或副语音。</summary>
+    static void Speak(string text) => A11yTolk.Speak(text, interrupt: true);
 }

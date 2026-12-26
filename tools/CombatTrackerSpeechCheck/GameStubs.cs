@@ -14,6 +14,8 @@ public struct FVector
 
 public class AActor
 {
+    static readonly object TestWorld = new();
+    public object? World = TestWorld;
     public bool IsDestroyed;
     public string? DebugName;
     public BUC_UnitBarInfoData? DebugBar;
@@ -26,6 +28,15 @@ public class AActor
         if (ThrowOnLocation) throw new InvalidOperationException("模拟位置读取异常");
         return Position;
     }
+    public FVector BoundsOrigin;
+    public FVector BoundsExtent;
+    public bool ThrowOnBounds;
+    public virtual void GetActorBounds(bool bOnlyCollidingComponents, out FVector origin, out FVector boxExtent, bool bIncludeFromChildActors)
+    {
+        if (ThrowOnBounds) throw new InvalidOperationException("模拟包围盒读取异常");
+        origin = BoundsOrigin;
+        boxExtent = BoundsExtent;
+    }
 }
 
 public class APawn : AActor { }
@@ -36,11 +47,14 @@ public class BUC_UnitBarInfoData
     public bool PlayerInBossBattle;
     public float BloodBarPercent;
     public bool IsInBattle = true;
+    public bool IsDead;
 }
 
 public class BGUCharacterCS : AActor
 {
     public int ResId;
+    public USkeletalMeshComponent? Mesh;
+    public BUC_PartMgrData? DebugParts;
     public int GetResID() => ResId;
 }
 
@@ -48,6 +62,64 @@ public static class BGU_DataUtil
 {
     public static T? GetReadOnlyData<T>(AActor actor) where T : class
         => actor?.DebugBar as T;
+
+    // 第 54 项新增的 BossDistance 只读同一份部件数据；既有用例不设置 DebugParts，仍走原中心距离。
+    public static IT? GetReadOnlyData<IT, T>(AActor actor) where IT : class where T : class
+        => actor is BGUCharacterCS c ? c.DebugParts as IT : null;
+}
+
+// 第 54 项依赖的引擎 API 的最小编译替身。既有战斗追踪用例的 Boss/Mesh/DebugParts 均为空，几何估距自然回原值。
+public struct FName
+{
+    public string? Name;
+    public static readonly FName None = new FName();
+    public FName(string name) { Name = name; }
+    public bool Equals(FName other) => string.Equals(Name ?? "", other.Name ?? "", StringComparison.OrdinalIgnoreCase);
+    public override bool Equals(object? obj) => obj is FName other && Equals(other);
+    public override int GetHashCode() => StringComparer.OrdinalIgnoreCase.GetHashCode(Name ?? "");
+}
+
+public interface IBUC_PartMgrData
+{
+    int PartRuleID { get; }
+    bool GetAllPartInfo(out Dictionary<int, PartInfoData> parts);
+}
+
+public class BUC_PartMgrData : IBUC_PartMgrData
+{
+    public int PartRuleID { get; set; }
+    public bool GetAllPartInfo(out Dictionary<int, PartInfoData> parts)
+    {
+        parts = new Dictionary<int, PartInfoData>();
+        return false;
+    }
+}
+
+public class PartInfoData
+{
+    public List<string>? RootBoneName;
+}
+
+public class USkeletalMeshComponent
+{
+    public AActor? Owner;
+    public bool IsDestroyed;
+    public AActor? GetOwner() => Owner;
+    public bool GetClosestPointOnPhysicsAsset(FVector worldPosition, out FVector closestWorldPosition, out FVector normal, out FName boneName, out float distance)
+    {
+        closestWorldPosition = default;
+        normal = default;
+        boneName = FName.None;
+        distance = 0f;
+        return false;
+    }
+    public int GetBoneIndex(FName boneName) => -1;
+    public float GetClosestPointOnCollision(FVector point, out FVector pointOnBody, FName boneName)
+    {
+        pointOnBody = default;
+        return 0f;
+    }
+    public FVector GetSocketLocation(FName socketName) => default;
 }
 
 namespace BtlShare

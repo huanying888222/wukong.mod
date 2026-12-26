@@ -1,2 +1,6 @@
 # Auto detect text files and perform LF normalization
 * text=auto
+
+# Stable packaging verifies these narration assets byte for byte.
+assets/wkad-zh-Hans/*.tsv text eol=lf
+assets/wkad-zh-Hans/*.wav binary

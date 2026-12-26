@@ -6,6 +6,7 @@ using WkAccess.BM.Diag;   // 路线录制 / 真实轨迹录制（Ctrl+E / Ctrl+Z
 #endif
 using WkAccess.BM.Navigation;
 using WkAccess.BM.UI;
+using WkAccess.A11yMod.Features.Page;
 
 namespace WkAccess.A11yMod;
 
@@ -15,7 +16,8 @@ namespace WkAccess.A11yMod;
 ///
 /// <para><b>2026-10-02 用户要求：Mod 的键盘绑定全部撤掉，键盘上只留设置菜单这一套。</b>
 /// 入口 <c>F3</c>（原 Ctrl+Z），门内 <c>↑↓</c> 选、<c>←→</c> 调数值或选「导航／传送」、
-/// <c>回车</c> 开关/进入/执行、<c>退格</c> 返回/退出；<b>复查门内</b> <c>Ctrl+回车</c> 清空记录（见下）。
+/// <c>回车</c> 开关/进入/执行、<c>退格</c> 返回/退出；<b>复查门内</b> 回车重读当前条，
+/// PageUp/PageDown 跳 20 条，Home/End 到首尾（旧 Ctrl+回车清空已取消，见下）。
 /// <b>2026-10-04 深夜追加</b>：<c>F3</c> 只在战斗主界面能呼出（与 <c>F2</c> 剧情菜单同口径，
 /// 主菜单/背包/各种非战斗主页面一律不响应），闸在 <see cref="MenuGate.CanOpenInBattle"/>
 /// （2026-10-05 起 F2 与手柄长按上键也走同一道闸，<b>两扇门一份判据</b>）；
@@ -26,8 +28,8 @@ namespace WkAccess.A11yMod;
 /// <c>Ctrl+D</c> 秒怪 / <c>Ctrl+H</c> 无敌 / <c>Ctrl+I</c> 隐身 / <c>Ctrl+U</c> 技能无冷却 /
 /// <c>Ctrl+X</c> 群殴 / <c>Ctrl+G</c> 攻击预警 / <c>Ctrl+A</c> 信标 / <c>Ctrl+K</c> 伤害播报 /
 /// <c>Ctrl+Q</c> 环境生物扫描——这 9 个功能都还在，只是入口统一到设置菜单里
-/// （见 <see cref="SettingsRegistry"/>）；<c>Ctrl+L</c>/<c>Ctrl+Shift+L</c> 复查开关与清空（开=F3 菜单首页
-/// 「复查记录」，关=F3，清空=门内 Ctrl+回车）；<c>Ctrl+Z</c> 设置菜单（现为 F3）。
+/// （见 <see cref="SettingsRegistry"/>）；<c>Ctrl+L</c>/<c>Ctrl+Shift+L</c> 复查开关与清空都已撤
+/// （开=F3 设置菜单首页「复查记录」，关=F3；门内只翻阅/重读，不再清空）；<c>Ctrl+Z</c> 设置菜单（现为 F3）。
 /// <c>Ctrl+S</c> 技能表同步与 <c>Ctrl+W/E/Y</c> 开发功能是**整块移出主线**，见下。</para>
 ///
 /// <para><b>F1（场景/页面状态播报）是唯一"删功能"而不是"换入口"的一条</b>（用户 2026-10-02：
@@ -68,9 +70,9 @@ namespace WkAccess.A11yMod;
 /// <c>GetAsyncKeyState</c> 并自己认按下沿（与 <c>J</c>/<c>K</c> 同一条路子），
 /// 加载器键位一条不剩（不留双路 = 不会按一下响两下）。</para>
 ///
-/// <para><b>键位本身一个都没动</b>，玩家看到的行为只是"更不容易漏"；另外顺手修好一处：
-/// 复查门内 <c>Ctrl+回车</c> 清空记录，在老那套下因为"修饰键必须精确相等"其实<b>从来没触发过</b>，
-/// 现在同一拍读 Ctrl，它才真的能用。改动缘由与排查口径见 <c>docs/键盘键位表-20261003.md</c>。</para>
+/// <para><b>键位本身一个都没动</b>，玩家看到的行为只是"更不容易漏"。
+/// AD659 第 21 项按协作版取消了复查门内旧的 Ctrl+回车清空；门内回车只重读，Ctrl+回车静默吞下。
+/// 翻阅由 <see cref="KeyboardPoller"/> 在整表匹配前交复查专用分支处理，不改既有键位表。</para>
 ///
 /// <para>手柄那套基本没动：XInputPoller（右/下/左十字、上键长按、L3 双击、左摇杆双击）
 /// 与加载器手柄绑定 <c>Y</c>（读当前聚焦物品描述）。
@@ -228,9 +230,17 @@ internal static class KeyBindings
         // F3 → 设置菜单呼出/关闭（2026-10-02 由 Ctrl+Z 改为 F3，用户指定键位）。
         // 复查门开着时这一下改去关复查门，理由见 OnMenuKey 的注释。
         KeyTable.Add("kb.menu.settings", "设置菜单", EKeys.F3, OnMenuKey);
+        // AD659-04 第40项：默认 F8 导出与 F3“导出口述测试记录”动作共用同一实现，玩家可改键；
+        // 登记进现有键表后，原键失效、冲突检查、实际绑定提示全部沿用既有机制。未接线前此条不存在。
+        KeyTable.Add("kb.menu.descriptionExport", "导出口述测试记录", EKeys.F8, NarrationFeedback.ExportFromUserAction);
+        // AD659 第41项：提示音子菜单内按 V 试听当前行；固定裸键，回调在菜单外是静默空操作。
+        KeyTable.Add("kb.sound.preview", "试听当前提示音", EKeys.V, SettingsMenu.PreviewCurrentSound,
+                     shift: KeyTable.Req.No, ctrl: KeyTable.Req.No, alt: KeyTable.Req.No, playerEditable: false);
         // PageUp / PageDown = 鼠标滚轮上 / 下（战斗中换丹药格，2026-10-06 用户要求）。
         // 游戏里这两个键一个都没绑（同一份 IMC dump 核过），走的是与 J/K 同一条"注入鼠标消息"通道；
         // 注入之后由挂在 BI_ShortcutItemCS.UpdateGrid 上的补丁念出选中格，见 MouseHoldKeys/QuickItemSelectPatch。
+        // AD659 第 21 项：复查门开着时 KeyboardPoller 在匹配本表前把这两个物理键交给复查翻页；
+        // 这里默认绑定、玩家改键后的 Entry 与全局改键架构都不动，关门后仍由本表匹配。
         KeyTable.Add("kb.item.wheelUp", "丹药格往前", EKeys.PageUp, MouseHoldKeys.WheelUp);
         KeyTable.Add("kb.item.wheelDown", "丹药格往后", EKeys.PageDown, MouseHoldKeys.WheelDown);
         // ;（分号）= 视角回中（2026-10-23 用户需求：「按一下把镜头转回角色正前方」）。
@@ -382,10 +392,9 @@ internal static class KeyBindings
         // 绑了哪些键、以及"按了没反应怎么查"，都打在 KeyboardPoller.Start() 那两行日志里
         // （实机若某个键没反应，先看那里有没有它）。这里不再重复打一遍整张键位表。
 
-        // Y（手柄）→ 朗读当前聚焦背包物品的描述（2026-08-14 实测：RegisterGamePadBind 有效，
-        // 保持加载器绑定通道；勿改 XInputPoller 双通道——会双播报）。
-        // 这是**最后一条还没搬进 mod 的键位**（键位归游戏、本轮不开放玩家改，见配置表 §四）。
-        Utils.RegisterGamePadBind(CSharpModBase.Input.GamePadButton.Y, SpeakCurrentItemDescription);
+        // AD659 第六批：不再向加载器登记独立的 Y 详情回调。Y 是 kb.speak.itemDesc 的默认手柄绑定，
+        // 只由统一 BindingActions（改键/手势判断之后）查询一次；单 Y、组合键和清空都不会绕回旧直连。
+        // 下方 KeyTable 仅保留固定菜单、开发键与旧兼容入口；已由统一核心拥有的条目由 KeyboardPoller 跳过。
 
         // 注意：右键（交互物扫描）/ 下十字（怪物扫描）由 XInputPoller 处理
         // （加载器手柄绑定对模拟扳机键触发不灵敏；2026-10-10 §四.7·7.3 之前是每拍读 wButtons，
@@ -406,7 +415,7 @@ internal static class KeyBindings
     /// SpatialBeep 2 / SpeechHistory / SettingsRegistry 2 / BattleDamageMonitor / SummonKeeper 2），
     /// 按多数口径改回来）或重启游戏出来。</para>
     /// <para>口径：这一下是"关一眼复查"，会语音播报"复查关闭"，不会静默改状态；
-    /// 复查记录本身（内存 + 复查记录.txt）一条不丢。</para></summary>
+    /// AD659 第 21 项起记录只在本进程内存，关门不丢，旧 复查记录.txt 不读不删。</para></summary>
     static void OnMenuKey()
     {
         try
@@ -566,15 +575,14 @@ internal static class KeyBindings
     /// （2026-12-13 从原来的 <c>kb.world.lock</c> 里拆出来，见 <see cref="RegisterAll"/> 回车那组的注释）。
     ///
     /// <para><b>认哪些</b>：只认 Shift/Alt 都没按的回车（那两条组合键是表里的另外两条）；
-    /// 命中顺序：复查门（Ctrl+回车 = 清空记录，不按 Ctrl 则静默）→ 设置菜单 →
+    /// 命中顺序：复查门（不按 Ctrl 重读当前条，Ctrl+回车静默吞下，绝不旧清空）→ 设置菜单 →
     /// 剧情菜单/传送确认框 → 串链菜单（开发功能）。<b>门都没开就返回假</b>，这一下交给表里的
     /// 「锁定目标」——所以玩家把「锁定」改到 F 之后，mod 菜单里的确认仍然是回车
     /// （用户 2026-12-13 的选择：菜单永远用回车）。</para>
     ///
-    /// <para>为什么清空藏在"Ctrl+回车"里：清空不可逆，而回车是门内最顺手的键，单按回车就清太容易误清；
-    /// 加一个 Ctrl 等于"两道手"，且只在复查门内有效（<see cref="ReviewMode.ClearAll"/> 自己还会再核一遍门开着没有）。
-    /// 为什么不在 <see cref="ReviewMode"/> 里判断 Ctrl：那层只管"门"的状态，组合键归键位层管
-    /// （2026-10-02 撤 Ctrl+L 时把原来藏在 ReviewMode 里的 Shift 判断移到了这里）。</para>
+    /// <para>AD659 第 21 项：协作版已取消清空，复查门内改为回车重读；正常路径由
+    /// <see cref="KeyboardPoller"/> 前置的 <see cref="ReviewMode.TryHandleKey"/> 全权处理（含修饰键），
+    /// 这里保留同口径兜底，供固定回车调用直接进来时也不会误清空。</para>
     ///
     /// <para><b>为什么不进键位表</b>：它要<b>排在</b>「锁定目标」之前把门内那一下吃掉，而表里同键同修饰键的两条
     /// 只能有一条生效（<see cref="KeyTable.Match"/> 取先登记的）。代价说清楚：玩家把别的功能绑到
@@ -586,7 +594,7 @@ internal static class KeyBindings
             if (!key.Equals(EKeys.Enter) || shift || alt) return false;
             if (ReviewMode.IsOpen)
             {
-                if (ctrl) ReviewMode.ClearAll();
+                if (!ctrl) ReviewMode.ReadCurrent();
                 return true;
             }
             if (SettingsMenu.IsOpen) { SettingsMenu.OnEnter(); return true; }
@@ -601,8 +609,8 @@ internal static class KeyBindings
         catch (Exception ex) { A11yLog.Error($"[键位] 回车处理异常: {ex.Message}"); return true; }
     }
 
-    // 2026-12-13：原来的 HeldCtrl()（Ctrl+回车清空复查记录用）删了——那一条现在由
-    // TryFixedMenuEnter 直接拿轮询器同一拍算好的 ctrl 参数判，不再二次问 GetAsyncKeyState。
+    // 2026-12-13：原来的 HeldCtrl() 已删。AD659 第 21 项又取消了 Ctrl+回车清空：
+    // 现在 ctrl 在这条分支只用于静默吞下，不再改任何记录。
 
     /// <summary>N：朗读当前物品描述（手柄 Y 键的键盘等价键）。
     /// <para>为什么套一层、不直接注册 <see cref="SpeakCurrentItemDescription"/>：那一段是和手柄 <c>Y</c> 共用的，
@@ -634,6 +642,14 @@ internal static class KeyBindings
     {
         try
         {
+            // 统一核心接管后仍把 Shift+分号（游戏报 Colon）当同一生效绑定的输入别名：
+            // 只有当前实际绑定确实匹配 Shift+分号才继续调用原回中业务；改绑或清空立即失效。
+            if (BindingActions.LegacyOwned("kb.camera.recenter"))
+            {
+                if (!BindingActions.Active || !ModBindingCore.EffectiveKeyboardMatches("kb.camera.recenter", true, false, false)) return;
+                CameraTurnKeys.RequestRecenter();
+                return;
+            }
             var e = KeyTable.Get("kb.camera.recenter");
             if (e == null || !e.Key.Equals(EKeys.Semicolon)) return;   // 玩家改键了：别名失效
             CameraTurnKeys.RequestRecenter();
@@ -782,10 +798,13 @@ internal static class KeyBindings
 
             // 申猴葫芦/酒升阶页（UIHuluStrength/UIWineStrength）：读详情面板
             // （BI_HuluDetail_C / BI_WineDetail_C，选中格子自动更新，2026-08-13 探针实锤）
-            var npcDetail = NpcInteractAnnouncer.GetCurrentDetailText();
+            var npcDetail = NpcInteractAnnouncer.GetCurrentDetailText(out var wineSlots);
             if (!string.IsNullOrEmpty(npcDetail))
             {
-                A11yTolk.Speak(npcDetail!, interrupt: true);
+                // AD659 功能 02（2026-12-26）：酒品升阶页按需详情（键盘 N / 手柄 Y 共用这里）
+                // 在原有整句末尾追加泡酒物槽位；策略内部只认 UIWineStrength，其他页/读不到时
+                // 原样返回。仍是这一次 Speak、这一条既有详情出口，不新增按键/焦点/轮询/队列。
+                A11yTolk.Speak(PageBrewingUpgradePolicy.AppendWineSlot(npcDetail!, wineSlots), interrupt: true);
                 return;
             }
 
@@ -898,4 +917,10 @@ internal static class KeyBindings
             A11yLog.Error($"[SpeakItemDesc] 异常: {ex.Message}");
         }
     }
+
+    // AD659 第六批普通动作端点：只为统一 BindingActions 提供已存在的原实现入口，
+    // 不改变上面固定键回调的可见性，既有回归仍按原样提取同一份方法体。
+    internal static void BindingMenuSettings() => OnMenuKey();
+    internal static void BindingStoryMenu() => OnStoryMenuKey();
+    internal static void BindingSpeakCurrentItemDescription() => SpeakCurrentItemDescription();
 }

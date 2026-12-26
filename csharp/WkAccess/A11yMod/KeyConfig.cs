@@ -80,6 +80,7 @@ internal static class KeyConfig
             WkConfig.SetBool(Prefix + e.Id + ".alt", e.Alt == KeyTable.Req.Yes);
             WkConfig.SetString(Prefix + e.Id, KeyTable.KeyName(e.Key));
             DropStale();
+            if (ModBindingCore.IsStarted) ModBindingCore.Reload();
             A11yLog.Info($"[键位表] 已落盘：{e.Name} = {KeyTable.Describe(e)}");
         }
         catch (Exception ex) { A11yLog.Warning($"[键位表] 改键落盘失败: {ex.Message}"); }
@@ -110,6 +111,7 @@ internal static class KeyConfig
                 WkConfig.Remove(Prefix + e.Id + ".alt");
                 WkConfig.Remove(Prefix + e.Id);
             }
+            if (ModBindingCore.IsStarted) ModBindingCore.Reload();
             A11yLog.Info("[键位表] 已清掉配置文件里的自定义键位");
         }
         catch (Exception ex) { A11yLog.Warning($"[键位表] 清自定义键位失败: {ex.Message}"); }

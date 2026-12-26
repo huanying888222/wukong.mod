@@ -1,0 +1,46 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <LangVersion>latest</LangVersion>
+    <AllowUnsafeBlocks>false</AllowUnsafeBlocks>
+    <NoWarn>CS0067</NoWarn>
+    <HarmonyDll Condition="'$(HarmonyDll)' == '' and '$(LIFECYCLECHECK_HARMONY_DLL)' != ''">$(LIFECYCLECHECK_HARMONY_DLL)</HarmonyDll>
+    <HarmonyDll Condition="'$(HarmonyDll)' == ''">$(UserProfile)\.nuget\packages\lib.harmony\2.3.3\lib\net8.0\0Harmony.dll</HarmonyDll>
+  </PropertyGroup>
+
+  <PropertyGroup>
+    <ModRoot Condition="'$(ModRoot)' == ''">..\..\csharp\WkAccess</ModRoot>
+  </PropertyGroup>
+
+  <!--
+    直接链接正式文件，不复制、不改写。MonotonicClock 是唯一替换的正式类型：
+    本文件由 Tests/Stubs.cs 中的同名假时钟提供，以便精确回放虚拟毫秒。
+    LoginNoticeAnnouncer 也链接正式原件，只验证原有的存档标记提示仍能发声。
+  -->
+  <ItemGroup>
+    <Compile Remove="reports\**\*.cs" />
+    <Compile Include="$(ModRoot)\BM\UI\StartupAccess.cs" Link="Formal\StartupAccess.cs" />
+    <Compile Include="$(ModRoot)\A11yMod\StartupAccessAnnouncer.cs" Link="Formal\StartupAccessAnnouncer.cs" />
+    <Compile Include="$(ModRoot)\A11yMod\Patches\StartupAccessPatch.cs" Link="Formal\StartupAccessPatch.cs" />
+    <Compile Include="$(ModRoot)\A11y\ReflectCache.cs" Link="Formal\ReflectCache.cs" />
+    <Compile Include="$(ModRoot)\BM\UI\LoginNoticeAnnouncer.cs" Link="Formal\LoginNoticeAnnouncer.cs" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Reference Include="0Harmony">
+      <HintPath>$(HarmonyDll)</HintPath>
+      <Private>true</Private>
+      <SpecificVersion>false</SpecificVersion>
+    </Reference>
+  </ItemGroup>
+
+  <Target Name="CheckHarmonyReference" BeforeTargets="BeforeCompile">
+    <Error Condition="!Exists('$(HarmonyDll)')"
+           Text="找不到 Lib.Harmony 2.3.3 的 net8.0 程序集：$(HarmonyDll)。请设置 -p:HarmonyDll=..." />
+  </Target>
+
+</Project>

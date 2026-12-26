@@ -1,0 +1,39 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <LangVersion>latest</LangVersion>
+    <AssemblyName>MarkerDirectionCheck</AssemblyName>
+    <RootNamespace>MarkerDirectionCheck</RootNamespace>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+    <ModRoot Condition="'$(ModRoot)' == ''">$(MSBuildThisFileDirectory)..\..\csharp\WkAccess</ModRoot>
+    <BaselineAudio Condition="'$(BaselineAudio)' == ''">false</BaselineAudio>
+    <DefineConstants Condition="'$(BaselineAudio)' == 'true'">$(DefineConstants);BASELINE_AUDIO</DefineConstants>
+    <NuGetAudit>false</NuGetAudit>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="NAudio.Core" Version="2.2.1" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Compile Include="Program.cs" />
+    <Compile Include="TestAudioStubs.cs" />
+    <Compile Include="TestGameStubs.cs" />
+    <Compile Include="AudioCases.cs" />
+    <Compile Include="TimingCases.cs" />
+    <Compile Include="Artifacts.cs" />
+    <!-- run.py 从本轮真实 WaypointSonar.cs 只替换 NowMs 的时钟来源后生成，不手抄算法。 -->
+    <Compile Include="WaypointSonar.instrumented.cs" />
+    <!-- 新方向文件在修前对照构建里也编译，但修前 SpatialBeep 不引用它，行为仍是原件。 -->
+    <Compile Include="$(ModRoot)\A11y\MarkerDirection.cs" Link="Production\MarkerDirection.cs" />
+    <!-- AD659-04：第41项在 SpatialBeep 的扫描/近距入口加了同一程序集的开关状态；旧断言与播放算法不改。 -->
+    <Compile Include="$(ModRoot)\A11y\SoundCueState.cs" Link="Production\SoundCueState.cs" />
+    <Compile Include="$(ModRoot)\A11y\SpatialBeep.cs" Link="Production\SpatialBeep.cs" Condition="'$(BaselineAudio)' != 'true'" />
+    <Compile Include="audio-baseline\SpatialBeep.before.cs" Link="Production\SpatialBeep.before.cs" Condition="'$(BaselineAudio)' == 'true'" />
+  </ItemGroup>
+
+</Project>

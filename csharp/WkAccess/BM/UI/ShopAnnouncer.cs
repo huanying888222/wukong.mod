@@ -372,7 +372,9 @@ public static class ShopAnnouncer
                     }
                     return;
                 }
-                var forgeHint = ReadBuyHint(goods);
+                // 只在披挂铸造格合读，普通商店、葫芦、售罄和限购沿用原提示。
+                var forgeHint = global::WkAccess.A11yMod.Features.Page.CraftFocusPolicy.Suffix(
+                    CraftShopFocus.Read(topPage, goods, goodsId, itemId)) ?? ReadBuyHint(goods);
                 var forgeText = forgeName!;
                 if (posText != null) forgeText += $"，{posText}";
                 if (forgeHint != null) forgeText += "，" + forgeHint;

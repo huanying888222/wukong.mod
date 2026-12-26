@@ -1,5 +1,6 @@
 using WkAccess.A11y;
 using WkAccess.A11y.UI;
+using WkAccess.A11yMod;
 using WkAccess.BM.Features.Page;
 
 namespace WkAccess.BM.UI;
@@ -149,6 +150,9 @@ internal static class SettingsRowSpeaker
     {
         try
         {
+            // AD659-05 第27项：控制器原生行由控制器适配在同一轮原生 Apply 后读真实按键；
+            // 这里只让出被它拥有的动态值，普通设置页/键鼠行仍走原来的通用播报。
+            if (NativeGamepadSettings.OwnsValue(newValue)) return;
             // 开关/画质这些项的 ConfigName 有的是本地化 key（实机念出过
             // "FUStUIWordDesc.45.Content"，就是这类）。游戏自己那边是 ToFText() 解的，
             // 这里走本仓同一个口径 ResolveLocKey；解不出来宁可不念，也不把 key 当人话念。

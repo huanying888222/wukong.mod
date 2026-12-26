@@ -1,0 +1,43 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <LangVersion>latest</LangVersion>
+    <AssemblyName>TerrainHintCheck</AssemblyName>
+    <RootNamespace>WkAccess.TerrainHintCheck</RootNamespace>
+    <ModRoot Condition="'$(ModRoot)' == ''">$(MSBuildThisFileDirectory)..\..\csharp\WkAccess</ModRoot>
+    <_TerrainSources>$(ModRoot)\BM\Navigation\RouteFollower.cs;$(ModRoot)\BM\Navigation\RouteFollower.Matching.cs;$(ModRoot)\BM\Navigation\RouteFollower.Deviation.cs;$(ModRoot)\BM\Navigation\RouteFollower.Arrival.cs;$(ModRoot)\BM\Navigation\RouteFollower.State.cs;$(ModRoot)\BM\Navigation\BundledPathReader.cs;$(ModRoot)\BM\Navigation\RoutePlanner.cs;$(ModRoot)\BM\Navigation\NarrowCenterline.cs;$(ModRoot)\BM\Navigation\AreasData.cs;$(ModRoot)\A11y\FailureLog.cs;$(ModRoot)\BM\Navigation\RouteMarks.cs;$(ModRoot)\BM\Navigation\TerrainHint.cs;$(ModRoot)\A11yMod\Features\Travel\TerrainHintPolicy.cs</_TerrainSources>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Compile Include="$(ModRoot)\BM\Navigation\RouteFollower.cs" Link="Linked\RouteFollower.cs" />
+    <Compile Include="$(ModRoot)\BM\Navigation\RouteFollower.Matching.cs" Link="Linked\RouteFollower.Matching.cs" />
+    <Compile Include="$(ModRoot)\BM\Navigation\RouteFollower.Deviation.cs" Link="Linked\RouteFollower.Deviation.cs" />
+    <Compile Include="$(ModRoot)\BM\Navigation\RouteFollower.Arrival.cs" Link="Linked\RouteFollower.Arrival.cs" />
+    <Compile Include="$(ModRoot)\BM\Navigation\RouteFollower.State.cs" Link="Linked\RouteFollower.State.cs" />
+    <Compile Include="$(ModRoot)\BM\Navigation\BundledPathReader.cs" Link="Linked\BundledPathReader.cs" />
+    <Compile Include="$(ModRoot)\BM\Navigation\RoutePlanner.cs" Link="Linked\RoutePlanner.cs" />
+    <Compile Include="$(ModRoot)\BM\Navigation\NarrowCenterline.cs" Link="Linked\NarrowCenterline.cs" />
+    <Compile Include="$(ModRoot)\BM\Navigation\AreasData.cs" Link="Linked\AreasData.cs" />
+    <Compile Include="$(ModRoot)\A11y\FailureLog.cs" Link="Linked\FailureLog.cs" />
+    <Compile Include="$(ModRoot)\BM\Navigation\RouteMarks.cs" Link="Linked\RouteMarks.cs" />
+    <Compile Include="$(ModRoot)\BM\Navigation\TerrainHint.cs" Link="Linked\TerrainHint.cs" />
+    <Compile Include="$(ModRoot)\A11yMod\Features\Travel\TerrainHintPolicy.cs" Link="Linked\TerrainHintPolicy.cs" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Compile Remove="reports\**\*.cs" />
+    <Compile Remove="Tests\**\*.cs" />
+  </ItemGroup>
+
+  <Target Name="GenerateTerrainSourceHashes" BeforeTargets="BeforeCompile">
+    <Exec Command="powershell.exe -NoProfile -ExecutionPolicy Bypass -File &quot;$(MSBuildThisFileDirectory)Generate-SourceHashes.ps1&quot; -Output &quot;$(IntermediateOutputPath)GeneratedTerrainSourceInfo.cs&quot; -Files &quot;$(_TerrainSources)&quot;" />
+    <ItemGroup>
+      <Compile Include="$(IntermediateOutputPath)GeneratedTerrainSourceInfo.cs" />
+    </ItemGroup>
+  </Target>
+
+</Project>

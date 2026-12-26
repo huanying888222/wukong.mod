@@ -1,0 +1,44 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <LangVersion>latest</LangVersion>
+    <AssemblyName>BindingActionsCheck</AssemblyName>
+    <RootNamespace>BindingActionsCheck</RootNamespace>
+    <EnableDefaultCompileItems>true</EnableDefaultCompileItems>
+    <DefineConstants>$(DefineConstants);WKA_STABLE</DefineConstants>
+    <ModRoot Condition="'$(ModRoot)' == ''">$(MSBuildThisFileDirectory)..\..\csharp\WkAccess</ModRoot>
+    <BaseIntermediateOutputPath>$(MSBuildProjectDirectory)\obj\</BaseIntermediateOutputPath>
+    <BaseOutputPath>$(MSBuildProjectDirectory)\bin\</BaseOutputPath>
+    <NoWarn>$(NoWarn);CS8600;CS8601;CS8602;CS8603;CS8604;CS8618;CS8625;CS0649;CS0169</NoWarn>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="$(ModRoot)\A11y\Runtime\MonotonicClock.cs" Link="Prod\MonotonicClock.cs" />
+    <Compile Include="$(ModRoot)\A11yMod\ModBindingModel.cs" Link="Prod\ModBindingModel.cs" />
+    <Compile Include="$(ModRoot)\A11yMod\ModBindingCatalog.cs" Link="Prod\ModBindingCatalog.cs" />
+    <Compile Include="$(ModRoot)\A11yMod\WkConfig.cs" Link="Prod\WkConfig.cs" />
+    <Compile Include="$(ModRoot)\A11yMod\ModBindingStore.cs" Link="Prod\ModBindingStore.cs" />
+    <Compile Include="$(ModRoot)\A11yMod\ModBindingCore.cs" Link="Prod\ModBindingCore.cs" />
+    <Compile Include="$(ModRoot)\A11yMod\ModBindingRuntime.cs" Link="Prod\ModBindingRuntime.cs" />
+    <Compile Include="$(ModRoot)\A11yMod\BindingCoreQueries.cs" Link="Prod\BindingCoreQueries.cs" />
+    <Compile Include="$(ModRoot)\A11yMod\BindingActions.cs" Link="Prod\BindingActions.cs" />
+    <Compile Include="$(ModRoot)\A11yMod\BindingInput.cs" Link="Prod\BindingInput.cs" />
+    <Compile Include="$(ModRoot)\A11yMod\KeyTable.cs" Link="Prod\KeyTable.cs" />
+    <Compile Include="$(ModRoot)\A11yMod\KeyBindings.cs" Link="Prod\KeyBindings.cs" />
+    <Compile Include="$(ModRoot)\A11yMod\KeyboardHotkeys.cs" Link="Prod\KeyboardHotkeys.cs" />
+    <Compile Include="$(ModRoot)\A11yMod\KeyboardPoller.cs" Link="Prod\KeyboardPoller.cs" />
+    <Compile Include="$(ModRoot)\A11yMod\UIActionBack.cs" Link="Prod\UIActionBack.cs" />
+  </ItemGroup>
+  <ItemGroup>
+    <Compile Include="$(ModRoot)\A11yMod\BindingSceneRules.cs" Link="Joint\BindingSceneRules.cs" />
+    <Compile Include="$(ModRoot)\A11yMod\BindingHold.cs" Link="Joint\BindingHold.cs" />
+    <Compile Include="$(ModRoot)\A11yMod\ModBindingHold.cs" Link="Joint\ModBindingHold.cs" />
+    <Compile Include="$(ModRoot)\A11yMod\BindingPad.cs" Link="Joint\BindingPad.cs" />
+  </ItemGroup>
+  <ItemGroup>
+    <Compile Include="$(ModRoot)\A11yMod\BindingKeyText.cs" Link="Joint\BindingKeyText.cs" />
+    <Compile Include="$(ModRoot)\A11yMod\BindingPrompts.cs" Link="Joint\BindingPrompts.cs" />
+  </ItemGroup>
+</Project>

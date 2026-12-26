@@ -1,0 +1,34 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <LangVersion>latest</LangVersion>
+    <AssemblyName>EquipChangeCheck</AssemblyName>
+    <RootNamespace>EquipChangeCheck</RootNamespace>
+    <NuGetAudit>false</NuGetAudit>
+    <ProdRoot Condition="'$(ProdRoot)' == ''">..\..\csharp\WkAccess</ProdRoot>
+  </PropertyGroup>
+  <ItemGroup>
+    <Using Include="b1" />
+    <Using Include="HarmonyLib" />
+    <Using Include="BtlB1" />
+    <Using Include="WkAccess.BM.UI" />
+    <Using Include="WkAccess.A11yMod" />
+    <Using Include="WkAccess.A11yMod.Features.Page" />
+    <Using Include="WkAccess.A11yMod.Patches" />
+  </ItemGroup>
+  <ItemGroup>
+    <Compile Include="$(ProdRoot)\BM\UI\WeaponBuildAnnouncer.cs" Link="Prod\WeaponBuildAnnouncer.cs" />
+    <Compile Include="$(ProdRoot)\A11yMod\Patches\EquipChangeResultPatch.cs" Link="Prod\EquipChangeResultPatch.cs" />
+    <Compile Include="$(ProdRoot)\A11yMod\Patches\UIWeaponBuild.cs" Link="Prod\UIWeaponBuild.cs" />
+    <Compile Include="$(ProdRoot)\BM\UI\CraftFocus.cs" Link="Prod\CraftFocus.cs" />
+    <Compile Include="$(ProdRoot)\A11yMod\Features\Page\CraftFocusPolicy.cs" Link="Prod\CraftFocusPolicy.cs" />
+    <Compile Include="$(EntrySource)" Link="Prod\ExtractEquip.cs" />
+    <Compile Include="$(ProdRoot)\BM\UI\EquipChangeReader.cs" Link="Prod\EquipChangeReader.cs" />
+    <Compile Include="$(ProdRoot)\A11yMod\Features\Page\EquipChangePolicy.cs" Link="Prod\EquipChangePolicy.cs" />
+    <Compile Include="$(ProdRoot)\A11yMod\EquipChangeAnnouncer.cs" Link="Prod\EquipChangeAnnouncer.cs" />
+    <Compile Include="$(ProdRoot)\A11yMod\Patches\EquipChangeResultDecoder.cs" Link="Prod\EquipChangeResultDecoder.cs" />
+  </ItemGroup>
+</Project>

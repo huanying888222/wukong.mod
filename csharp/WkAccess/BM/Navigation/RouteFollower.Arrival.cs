@@ -123,6 +123,10 @@ internal static partial class RouteFollower
             }
             else
             {
+                // 目标本身就在入口处时，3m 到达闸门可能比 2.5m 提示窗先到。此时仍以本轮
+                // 路线和当前位置判定一次：命中才在“已到达”之前说原文，不延长或改写到站逻辑。
+                ProjectPolyline(_path, pos, out float terrainProgressCm, out _);
+                TerrainHint.AfterNavigationUpdate(pos, _path, _cumCm, terrainProgressCm);
                 // 排队式播报：不掐断"已抵达剧情点/已击败"等打勾播报（2026-08-09 吞播报修复）
                 A11yTolk.Speak($"已到达{_targetName}", interrupt: false);
                 // 到达点坐标（2026-09-27 诊断）：盘丝洞叠层图上核对"报到达的地方跟目标是不是同一层"

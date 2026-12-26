@@ -99,8 +99,12 @@ public sealed class SettingDef
 
 public sealed class SettingGroup
 {
+    /// <summary>AD659 第 50 项：带子组的上级栏目（如「无障碍提示音」→「战斗」）。叶子组仍只用 Items。</summary>
+    public List<SettingGroup> Children = new();
     public string Name = "";
     public List<SettingDef> Items = new();
+    /// <summary>递归取本组及所有子组的条目；配置文件贴值必须覆盖子组，不能只遍历最外层 Items。</summary>
+    public IEnumerable<SettingDef> AllSettings() => Items.Concat(Children.SelectMany(g => g.AllSettings()));
     /// <summary>动态条目提供者：非空时用它（「剧情站点」组的条目 = 当前章节的线路，随章节变）。
     /// 静态组用 Items，两边互斥。</summary>
     public Func<List<SettingDef>>? ItemsProvider;
@@ -231,7 +235,7 @@ public static class SettingsRegistry
         WkConfig.Load();
 
         foreach (var g in _groups)
-            foreach (var d in g.Items)
+            foreach (var d in g.AllSettings())
                 ApplyLoaded(d);
 
 #if WKA_STABLE && !WKA_DEV_PERF
@@ -252,6 +256,21 @@ public static class SettingsRegistry
         AutoPath.SanitizeAfterLoad();
 
         A11yLog.Info("[SettingsRegistry] 已应用 WkConfig.json（冷启动与热重载同一条路）");
+    }
+
+    /// <summary>
+    /// AD659 第三批第 50 项的最小 F3 入口：只建「无障碍提示音 → 战斗 → 击杀提示音效」这一条路径。
+    /// 条目由独立注册函数 KillCueSettings.Register 登记，沿用 SettingDef.Bool / SettingsRegistry 的
+    /// Apply + WkConfig + 播报通道；不含第 41 项的完整声音管理页，不搬动原有「战斗辅助」条目。
+    /// </summary>
+    static SettingGroup BuildKillCueMenu()
+    {
+        KillCueSettings.ResetForConfigLoad();
+        var combat = new SettingGroup { Name = "战斗", HideItemIndex = true };
+        KillCueSettings.Register(combat);
+        var sounds = new SettingGroup { Name = "无障碍提示音" };
+        sounds.Children.Add(combat);
+        return sounds;
     }
 
     static void Build()
@@ -495,6 +514,10 @@ public static class SettingsRegistry
         Bool(nav, "nav.chestReach", "简易交互", true,
             () => SimpleInteract.Enabled, SimpleInteract.SetEnabled);
 
+        // 第59项：三类主动扫描距离。追加在导航辅助组尾，旧条目序号不动；
+        // 只登记三个 Cycle，不在这个共用入口发起任何扫描或读取玩家输入。
+        ScanRadiusSettings.Register(nav);
+
         // 2026-10-03 晚（用户定）：传送预加载**不做成设置项**——它已经是传送机制的一部分，
         // 「导航辅助」组里不再多一条。**每条传送都预载**（2026-10-10 用户改：不再"远距才预载、
         // 近距跳过"——"距离近"不等于"地在那儿"），"至少等多久"由 TeleportPreloader 按距离算
@@ -505,6 +528,12 @@ public static class SettingsRegistry
 
         _groups.Add(battle);
         _groups.Add(nav);
+        // AD659 第 50 项：只加这一个带子组的新顶层栏目，排在原首页“战斗辅助/导航辅助”之后，
+        // 原各组的相对顺序不动。后续第 41 项可在此栏目下继续复用 KillCueSettings.Register 的稳定键。
+        var soundRoot = BuildKillCueMenu();
+        _groups.Add(soundRoot);
+        // AD659 第41项：在第三批同一根下补全导航/战斗/剧情。先建最小根再由本组注册；旧键对象与值原样沿用。
+        SoundMenuSettings.Populate(soundRoot, battle, nav);
 
         // 「剧情站点」（计划 §2.2 第三组）：条目不是设置项，是当前章节的线路（主线/支线1…），
         // 回车进站点列表 → 回车选「导航／传送」。数据与长按上键那套同源（StoryData.GetLines），
@@ -712,7 +741,7 @@ public static class SettingsRegistry
             // 那些条都是"名字 + 当前键"，再补一个"1/N"的位置序号纯属噪音（用户 2026-10-11 口径：从简）。
             HideItemIndex = true,
         };
-        _groups.Add(KeyGroup);
+        // AD659-06 最后一步独立补丁：保留 KeyGroup 对象供回退，但不再挂到 F3 可见分组。
 
         // ── 「片尾报幕」= 最后一组（2026-11-08 用户要求：排在「键位设置」后面）──
         // 第一条是**总开关**（2026-11-28 用户要求）：默认关 —— 片尾一出来不再自动念，
@@ -744,6 +773,12 @@ public static class SettingsRegistry
             DetailProvider = () => BuildEndCreditsList(EndCreditsEnding.Bad),
         });
         _groups.Add(EndCreditsGroup);
+
+        var captions = new SettingGroup { Name = "字幕与口述", HideItemIndex = true };
+        CaptionSettings.Register(captions);
+        NarrationSettings.Register(captions);
+        NarrationFeedbackSettings.Register(captions);
+        _groups.Add(captions);
     }
 
     /// <summary>「片尾报幕」的段列表（设置菜单第 2 层）：每段一行，回车进段里逐条念。
@@ -1466,6 +1501,14 @@ public static class SettingsRegistry
                     if (WkConfig.Has(d.Key))
                     {
                         int idx = WkConfig.TryGetInt(d.Key, d.DefaultInt);
+                        // 第59项的范围档位按白名单校验：越界旧配置保持本组默认，不按通用取模猜档。
+                        // 其他旧 Cycle 仍维持原来的规范化规则，不动它们的既有存档行为。
+                        if (ScanRadiusSettings.RejectsOutOfRangeCycle(d.Key)
+                            && (idx < 0 || idx >= d.CycleValues.Length))
+                        {
+                            A11yLog.Warning($"[SettingsRegistry] 忽略越界扫描距离档位 {d.Key}={idx}，保持默认");
+                            break;
+                        }
                         if (d.CycleValues.Length > 0)
                         {
                             idx %= d.CycleValues.Length;
@@ -1507,7 +1550,9 @@ public static class SettingsRegistry
                 if (d.Unit == "秒") return (v / 1000.0).ToString("0.#") + " 秒";
                 if (d.Unit == "%") return v + "%";
                 return v.ToString();
-            case SettingKind.Cycle: return CycleText(d);
+            // 第59项的 Cycle 可以带实时 ValueProvider（建筑自动值随图变化，不能缓存）；
+            // 旧 Cycle 没设 ValueProvider，仍走 CycleText，输出不变。
+            case SettingKind.Cycle: return d.ValueProvider?.Invoke() ?? CycleText(d);
             default: return "";
         }
     }
@@ -1571,6 +1616,8 @@ public static class SettingsRegistry
         A11yLog.Info($"[Settings] {d.Key} = {next}（{values[next]}）");
         try { d.PreviewAction?.Invoke(); }
         catch (Exception ex) { A11yLog.Warning($"[Settings] {d.Key} 试听失败: {ex.Message}"); }
-        A11yTolk.Speak(values[next], interrupt: true, bypassSuppress: true);
+        // 第59项在切到自动后要立刻报出新图实际生效值；走 ValueText 只读这一次，
+        // 旧 Cycle 没有 ValueProvider 时 ValueText 仍等于新档位名字，原读句不变。
+        A11yTolk.Speak(ValueText(d), interrupt: true, bypassSuppress: true);
     }
 }

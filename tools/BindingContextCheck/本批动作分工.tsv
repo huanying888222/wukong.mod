@@ -1,0 +1,55 @@
+﻿动作ID	功能	键盘快照	手柄一快照	手柄二快照	动作负责人	入口定位	核查重点
+kb.scan.interact	扫描交互物	O键	十字键右，单次短按	十字键右，单次短按	2	KeyboardHotkeys.InteractScan	手柄保留锁定时复读及原短按分支，未锁时立即扫描。移键后旧位置不再触发该功能
+kb.scan.interactBack	反向扫描交互物	Shift+O键	未绑定	未绑定	2	KeyboardHotkeys.InteractScanBack	保留原入口的场景限制，手柄无默认值时只有绑定后才响应
+kb.scan.building	扫描建筑	U键	十字键左，单次短按	十字键左，单次短按	2	KeyboardHotkeys.BuildingScan	手柄保留锁定时复读及原短按分支，未锁时立即扫描。移键后旧位置不再触发该功能
+kb.scan.buildingBack	反向扫描建筑	Shift+U键	未绑定	未绑定	2	KeyboardHotkeys.BuildingScanBack	保留原入口的场景限制，手柄无默认值时只有绑定后才响应
+kb.scan.enemy	扫描怪物	I键	十字键下，单次短按	十字键下，单次短按	2	KeyboardHotkeys.EnemyScan	手柄保留锁定时复读及原短按分支，未锁时立即扫描。移键后旧位置不再触发该功能
+kb.scan.enemyBack	反向扫描怪物	Shift+I键	未绑定	未绑定	2	KeyboardHotkeys.EnemyScanBack	保留原入口的场景限制，手柄无默认值时只有绑定后才响应
+kb.speak.heading	报声呐方位	反斜杠键	十字键上，单次短按	十字键上，单次短按	2	KeyboardHotkeys.SpeakBeaconHeading	NavMenu.OnUpShortPress 按导航、路标、当前锁顺序处理
+kb.speak.nextnode	报节点方位	右中括号键	未绑定	未绑定	2	KeyboardHotkeys.SpeakNextNode	保留原入口的场景限制，手柄无默认值时只有绑定后才响应
+kb.speak.coords	报当前坐标	Shift+反斜杠键	未绑定	未绑定	2	KeyboardHotkeys.SpeakCoords	保留原入口的场景限制，手柄无默认值时只有绑定后才响应
+kb.speak.status	报自己状态	H键	RB键，单次短按	X键，单次短按	2	KeyboardHotkeys.SpeakSelfStatus	布局一 RB 短按上限400毫秒，布局二 X 有交互保护。相邻松开500毫秒，切布局重查冲突
+kb.speak.staminaEnergy	报气力神力	Shift+H键	RB键，连续短按两次	X键，连续短按两次	2	KeyboardHotkeys.SpeakStaminaEnergy	布局一 RB 短按上限400毫秒，布局二 X 有交互保护。相邻松开500毫秒，切布局重查冲突
+kb.speak.vigorFabao	报元气	Alt+H键	RB键，连续短按三次	X键，连续短按三次	2	KeyboardHotkeys.SpeakVigorFabao	布局一 RB 短按上限400毫秒，布局二 X 有交互保护。相邻松开500毫秒，切布局重查冲突
+kb.speak.vitals	报锁定目标血量	Y键	未绑定	未绑定	2	KeyboardHotkeys.SpeakLockVitals	保留原入口的场景限制，手柄无默认值时只有绑定后才响应
+kb.speak.itemDesc	念物品描述	N键	Y键，单次短按	Y键，单次短按	2	OnDescKey	N/Y 共用 SpeakCurrentItemDescription，停用旧加载器 Y 直连。覆盖设置、装备、商店、炼制、影神图和结算
+kb.speak.fps	播报帧率	F1键	未绑定	未绑定	2	KeyboardHotkeys.SpeakFps	保留原有可用页面，录入时不触发。保留 Shift 宽松匹配
+kb.fps.realtime	实时帧率播报	Ctrl+F1键	未绑定	未绑定	2	KeyboardHotkeys.ToggleRealtimeFps	保留原入口的场景限制，手柄无默认值时只有绑定后才响应
+kb.beacon.toggle	声呐信标开关	Alt+反斜杠键	未绑定	未绑定	2	KeyboardHotkeys.ToggleBeacon	保留原入口的场景限制，手柄无默认值时只有绑定后才响应
+kb.ui.playerAttr	属性菜单（披挂页）	L键	左摇杆按下L3，单次短按	左摇杆按下L3，单次短按	2	KeyboardHotkeys.TogglePlayerAttrMenu	披挂页 L3 按下触发，与导航刷新按场景区分。保证面板能退出
+kb.route.repath	重刷导航路线	Tab键	左摇杆按下L3，连续短按两次	左摇杆按下L3，连续短按两次	2	KeyboardHotkeys.RepathRoute	Tab 排 Alt。导航中 L3 按下到按下不超过500毫秒，第二次按下刷新
+kb.menu.story	剧情站点菜单	F2键	十字键上，长按500毫秒	十字键上，长按500毫秒	2	OnStoryMenuKey	开菜单可改，已有剧情锁时保留解锁功能。菜单内固定返回不依赖开门绑定
+kb.menu.settings	设置菜单	F3键	未绑定	未绑定	2	OnMenuKey	保留 F3 菜单及复查，只有进入键位设置这一组在最后撤掉
+kb.menu.descriptionExport	导出口述测试记录	F8键	未绑定	未绑定	2	NarrationFeedback.ExportFromUserAction	导出口述测试记录说明也要同步更新。保留设置项导出路径
+kb.item.wheelUp	丹药格往前	PageUp键	未绑定	未绑定	2	MouseHoldKeys.WheelUp	向鼠标滚轮投递。复查 PageUp/PageDown 优先，不能跟着选药键迁移
+kb.item.wheelDown	丹药格往后	PageDown键	未绑定	未绑定	2	MouseHoldKeys.WheelDown	向鼠标滚轮投递。复查 PageUp/PageDown 优先，不能跟着选药键迁移
+kb.camera.recenter	视角回中	分号键	右摇杆按下R3，连续短按两次	右摇杆按下R3，连续短按两次	2	CameraTurnKeys.RequestRecenter	检查 Shift 分号产生 Colon 的旧别名，改绑、清空后旧别名不能继续回中
+kb.world.lock	锁定目标	回车键	未绑定	未绑定	2	KeyboardHotkeys.LockScannedTarget	按最后扫描类型锁定，与分目标锁的手柄操作区分
+kb.lock.teleport	传送到锁定目标	Shift+回车键	未绑定	未绑定	2	KeyboardHotkeys.TeleportToLockedTarget	键盘 Shift 回车当前锁直传，手柄双击走询问。手柄新增直传须明确标明免询问，不能代替默认询问
+kb.lock.unlockAll	解锁全部目标	Alt+回车键	右摇杆按下R3，长按500毫秒	右摇杆按下R3，长按500毫秒	2	KeyboardHotkeys.UnlockAllLocks	保留迟到解锁保护，R3 长按解锁不补双击回中
+kb.item.left	快捷使用左槽	未绑定	不适用	不适用	2	QuickSlotAction.TryUse	第11项键盘专用，保留原生手柄用药。默认待定
+kb.item.up	快捷使用上槽	未绑定	不适用	不适用	2	QuickSlotAction.TryUse	第11项键盘专用，保留原生手柄用药。默认待定
+kb.item.right	快捷使用右槽	未绑定	不适用	不适用	2	QuickSlotAction.TryUse	第11项键盘专用，保留原生手柄用药。默认待定
+kb.item.down	快捷使用下槽	未绑定	不适用	不适用	2	QuickSlotAction.TryUse	第11项键盘专用，保留原生手柄用药。默认待定
+kb.ui.help	查看当前页面帮助	未绑定	未绑定	未绑定	2	PageHelpAction.TryOpen	按当前有效绑定逐条读。手柄恢复默认仍为空，键盘默认待定
+kb.menu.history	查看朗读历史	未绑定	未绑定	未绑定	2	ReviewShortcutAction.TryOpen	共用复查记录，保留 F3 入口。两设备默认待定
+kb.lock.landmark	建筑锁定或解锁	不适用	十字键左，长按500毫秒	十字键左，长按500毫秒	2	NavMenu.OnLeftLongPress	默认按住500毫秒执行，松开不补扫。与总锁操作区分
+kb.teleport.landmark	询问传送到建筑	不适用	十字键左，连续短按两次	十字键左，连续短按两次	2	NavMenu.OnLandmarkTeleportRequest	双击相邻松开不超过400毫秒，必须有对应锁。询问优先，进入确认框清连按
+kb.stance.heavy	三连切劈棍	不适用	十字键左，连续短按三次	十字键左，连续短按三次	5	StanceGestureGate	原生切棍。默认三连相邻松开不超过200毫秒，方向改变清计数。只凭生效事件报成功
+kb.lock.interact	交互物锁定或解锁	不适用	十字键右，长按500毫秒	十字键右，长按500毫秒	2	NavMenu.OnInteractLongPress	默认按住500毫秒执行，松开不补扫。与总锁操作区分
+kb.teleport.interact	询问传送到交互物	不适用	十字键右，连续短按两次	十字键右，连续短按两次	2	NavMenu.OnInteractTeleportRequest	双击相邻松开不超过400毫秒，必须有对应锁。询问优先，进入确认框清连按
+kb.stance.poke	三连切戳棍	不适用	十字键右，连续短按三次	十字键右，连续短按三次	5	StanceGestureGate	原生切棍。默认三连相邻松开不超过200毫秒，方向改变清计数。只凭生效事件报成功
+kb.lock.enemy	怪物锁定或解锁	不适用	十字键下，长按500毫秒	十字键下，长按500毫秒	2	NavMenu.OnDownLongPress	默认按住500毫秒执行，松开不补扫。与总锁操作区分
+kb.teleport.enemy	询问传送到怪物	不适用	十字键下，连续短按两次	十字键下，连续短按两次	2	NavMenu.OnEnemyTeleportRequest	双击相邻松开不超过400毫秒，必须有对应锁。询问优先，进入确认框清连按
+kb.cloud.toggle	召唤或收起筋斗云	不适用	十字键下，连续短按三次	十字键下，连续短按三次	5	CloudMoveGate	原生请求按400毫秒连按和80毫秒去重，留意下键第二、三下抑制扫怪。保留键鼠原生路径
+kb.stance.prop	三连切立棍	不适用	十字键上，连续短按三次	十字键上，连续短按三次	5	StanceGestureGate	原生切棍。默认三连相邻松开不超过200毫秒，方向改变清计数。只凭生效事件报成功
+kb.sonar.waypoint	路标声呐开关	不适用	LT扳机，单次短按	LT扳机，单次短按	2	WaypointSonar.HandleBackspace / HandleGamepadTap	补键盘退格的世界用途。菜单退格仍返回，LT 试听优先。与 Alt 反斜杠的导航信标不同
+kb.sound.preview	试听当前提示音	V	LT	LT	2	SettingsMenu.PreviewCurrentSound	旧表固定，建议列入主动功能。与世界路标分场景，保留按下试听
+kb.camera.left	手动左转	Left	未定	未定	3	CameraTurnKeys	世界持续转，菜单固定向左。按下、打断自动对准、松开都查同一动作
+kb.camera.right	手动右转	Right	未定	未定	3	CameraTurnKeys	世界持续转，菜单固定向右。清空不能再靠物理方向键触发
+kb.camera.up	手动上转	Up	未定	未定	3	CameraTurnKeys	世界持续转，菜单固定向上。处理斜向同时按住
+kb.camera.down	手动下转	Down	未定	未定	3	CameraTurnKeys	世界持续转，菜单固定向下。失焦或开页立即停
+kb.hold.mouseLeft	模拟按住鼠标左键	J	未定	未定	3	MouseHoldKeys	独立订阅。按住到释放，不能在录入时触发
+kb.hold.mouseRight	模拟按住鼠标右键	K	未定	未定	3	MouseHoldKeys	中途改键或换页，给原动作补一次释放
+kb.hold.leftShift	模拟左 Shift	右 Shift	未定	未定	3	RightSideKeys	沿用原开关，默认关。单独修饰键与组合键区分，不能形成回送循环
+kb.hold.leftCtrl	模拟左 Ctrl	右 Ctrl	未定	未定	3	RightSideKeys	沿用原开关。区分按住映射与普通修饰，需核对两设备的按住能力

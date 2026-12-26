@@ -94,7 +94,10 @@ internal static class UIActionBack
             //    只在"总开关开着 + 此刻算战斗主页面"时归它（判据在 WaypointSonar 里），
             //    返回 true = 这一下它接管了，**不写日志、不播报**（用户口径）。
             //    其余一切情况返回 false，照旧往下走"返回上一层"——下面这条一个字不改。
-            if (WaypointSonar.HandleBackspace()) return;
+            // AD659 第六批：世界退格由 kb.sonar.waypoint 的当前绑定接管后，旧固定分支不得再切一次。
+            // 菜单/复查/设置仍在上面先返回；未接线或旧表仍拥有该项时保持原来的行为。
+            if (!BindingActions.LegacyOwned("kb.sonar.waypoint")
+                && WaypointSonar.HandleBackspace()) return;
             // ④ 游戏界面里：当手柄 B 用
             BackOneLayer();
         }

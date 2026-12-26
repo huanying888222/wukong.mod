@@ -25,6 +25,7 @@ internal static partial class RouteFollower
     {
         // 只在 Lock 内读写。排队时仍可合并目标，已经开始取角色/寻路时必须另起一次。
         internal bool Starting;
+        internal LandingGuard Landing;
     }
     static volatile FollowSession? _session;
 
@@ -59,9 +60,11 @@ internal static partial class RouteFollower
     static void ResetForNewDestination(string name, float goalX, float goalY, float goalZ,
         FVector? backup, bool switching)
     {
+        TerrainHint.Reset();   // 新目标/重开即新的一次靠近过程，旧账不跨路线继承。
         // 切目标复用正在运行的任务，立即清换层记录。全新起步等 FollowMain 成功登记前再清。
         if (switching)
         {
+            if (_session != null) _session.Landing = default;
             _floorReplanCount = 0;
             _floorReplanTick = 0L;
             _lastTickZ = float.NaN;
@@ -203,6 +206,7 @@ internal static partial class RouteFollower
         lock (Lock)
         {
             if (owner == null || !_running || !ReferenceEquals(_owner, owner)) return;
+            TerrainHint.Reset();
             _stop = true;
             _running = false;
             _session = null;   // 2026-10-12 §4.2：作废这一拍（原 _thread = null）
@@ -225,6 +229,7 @@ internal static partial class RouteFollower
     {
         lock (Lock)
         {
+            TerrainHint.Reset();
             _stop = true;
             _running = false;
             _session = null;   // 2026-10-12 §4.2：作废这一拍（原 _thread = null）
@@ -368,6 +373,7 @@ internal static partial class RouteFollower
         lock (Lock)
         {
             if (!IsSessionCurrent(session)) return;
+            TerrainHint.Reset();
             _running = false;
             _owner = null;
             _backupGoal = null;
@@ -386,6 +392,7 @@ internal static partial class RouteFollower
     static void FinishFollow(object session)
     {
         if (!ReferenceEquals(_session, session)) return;   // 已被新会话接管：一个字都不碰
+        TerrainHint.Reset();
         GameFrameTick.Unregister(_tickEntry);   // 2026-10-12 §4.2：从每帧泵上摘掉这一拍
         _tickEntry = null;
         _session = null;

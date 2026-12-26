@@ -39,9 +39,12 @@ public static partial class Program
         old();
         Need(Of("game-executed").Count == n + 1, "旧任务必须真正运行");
         Need(Of("tolk-receive").Count == 0, "旧成就串入新轮");
+        NeedHistory(0, 0); // 旧回调跑完，当轮回调还没运行，历史必须为空。
         current();
         NeedTolkReceives("成就达成：炼丹");
-        NeedHistory(0, 0);
+        // AD659 第 22 项：成就开始进入语音复查。旧任务仍必须 0 次；唯一一条只能来自本轮 current。
+        NeedHistory(1, 1);
+        Need(Of("history-add").Single().Text == "成就达成：炼丹", "只有本轮成就入复查，旧任务不得留下记录");
     }
 
     static void Case4102()

@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <LangVersion>latest</LangVersion>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+    <AssemblyName>$(VariantAssembly)</AssemblyName>
+    <RootNamespace>WkAccess.A11y</RootNamespace>
+    <ModRoot Condition="'$(ModRoot)' == ''">$(MSBuildThisFileDirectory)..\..\..\..\csharp\WkAccess</ModRoot>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="VariantStubs.cs" />
+    <Compile Include="$(ModRoot)\A11y\SpeechHistory.cs" Link="Prod\SpeechHistory.cs" />
+    <Compile Include="$(ModRoot)\A11y\HistoryCursor.cs" Link="Prod\HistoryCursor.cs" />
+  </ItemGroup>
+</Project>

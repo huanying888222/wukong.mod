@@ -152,6 +152,8 @@ public static class NavTestState
         }
         FThreading.ResetForScenario();
         RouteFollower.ResetStateForScenario();
+        // 新浏览记忆是生产静态字典；场景间隔离必须清它本身，不另设测试专用记忆。
+        StateProbe.ResetSessionMemoryForScenario();
     }
 
     public static void RecordLog(string level, string text)

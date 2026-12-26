@@ -54,6 +54,8 @@ namespace WkAccess.BM.UI;
 public static class LoadingTipsSpeaker
 {
     static volatile bool _alive;
+    static volatile object? _run;
+    static volatile object? _binding;
     static UObject? _world;                    // 只为查 GameInstance（游戏线程写、游戏线程读）
     static BGW_EventCollection? _events;
     static b1.EventDelDefine.Del_Void? _onOpen;
@@ -104,6 +106,9 @@ public static class LoadingTipsSpeaker
 
     public static void Start()
     {
+        // 同一程序集重启也先撤掉旧登记，已被帧泵取走的委托靠轮次作废。
+        Stop();
+        var run = _run = new object();
         _alive = true;
         _open = false;
         _spoken = 0;
@@ -111,7 +116,7 @@ public static class LoadingTipsSpeaker
         try
         {
             // 登记项常驻、间隔 1ms（实际 = 每帧最多一次）；加载页不在时 Tick 第一句就 return。
-            _tick = GameFrameTick.Register("[加载贴士] 加载页每帧读屏", 1, Tick);
+            _tick = GameFrameTick.Register("[加载贴士] 加载页每帧读屏", 1, () => { if (ReferenceEquals(run, _run)) Tick(); });
         }
         catch (Exception ex)
         {
@@ -122,6 +127,9 @@ public static class LoadingTipsSpeaker
     public static void Stop()
     {
         _alive = false;
+        _run = null;
+        _card = null;
+        _titleW = _descW = null;
         _open = false;
         try { GameFrameTick.Unregister(_tick); } catch { }
         _tick = null;
@@ -131,6 +139,7 @@ public static class LoadingTipsSpeaker
 
     static void Unsubscribe()
     {
+        _binding = null;
         try
         {
             if (_events != null)
@@ -145,6 +154,7 @@ public static class LoadingTipsSpeaker
             A11yLog.Warning($"[加载贴士] 退订异常: {ex.GetType().Name}: {ex.Message}");
         }
         _events = null;
+        _onOpen = _onClose = _onWaitBegin = null;
     }
 
     /// <summary>SceneMonitor 按退避闸调（订上即停表；换 GameInstance 时引用变了会重订）。</summary>
@@ -152,23 +162,26 @@ public static class LoadingTipsSpeaker
     {
         try
         {
+            if (!_alive) return;
             var col = BGW_EventCollection.Get(world);
             if (col == null) return;
             _world = world;
             if (ReferenceEquals(col, _events)) return;
 
             Unsubscribe();
-            _onOpen ??= OnOpen;
-            _onClose ??= OnClose;
-            _onWaitBegin ??= OnWaitBegin;
+            var binding = _binding = new object();
+            _onOpen = () => { if (ReferenceEquals(binding, _binding)) OnOpen(); };
+            _onClose = () => { if (ReferenceEquals(binding, _binding)) OnClose(); };
+            _onWaitBegin = () => { if (ReferenceEquals(binding, _binding)) OnWaitBegin(); };
+            _events = col;
             col.Evt_PostLoadingScreenOpen += _onOpen;
             col.Evt_PostLoadingScreenClose += _onClose;
             col.Evt_PostLoadingScreenWaitUserInputBegin += _onWaitBegin;
-            _events = col;
             A11yLog.Info("[加载贴士] ✅ 已订加载屏事件（开屏 / 关屏 / 等玩家翻页）");
         }
         catch (Exception ex)
         {
+            Unsubscribe();
             A11yLog.Warning($"[加载贴士] 订阅异常: {ex.GetType().Name}: {ex.Message}");
         }
     }
@@ -183,7 +196,7 @@ public static class LoadingTipsSpeaker
         _open = true;
         // 注意：这里**不**清 _lastScreenText（见 OnClose 的说明）——留着挡"新屏上的上一张残影"。
         _nextFindMs = 0;          // 立刻找一次控件
-        _openMs = Environment.TickCount;
+        _openMs = MonotonicClock.Now;
         _foundLogged = false;
         _notFoundLogged = false;
         _hiddenLogged = false;
@@ -230,7 +243,7 @@ public static class LoadingTipsSpeaker
     {
         // 开屏头 0.3 秒先闭嘴——规则与贴士那屏一致：**只在这一局还没念过任何东西时**才等。
         // 念过之后，卡上就算还留着上一场的旁白，那也是同一段该念的话，不必等（用户 2026-11-08 反馈延迟太明显）。
-        if (!_spokeEver && Environment.TickCount - _openMs < OpenQuietMs) return;
+        if (!_spokeEver && MonotonicClock.Now - _openMs < OpenQuietMs) return;
         if (_spoken > 0) return;                       // 这一屏已经念过了
 
         var card = _card;
@@ -339,7 +352,7 @@ public static class LoadingTipsSpeaker
             if (!EnsureCard())
             {
                 // 开屏 2 秒还没找到控件：说一声（一次加载只说一次），后面继续每 250ms 再试。
-                if (!_notFoundLogged && Environment.TickCount - _openMs >= 2000)
+                if (!_notFoundLogged && MonotonicClock.Now - _openMs >= 2000)
                 {
                     _notFoundLogged = true;
                     A11yLog.Warning("[加载贴士] ⚠ 这次没找到加载卡控件（BUI_LoadingV2）——本次加载页不念；"
@@ -363,7 +376,7 @@ public static class LoadingTipsSpeaker
         // 开屏头 0.3 秒闭嘴上岗——**只在这一局还没念过任何贴士时**：那会儿卡上多半还是上一屏的旧字
         // （或卡自带的样例字），游戏紧接着才写本次的贴士；而我们手里没有"上次念过什么"可以对照。
         // 念过一条之后去重就认得旧字了，所以之后的加载一律不等（用户 2026-11-07 反馈延迟明显）。
-        if (!_spokeEver && Environment.TickCount - _openMs < OpenQuietMs) return;
+        if (!_spokeEver && MonotonicClock.Now - _openMs < OpenQuietMs) return;
 
         // "真显示了才念"（2026-11-07 用户口径）：控件被藏起来/收起来时不念。
         // 开游戏时也会开一次加载屏（读盘进主菜单），那次卡上可能压根没画贴士——靠这一步挡住。
@@ -384,7 +397,7 @@ public static class LoadingTipsSpeaker
         {
             // 同一句：要么是同一张卡还留在屏上，要么是新开屏时卡上还没换掉上一张（残影）。
             // 残影一律跳过；只有"开屏 3 秒还没换字"才当这次真的是同一则（补念，见下面的宽限）。
-            bool residual = _spoken == 0 && Environment.TickCount - _openMs < ResidualGraceMs;
+            bool residual = _spoken == 0 && MonotonicClock.Now - _openMs < ResidualGraceMs;
             if (residual || _spoken > 0)
             {
                 if (residual && !_residualLogged)
@@ -400,6 +413,9 @@ public static class LoadingTipsSpeaker
         _spokeEver = true;
         try
         {
+            // AD659 第 22 项：只补普通加载小贴士，记的就是紧接着要念的完整“标题。正文”；
+            // 与即时朗读共用可见性、换页、残影和已念判断，不额外开口。连战/复战旁白不记。
+            SpeechHistory.Add(text);
             A11yTolk.Speak(text, interrupt: false);
             string brief = body.Length > 24 ? body.Substring(0, 24) + "…" : body;
             A11yLog.Info($"[加载贴士] 读屏（第 {_spoken} 则）：{title}｜{brief}");
@@ -464,7 +480,7 @@ public static class LoadingTipsSpeaker
         catch { }
         _card = null; _titleW = null; _descW = null;
 
-        long now = Environment.TickCount;
+        long now = MonotonicClock.Now;
         if (now - _nextFindMs < 0) return false;
         _nextFindMs = now + 250;
 

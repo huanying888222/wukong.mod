@@ -76,10 +76,18 @@ public static class ReportWriter
     }
 
     static string StateText(StateSnapshot s)
-        => $"mode={s.Mode} menuCount={s.MenuCount} sel={s.Sel} lineSel={s.LineSel} inStations={s.InStations} " +
-           $"lastMenuIndex={s.LastMenuIndex} lastLineSel={s.LastLineSel} chapter={s.ChapterId} lastBackAt={s.LastBackAt} " +
-           $"pending={s.TeleportPending} pendingFar={s.TeleportPendingFar} choice={s.TeleportChoice} " +
-           $"landmark={s.LandmarkLock} enemy={s.EnemyLock} interact={s.InteractLock} story={s.StoryLock} lastLock={s.LastLock}";
+    {
+        string lines = s.LineMemory.Count == 0
+            ? "{}"
+            : "{" + string.Join(", ", s.LineMemory.Select(e => $"{e.Chapter}:{e.Line}")) + "}";
+        string stations = s.StationMemory.Count == 0
+            ? "{}"
+            : "{" + string.Join(", ", s.StationMemory.Select(e => $"{e.Chapter}/{e.Line}:{e.Station}")) + "}";
+        return $"mode={s.Mode} menuCount={s.MenuCount} sel={s.Sel} lineSel={s.LineSel} inStations={s.InStations} " +
+               $"lineMemory={lines} stationMemory={stations} chapter={s.ChapterId} lastBackAt={s.LastBackAt} " +
+               $"pending={s.TeleportPending} pendingFar={s.TeleportPendingFar} choice={s.TeleportChoice} " +
+               $"landmark={s.LandmarkLock} enemy={s.EnemyLock} interact={s.InteractLock} story={s.StoryLock} lastLock={s.LastLock}";
+    }
 
     static string RouteText(RouteCallDto c)
         => $"{c.Kind} name={c.Name} owner={c.Owner} matched={c.Matched} wasFollowing={c.WasFollowing} " +

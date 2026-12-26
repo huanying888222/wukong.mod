@@ -5,6 +5,7 @@ namespace WkAccess.BM
     public static class GameState
     {
         public static bool IsTutorialMap => NavTestState.Tutorial;
+        public static bool IsInGame => true;
         public static string CurrentMapName => NavTestState.CurrentMapName;
         public static int CurrentLevelId => NavTestState.CurrentLevelId;
         public static int CurrentChapter => NavTestState.CurrentChapterEvent;

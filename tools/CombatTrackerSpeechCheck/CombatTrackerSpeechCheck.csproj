@@ -19,6 +19,7 @@
     <Compile Include="$(ModRoot)\A11y\BannerHold.cs" Link="ModSources\BannerHold.cs" />
     <Compile Include="$(ModRoot)\A11y\SpeechRouter.cs" Link="ModSources\SpeechRouter.cs" />
     <Compile Include="$(ModRoot)\BM\Battle\CombatTracker.cs" Link="ModSources\CombatTracker.cs" />
+    <Compile Include="$(ModRoot)\BM\Battle\BossDistance.cs" Link="ModSources\BossDistance.cs" />
   </ItemGroup>
 
   <ItemGroup>

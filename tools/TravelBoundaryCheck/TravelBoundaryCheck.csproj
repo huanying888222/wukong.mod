@@ -29,6 +29,14 @@
     <Compile Include="$(ModRoot)\A11yMod\AutoPath.cs" Link="Linked\AutoPath.cs" />
     <Compile Include="$(ModRoot)\A11yMod\Features\Travel\TravelAutoPathPolicy.cs" Link="Linked\TravelAutoPathPolicy.cs" />
     <Compile Include="$(ModRoot)\A11y\FailureLog.cs" Link="Linked\FailureLog.cs" />
+    <Compile Include="$(ModRoot)\A11y\Runtime\MonotonicClock.cs" Link="Linked\MonotonicClock.cs" />
+    <!-- AD659-61：NavMenu 新增的锁身份/落点/执行生产源；只补新增文件链接，不改旧场景或断言。 -->
+    <Compile Include="$(ModRoot)\BM\Navigation\ScanLandingGeometry.cs" Link="Linked\ScanLandingGeometry.cs" />
+    <Compile Include="$(ModRoot)\BM\Navigation\ScanTeleportIdentity.cs" Link="Linked\ScanTeleportIdentity.cs" />
+    <Compile Include="$(ModRoot)\BM\Navigation\ScanTeleportLanding.cs" Link="Linked\ScanTeleportLanding.cs" />
+    <Compile Include="$(ModRoot)\BM\Navigation\ScanTeleport.cs" Link="Linked\ScanTeleport.cs" />
+    <Compile Include="$(ModRoot)\BM\Navigation\TeleportHelper.Scan.cs" Link="Linked\TeleportHelper.Scan.cs" />
+    <Compile Include="$(ModRoot)\BM\Navigation\NavMenu.ScanTeleport.cs" Link="Linked\NavMenu.ScanTeleport.cs" />
   </ItemGroup>
 
   <ItemGroup>
@@ -38,4 +46,7 @@
     <Compile Remove="Tests\**\*.cs" />
   </ItemGroup>
 
+  <ItemGroup>
+    <Compile Include="$(ModRoot)\A11yMod\BindingHold.cs" Link="Joint\BindingHold.cs" />
+  </ItemGroup>
 </Project>

@@ -611,12 +611,22 @@ public static partial class TravelScenarios
     {
         Common.ModDir = Program.FindRepoRoot();
         BuildInfo.ModName = "csharp/WkAccess";
+        const int expectedRaw = 287;
+        const int expectedLoaded = expectedRaw - 1; // 红孩儿 → 夜叉王的起终点坐标相同。
+        var file = Path.Combine(Common.ModDir, BuildInfo.ModName, "bundled-paths.json");
+        using var json = System.Text.Json.JsonDocument.Parse(File.ReadAllText(file));
+        int raw = json.RootElement.GetArrayLength();
+        Check(raw == expectedRaw, $"正式路线库应有 {expectedRaw} 条原始记录，实际 {raw}");
+
         RouteFollower.LoadBundledPaths();
-        int count = RouteFollower.BundledPaths.Count;
-        Note(result, $"真实 BundledPathReader 载入路线={count}（原始库 286，已知同坐标跳过 1）");
-        Check(count == 285, $"正式路线库应载入 285 条，实际 {count}");
+        var first = RouteFollower.BundledPaths.ToArray();
+        Note(result, $"原始库 {raw} 条，真实 BundledPathReader 载入 {first.Length} 条，跳过 {raw - first.Length} 条");
+        Check(first.Length == expectedLoaded, $"正式路线库应载入 {expectedLoaded} 条，实际 {first.Length}");
+
         RouteFollower.LoadBundledPaths();
-        Check(RouteFollower.BundledPaths.Count == 285, "重复加载不应清空或重复登记");
-        Note(result, "重复 LoadBundledPaths 后仍为 285 条");
+        var second = RouteFollower.BundledPaths;
+        Check(second.Count == expectedLoaded, $"重复加载后应有 {expectedLoaded} 条，实际 {second.Count}");
+        Check(first.SequenceEqual(second), "重复加载不应替换路线对象或改变顺序");
+        Note(result, $"重复 LoadBundledPaths 后仍为 {second.Count} 条，路线对象和顺序均未变");
     }
 }

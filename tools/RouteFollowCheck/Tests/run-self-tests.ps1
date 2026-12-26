@@ -36,7 +36,7 @@ $formalNavFiles = @(
 $stageExpectation = if ($Stage -eq 'second') {
     [pscustomobject]@{ Total = 201; Pass = 194; Suspicion = 3; Pressure = 4; Exit = 3 }
 } else {
-    [pscustomobject]@{ Total = 246; Pass = 242; Suspicion = 0; Pressure = 4; Exit = 0 }
+    [pscustomobject]@{ Total = 254; Pass = 250; Suspicion = 0; Pressure = 4; Exit = 0 }
 }
 
 function Write-Utf8([string]$Path, [string]$Text, [bool]$Bom = $false) {
@@ -440,7 +440,7 @@ try {
     $missingJson = Read-Json $emptyResult
     Require-Check '缺少输入写入工具错误' (($missingJson.ToolErrors.Count -gt 0) -and ($missingJson.Outcome -eq '工具/证据不全')) $missingJson.Outcome
 
-    $fakeRoot = Join-Path $verifyDir 'fake-manifest-root'
+    $fakeRoot = Join-Path $verifyDir 'fm' # 短目录名，避免深层验收副本触及 Windows PowerShell 路径上限。
     $fakeNav = Join-Path $fakeRoot 'csharp\WkAccess\BM\Navigation'
     $fakeManifestDir = Join-Path $fakeRoot 'tools\RouteFollowCheck\Scenarios'
     New-Item -ItemType Directory -Path $fakeNav -Force | Out-Null
@@ -558,7 +558,7 @@ try {
         @{ Id = '12'; Name = '距内置末点 300 整也放行'; File = 'csharp\WkAccess\BM\Navigation\RouteFollower.Arrival.cs'; Target = 'C2.7';
            Old = 'endPlanCm < CacheArriveEndCm'; New = 'endPlanCm <= CacheArriveEndCm' },
         @{ Id = '13'; Name = '角色为空时恢复用默认坐标'; File = 'csharp\WkAccess\BM\Navigation\RouteFollower.cs'; Target = 'A1.7';
-           Regex = '(?s)                if \(!hasPos\)\r?\n                \{\r?\n                    FailureLog\.ReportCode\([\s\S]*?\r?\n                    return;\r?\n                \}\r?\n                FailureLog\.Recover\("导航", "路线跟随", "读取玩家", "已重新读到角色"\);';
+           Regex = '(?s)                if \(!hasPos\)\r?\n                \{\r?\n                    session\.Landing\.InterruptGroundContact\(\);\r?\n                    FailureLog\.ReportCode\("导航", "路线跟随", "读取玩家", "missing-player",\r?\n[^\r\n]*\r?\n                    return;\r?\n                \}\r?\n                FailureLog\.Recover\("导航", "路线跟随", "读取玩家", "已重新读到角色"\);';
            New = '                // [故障注入 13] 删除 hasPos 检查，恢复默认坐标参与导航' },
         @{ Id = '14'; Name = '把真实原点误当无效位置'; File = 'csharp\WkAccess\BM\Navigation\RouteFollower.cs'; Target = 'A1.10';
            Regex = 'if \(!hasPos\)(\r?\n\s*\{)';
@@ -580,8 +580,8 @@ try {
         @{ Id = '20'; Name = '起步计算中换目标仍共用旧身份'; File = 'csharp\WkAccess\BM\Navigation\RouteFollower.State.cs'; Target = 'E5.9';
            Old = 'if (_stop || _session?.Starting == true)'; New = 'if (_stop)' },
         @{ Id = '21'; Name = '未取到角色就清除剧情暂停'; File = 'csharp\WkAccess\BM\Navigation\RouteFollower.cs'; Target = 'E5.2';
-           Regex = '(?s)                if \(!hasPos\)\r?\n                \{\r?\n                    FailureLog\.ReportCode\([\s\S]*?\r?\n                    return;\r?\n                \}\r?\n                FailureLog\.Recover\("导航", "路线跟随", "读取玩家", "已重新读到角色"\);';
-           New = '                if (!hasPos) { _cgPaused = false; return; }   // [故障注入 21]' },
+           Old = '                    session.Landing.InterruptGroundContact();';
+           New = '                    _cgPaused = false; session.Landing.InterruptGroundContact();   // [故障注入 21]' },
         @{ Id = '22'; Name = '角色消失仍使用默认朝向'; File = 'csharp\WkAccess\BM\Navigation\RouteFollower.cs'; Target = 'E5.4';
            Old = 'if (!hasHeading) return;'; New = 'if (!hasHeading) yaw = 0;' },
         @{ Id = '23'; Name = '剧情恢复覆盖玩家的主动请求'; File = 'csharp\WkAccess\BM\Navigation\RouteFollower.State.cs'; Target = 'E5.28';

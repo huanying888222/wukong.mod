@@ -38,34 +38,8 @@ namespace WkAccess.BM.UI;
 /// 原先还有"战斗静默（CombatGate）照旧，两者互不影响"这一句——**2026-10-07 按盲人玩家反馈，
 /// 战斗那道静默已整段撤掉**（战斗中导航/声呐照常），现在导航只剩 CG 这一道闸。
 ///
-/// 播报（2026-10-17 定稿，2026-11-04 夜间改口径）：**只有游戏表认作"剧情过场"的才播「进入剧情CG」**，
-/// 判据是游戏自己的过场表 <c>FUStMovieSequenceDesc.SequenceType == StorySequence</c>（见 <see cref="OnMovieBegin"/>）；
-/// 土地庙上香、打坐、NPC 那类交互演出（<c>InteractorSequence</c>）一律不播——**不用维护任何 id 清单**。
-/// 2026-10-13 那次"整条撤掉"是当时的权宜之计（与击败横幅 16 毫秒撞车，见 <see cref="OnMovieBegin"/>）；
-/// 现在撞车由 <see cref="BannerHold"/> 的"横幅占用闸"从根上解决，所以这句恢复播报。
-///
-/// <para><b>2026-11-04 夜间改口径（用户原话「打 boss 都不念进入剧情CG」）</b>：
-/// ① 打 boss 的**中段/收尾**过场不念——判据是过场表里 QA 写的中文备注
-///    <c>FUStMovieSequenceDesc.SeqDesc</c>：转阶段（13 条，"一场 boss 战每掉一截血念一声"的根源：
-///    实机 21:48–22:24 百眼魔君那 8 次 seq=40104151 全是它）、变身（红孩儿 → 夜叉王）、变熊（黑风二阶段）、
-///    击破◯◯（击破靡道人、击破晦月魔君）、战胜◯◯、击败◯◯、阵亡；备注空着的再看资产名
-///    （<c>MovieGraphPath</c> 含 <c>_die</c> / <c>_dead</c> / <c>battlewin</c>）。
-///    **不用维护 id 清单**，判据是表里的数据。
-/// ② 剩下的过场（章节开场、取经物、交任务那类）改**排队式开口**（<c>interrupt: false</c>）：
-///    成就句、章节卡这类长句正在念时不会被掐断，最多把这句挤后一两秒。
-///    这一条同时也挡住了"成就播报被『进入剧情CG』打断"（用户 11-04 报的问题）——根因就是本句原来是抢断式。</para>
-///
-/// <para><b>2026-11-06 夜间：把"开战前那一拍"要回来</b>（用户口径：「刚进入 boss 战斗前的那个剧情 CG
-/// 播报还是要有的，不然盲人玩家不知道到底找到了 boss 没有，过场剧情和结束剧情那些播报可以不要」）。
-/// 11-04 那刀切得太宽——「◯◯进战」「◯◯入场」跟"转阶段/击破"一起被静音，玩家走到 boss 跟前一声不出。
-/// 现在按备注把 79 条拆成两半：<b>进战 36 + 入场 5 = 41 条恢复播报</b>（开场那一拍），
-/// <b>转阶段 13 + 变身 1 + 变熊 1 + 击破 2 + 击败 8 + 战胜 14 + 阵亡 1 = 41 条继续静音</b>（中段/收尾）。
-/// 实机证据：王灵官 16:19:51「王灵官_进战」CG → 16:20:03 才「进入战斗」；红孩儿 02:02:24「红孩儿进战」
-/// → 02:02:39 才进战——这两个都是"人走到 boss 面前、开打之前"那一拍，正是用户要的信号。
-/// 5 条「入场」里 4 条同理（杨戬战/毒敌大王/晦月魔君/土地公），**只有「黑风入场变熊」是二阶段变身**，
-/// 被「变熊」二字挡住；顺带「变身夜叉王」也静音了（原先它会在一场战斗中段念一声）。
-/// 唯一已知误念：「杨戬开法相四天王进战」（法相第二阶段开场）一场多一句，先留着——
-/// 要收掉得加"已在战斗中就不念"的闸，这一轮没加（怕"走到 boss 跟前时还在打小怪"把真开场也吞了）。</para>
+/// 剧情提示音由 StoryEvents 根据故事影片与操作权变化决定。交互演出不触发提示音。
+/// 已确认播放的剧情媒体也会使导航和战斗追踪静默。
 ///
 /// <para><b>2026-12-04：地名卡不算 CG</b>（用户要求「把地名卡排除出进剧情cg的判定」）。
 /// 过场表里 30 条剧情过场的资产名带 <c>name</c>（<c>CMG_hys_name_dzg</c>＝丹灶谷、<c>CMG_HFM02_Name_HFL</c>＝黄风岭…），
@@ -98,8 +72,19 @@ namespace WkAccess.BM.UI;
 /// </summary>
 public static class CgSpeaker
 {
-    /// <summary>CG 进行中（volatile：导航跟随线程只读）。</summary>
-    public static volatile bool IsInCg;
+    static volatile bool movieActive;
+
+    /// <summary>CG 进行中（volatile：导航跟随线程只读）。原生电影段或已确认实际播放的媒体页都算。</summary>
+    public static bool IsInCg => movieActive || StoryEvents.MediaActive;
+    internal static bool MovieActive => movieActive;
+    internal static int CameraSequence
+    {
+        get { try { return _events?.Evt_QueryPlayingSequenceID?.Invoke() ?? 0; } catch { return 0; } }
+    }
+    internal static bool CameraReleased
+    {
+        get { try { return _events?.Evt_QueryIsPlayingCameraMovie?.Invoke() == false; } catch { return false; } }
+    }
 
     /// <summary>单段 CG 超时（毫秒）：超过就强制复位，只写日志不播报。
     /// 2026-09-18 由 5 分钟放宽到 10 分钟——实机量到火焰山土地那段过场是 5 分 24 秒
@@ -161,6 +146,7 @@ public static class CgSpeaker
                 if (now - _lastRebindLogMs > 5000) { _lastRebindLogMs = now; A11yLog.Info("[Cg] 电影事件集已更换（换图/新世界），退订旧集合并重新订阅"); }
                 else A11yLog.Debug("[Cg] 电影事件集已更换，重新订阅");
                 Unbind();
+                Reset("电影事件集替换");
             }
             _onBegin = OnMovieBegin;
             _onEnd = OnMovieEnd;
@@ -170,6 +156,7 @@ public static class CgSpeaker
             col.Evt_TerminateAllMovies += _onTerminateAll;
             _events = col;
             _subscribed = true;
+            StoryEvents.Recheck();
             A11yLog.Info("[Cg] ✅ 电影事件订阅完成（电影实例状态机：开始=NotifyMovieBegin / 结束=NotifyMovieEnd / 全部终止）");
         }
         catch (Exception ex)
@@ -218,41 +205,10 @@ public static class CgSpeaker
         Reset("mod 卸载");
     }
 
-    /// <summary>CG 开始：记账 + 日志 + **按游戏表决定播不播**。
-    /// 来源 = MovieInstance/MovieState_Idle.Enter（电影实例真的开始播那一步）。
-    ///
-    /// <para><b>播报判据（2026-10-17 定稿，用户要求：土地庙上香不播、其他游戏剧情要播）</b>：
-    /// 查游戏自己的过场表 <c>BGW_GameDB.GetMovieSequenceDesc(sequenceId).SequenceType</c>，
-    /// 只有 <c>BtlB1.ESequenceType.StorySequence</c> 才播「进入剧情CG」。这是**表里的数据**，
-    /// 不是按 id 段猜、也不是按时间窗猜：
-    /// · 土地庙上香那批是 <c>InteractorSequence</c>——seq 由 <c>BUIARebirthPoint</c> 自己造：
-    ///   <c>关卡Id × 1000000 + (0 首次 / 1 之后)</c>（反编译实锤），表里对应资源是
-    ///   <c>…/Sequence/RebirthPoint/…CMG_*_RebirthPoint_0000_00/01</c>；实机日志对得上：
-    ///   05:41:12「土地庙，上香」→ seq=20000000/20000001（表里类型=2）。
-    /// · 剧情过场是 <c>StorySequence</c>：同一份日志里 05:39:49「黄风庙井，跳入」→ seq=20220056
-    ///   （表里类型=1，描述「龙在渊-入井见虎」）；拨浪鼓那段 seq=20220057（描述「龙在渊-小孩跳井」）同理。
-    /// 枚举值来自游戏程序集元数据：<c>BtlB1.ESequenceType { None=0, StorySequence=1, InteractorSequence=2 }</c>。
-    /// 全表 476 条里类型2 共 47 条，清一色是复活点/土地庙那类；剧情过场 420 条都是类型1。</para>
-    ///
-    /// <para><b>为什么 2026-10-13 撤过、现在又加回来</b>：那次击杀百眼魔君时本句与击败横幅
-    /// （<c>DefeatBannerSpeaker</c>）相隔 <b>16 毫秒</b>、两个抢断式撞在同一拍必丢一句，实机结果
-    /// 是横幅那句话一个字都没出来。当时的处置是把这一句整条撤掉——只治了一个症状。
-    /// 2026-10-17 起横幅有了自己的"占用闸"（<see cref="BannerHold"/>）：横幅开口期间任何播报
-    /// （包括本句）都被压住、念完再补念，所以这句可以放心恢复，不需要再为它开特例。</para>
-    ///
-    /// <para><b>2026-11-04 夜间的两条追加</b>（用户原话「打 boss 都不念进入剧情CG」）：
-    /// ① 备注/资产名认出是"打 boss 的中段/收尾过场"→ 整句不念（判据见 <see cref="MidFightSceneReason"/>）；
-    /// ② 其余过场改成**排队式**开口，不再抢断正在念的成就句/章节卡（本句原来 `interrupt: true`，
-    ///    boss 战里每段过场一响就把别人的长句剪断，用户 11-04 报的"成就播报被进入剧情CG打断"就是它）。</para>
-    ///
-    /// <para><b>2026-11-06 夜间</b>：把"进战 36 + 入场 5"这 41 条开场过场从静音里放回来
-    /// （判据见 <see cref="FightIntroWord"/>）——只有它们能让玩家知道"找到 boss 了"；转阶段/变身/收尾照旧静音。</para>
-    ///
-    /// <para>CG 状态判定、导航静默、声呐挂起、超时复位等一切照旧，本方法只改"播不播、怎么播"。</para></summary>
+    /// <summary>按电影实例维护导航与战斗状态，将剧情片段身份交给 StoryEvents。</summary>
     static void OnMovieBegin(int sequenceId, int movieId)
     {
         // 2026-12-04：地名卡（见 IsNameCard）**先判掉**——它不是过场，既不记账（不挂导航/声呐），也不播报。
-        // 必须放在记账之前：这类只来开始、永远等不到结束，记了账就要等 10 分钟超时才自愈。
         var info = DescOf(sequenceId);
         if (IsNameCard(info.Path))
         {
@@ -261,59 +217,34 @@ public static class CgSpeaker
             return;
         }
 
-        bool first;
+        bool added, first;
         int activeCount;
         lock (Sync)
         {
-            _active.Add(PairKey(sequenceId, movieId));
+            added = _active.Add(PairKey(sequenceId, movieId));
             activeCount = _active.Count;
-            _lastBeginTick = (long)Environment.TickCount;
-            _warnedLong = false;
-            first = activeCount == 1;   // 之前没有别的 CG 在放 → 这是第一段（只影响日志怎么写）
-            IsInCg = true;
+            if (added)
+            {
+                _lastBeginTick = (long)Environment.TickCount;
+                _warnedLong = false;
+                movieActive = true;
+            }
+            first = activeCount == 1;
         }
+        if (!added)
+        {
+            A11yLog.Debug($"[Cg] 重复的电影开始通知被忽略（seq={sequenceId}, movie={movieId}）");
+            return;
+        }
+
+        // 只有游戏表认定的原生 StorySequence 才进入连续接管判定；表演、演出、地名卡都不进。
+        // 不再按备注或资产名筛掉 Boss 开场/转阶段：新提示音由真实接管与交还决定，不是旧播报文案。
+        bool story = info.Kind == BtlB1.ESequenceType.StorySequence;
+        StoryEvents.MovieOpened(sequenceId, movieId, story);
+        if (first) NotifyCombatTracker(true);
         if (!first)
-        {
             A11yLog.Info($"[Cg] 又一段 CG 开始（seq={sequenceId}, movie={movieId}，当前 {activeCount} 段在放）");
-            return;
-        }
-
-        // 2026-12-05：CG 一开头就通知「战斗追踪」闭嘴（用户要求：别在过场里念 Boss 方位）。
-        // **只在这一处跳变时通知一次**，不是每拍查状态——本类只认电影实例的事件（见类注释）。
-        NotifyCombatTracker(true);
-
-        // 播不播由游戏表说了算（见方法注释）。查不到表（理论上不会：MovieInstance.Create 拿不到
-        // 表就不会建实例、也就不会发这个事件）时按"不播"处理，只留一行日志说明，绝不猜。
-        if (info.Kind != BtlB1.ESequenceType.StorySequence)
-        {
-            A11yLog.Info($"[Cg] 进入剧情CG（seq={sequenceId}, movie={movieId}，"
-                         + $"表里类型={(info.Kind == null ? "查不到" : info.Kind.ToString())}）→ 不播报");
-            return;
-        }
-
-        string head = $"[Cg] 进入剧情CG（seq={sequenceId}, movie={movieId}，备注=「{Short(info.Note)}」";
-
-        // 2026-11-06 夜间：只有"打 boss 的中段/收尾"过场不念（转阶段/变身/变熊/击破/击败/战胜/阵亡）。
-        string why = MidFightSceneReason(info.Note, info.Path);
-        if (why.Length > 0)
-        {
-            A11yLog.Info($"{head}，{why} → 打 boss 的中段/收尾过场，不播报）");
-            return;
-        }
-
-        // 2026-11-06 夜间：进战/入场 = 开打之前那一拍，**必须念**——盲人玩家靠它知道"找到 boss 了"。
-        string intro = FightIntroWord(info.Note);
-        if (intro.Length > 0)
-        {
-            A11yLog.Info($"{head}，备注含「{intro}」 → 打 boss 的开场过场，播报（找到了 boss））");
-        }
-        else
-        {
-            // 其余过场照念，但走排队式：绝不掐断正在念的成就句/章节卡（最多被挤后一两秒）。
-            A11yLog.Info($"{head}，非 boss 战过场）→ 播报（排队式，不抢断）");
-        }
-        try { A11yTolk.Speak("进入剧情CG", interrupt: false); }
-        catch (Exception ex) { A11yLog.Warning($"[Cg] 播报异常: {ex.Message}"); }
+        A11yLog.Info($"[Cg] begin seq={sequenceId} movie={movieId} story={story} active={activeCount}");
     }
 
     /// <summary>这句 seq 的过场表记录（一次取回类型/备注/资产名；查不到或异常只留日志、按"不播"处理）。</summary>
@@ -362,75 +293,7 @@ public static class CgSpeaker
         return s.TrimEnd('\'');
     }
 
-    /// <summary><b>打 boss 的中段/收尾过场</b>判据（2026-11-04 晚间立，2026-11-06 夜间收窄）。
-    ///
-    /// <para>主判据 = 表里 QA 写的中文备注 <c>SeqDesc</c>：<c>转阶段</c>（13 条，一场战斗能念好几遍的那类）、
-    /// <c>变身</c>（红孩儿 → 夜叉王）、<c>变熊</c>（黑风大王二阶段）、<c>击破</c>（2）、<c>击败</c>（8）、
-    /// <c>战胜</c>（14）、<c>阵亡</c>（1）。实机两场对得上：
-    /// 21:25:56 的 seq=80005030 备注「击破晦月魔君」、20:46:39 的 seq=80004030 备注「击破靡道人」。</para>
-    ///
-    /// <para>2026-11-06 夜间把 <c>进战</c> / <c>入场</c> 从这张表里**拿掉**（那两类是开打之前，
-    /// 见 <see cref="FightIntroWord"/>）；同时补进 <c>变身</c> / <c>变熊</c>——原先「变身夜叉王」那种
-    /// 战斗中段的变身 CG 会念一声（旧表只认"转阶段"三个字，漏了它）。</para>
-    ///
-    /// <para>兜底 = 资产名 <c>MovieGraphPath</c>（备注有空着的，如实测
-    /// <c>CMG_pw_fenghu_battlewin_repeat</c>）含 <c>_die</c> / <c>_dead</c> / <c>battlewin</c>。</para>
-    ///
-    /// <para>返回非空串 = 是中段/收尾过场，串里写"哪条判据中的"（只进日志）。**不维护 id 清单**，
-    /// 判据就是游戏表自己的数据；表里没写的过场照常念，最坏只是多听一句，不会剪断别人的话。</para></summary>
-    static string MidFightSceneReason(string note, string? graphPath)
-    {
-        if (!string.IsNullOrEmpty(note))
-        {
-            foreach (string w in MidFightSceneWords)
-                if (note.IndexOf(w, StringComparison.Ordinal) >= 0) return $"备注含「{w}」";
-        }
-        if (!string.IsNullOrEmpty(graphPath))
-        {
-            foreach (string t in MidFightScenePathTokens)
-                if (graphPath!.IndexOf(t, StringComparison.OrdinalIgnoreCase) >= 0) return $"资产名含「{t}」";
-        }
-        return "";
-    }
-
-    /// <summary>备注里的"打 boss 的中段/收尾"字样（表里就是这套 QA 用词，见 <see cref="MidFightSceneReason"/>）。
-    /// 顺序无关：<c>变身</c>/<c>变熊</c> 与 <c>入场</c> 同时出现的只有「黑风入场变熊」，先判中段即静音。</summary>
-    static readonly string[] MidFightSceneWords = { "转阶段", "变身", "变熊", "击破", "击败", "战胜", "阵亡" };
-
-    /// <summary><b>打 boss 的开场过场</b>判据（2026-11-06 夜间，用户口径：「刚进入 boss 战斗前的那个剧情 CG
-    /// 播报还是要有的，不然盲人玩家不知道到底找到了 boss 没有」）。
-    ///
-    /// <para>表里就两类：<c>◯◯进战</c> 36 条（广智进战 / 灵虚子进战 / 红孩儿进战 / 王灵官_进战 …）、
-    /// <c>◯◯入场</c> 5 条（杨戬战入场 / 土地公入场 / 毒敌大王入场 / 晦月魔君入场 / 黑风入场变熊）。
-    /// 实机日志对得上：王灵官 16:19:51 进战 CG → 16:20:03 才「进入战斗」；红孩儿 02:02:24 进战 CG
-    /// → 02:02:39 才进战——都是"人走到 boss 面前、开打之前"那一拍。</para>
-    ///
-    /// <para>「黑风入场变熊」虽是"入场"，却发生在黑风大王二阶段变身时——它先被
-    /// <see cref="MidFightSceneReason"/> 的「变熊」挡掉，走不到这里，所以不必单独列外。</para>
-    ///
-    /// <para>返回命中的字样（只进日志）；返回空 = 不是开场过场。</para></summary>
-    static string FightIntroWord(string note)
-    {
-        if (string.IsNullOrEmpty(note)) return "";
-        foreach (string w in FightIntroWords)
-            if (note.IndexOf(w, StringComparison.Ordinal) >= 0) return w;
-        return "";
-    }
-
-    /// <summary>开场过场的备注字样（见 <see cref="FightIntroWord"/>）。</summary>
-    static readonly string[] FightIntroWords = { "进战", "入场" };
-
-    /// <summary>备注空着时的兜底：资产名里的战斗收尾字样。</summary>
-    static readonly string[] MidFightScenePathTokens = { "_die", "_dead", "battlewin" };
-
-    /// <summary>日志里截短备注（表里个别备注很长，一行日志装不下）。</summary>
-    static string Short(string? s, int n = 24)
-        => string.IsNullOrEmpty(s) ? "无" : (s!.Length > n ? s.Substring(0, n) + "…" : s);
-
-    /// <summary>CG 结束：不播报（用户要求），只在最后一段退出时解除导航静默。
-    /// 来源 = MovieInstance/MovieState_Finished.Enter（参数顺序与开始事件一致）。
-    /// 没收到过开始事件的"野结束"不改状态，只记一行日志；地名卡（见 <see cref="IsNameCard"/>）
-    /// 本来就不记账，它的结束单独说清楚，别混成"野结束"。</summary>
+    /// <summary>只移除已登记的实例。结束音等待游戏明确交还操作权。</summary>
     static void OnMovieEnd(int sequenceId, int movieId)
     {
         bool known, last, leftCg;
@@ -440,9 +303,10 @@ public static class CgSpeaker
             known = _active.Remove(PairKey(sequenceId, movieId));
             activeCount = _active.Count;
             last = activeCount == 0;
-            leftCg = last && IsInCg;      // 只有"真从 CG 里退出来"这一下才要通知（野结束不算）
-            if (activeCount == 0) { IsInCg = false; _warnedLong = false; }
+            leftCg = last && movieActive;      // 只有"真从 CG 里退出来"这一下才要通知（野结束不算）
+            if (activeCount == 0) { movieActive = false; _warnedLong = false; }
         }
+        if (known) StoryEvents.MovieClosed(sequenceId, movieId);
         if (leftCg) NotifyCombatTracker(false);
         if (!known)
         {
@@ -463,8 +327,10 @@ public static class CgSpeaker
     {
         int was;
         bool leftCg;
-        lock (Sync) { was = _active.Count; leftCg = IsInCg; _active.Clear(); IsInCg = false; _lastBeginTick = 0; _warnedLong = false; }
+        lock (Sync) { was = _active.Count; leftCg = movieActive; _active.Clear(); movieActive = false; _lastBeginTick = 0; _warnedLong = false; }
         if (leftCg) NotifyCombatTracker(false);
+        StoryEvents.Reset();
+        NotifyCombatTracker(false);
         if (was > 0) A11yLog.Info($"[Cg] 电影全部终止（原有 {was} 段 CG），CG 状态清零");
     }
 
@@ -473,8 +339,10 @@ public static class CgSpeaker
     {
         int was;
         bool leftCg;
-        lock (Sync) { was = _active.Count; leftCg = IsInCg; _active.Clear(); IsInCg = false; _lastBeginTick = 0; _warnedLong = false; }
+        lock (Sync) { was = _active.Count; leftCg = movieActive; _active.Clear(); movieActive = false; _lastBeginTick = 0; _warnedLong = false; }
         if (leftCg) NotifyCombatTracker(false);
+        StoryEvents.Reset();
+        NotifyCombatTracker(false);
         if (was > 0) A11yLog.Info($"[Cg] CG 状态复位（{reason}，原有 {was} 段）");
     }
 
@@ -484,8 +352,17 @@ public static class CgSpeaker
     /// <b>没有任何轮询</b>（状态由电影实例自己的事件维护，见类注释）。</summary>
     static void NotifyCombatTracker(bool inCg)
     {
-        try { CombatTracker.SetCgMuted(inCg); }
+        try { CombatTracker.SetCgMuted(IsInCg); }
         catch (Exception ex) { A11yLog.Warning($"[Cg] 通知战斗追踪失败: {ex.Message}"); }
+    }
+
+    /// <summary>媒体真正播放/结束或整轮复位后，用同一部状态机刷新现有战斗追踪静默旗。</summary>
+    internal static void RefreshCombatMute() => NotifyCombatTracker(IsInCg);
+
+    // Some graphs hand control back while a camera-less tail is still running.
+    internal static void GiveBack(int sequenceId, int movieId)
+    {
+        if (CameraReleased && StoryEvents.IsStory(sequenceId, movieId)) OnMovieEnd(sequenceId, movieId);
     }
 
     /// <summary>超时兜底（SceneMonitor.OnTick 每轮调用，内部节流）：万一结束事件没来，
@@ -495,7 +372,7 @@ public static class CgSpeaker
         long now = (long)Environment.TickCount;
         if (now - _lastPollMs < PollIntervalMs) return;
         _lastPollMs = now;
-        if (!IsInCg) return;
+        if (!movieActive) return;
         long begin;
         bool warned;
         lock (Sync) { begin = _lastBeginTick; warned = _warnedLong; }

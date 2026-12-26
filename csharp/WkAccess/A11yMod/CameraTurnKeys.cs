@@ -192,6 +192,7 @@ internal static class CameraTurnKeys
     public static void SetEnabled(bool on)
     {
         Enabled = on;
+        if (!on) BindingHold.Revalidate();   // 正替玩家按着的方向归属立即撤回；下一拍不再加镜头输入
         A11yLog.Info($"[镜头键] 方向键转镜头：{(on ? "开" : "关")}");
     }
 
@@ -296,10 +297,36 @@ internal static class CameraTurnKeys
 
     static int _session;
 
+    const string CameraLeftId = "kb.camera.left";
+    const string CameraRightId = "kb.camera.right";
+    const string CameraUpId = "kb.camera.up";
+    const string CameraDownId = "kb.camera.down";
+
+    /// <summary>绑定按下时复核；开始失败（开关/菜单/失焦/无资格）不记账，也不伪造开始。</summary>
+    static bool TryStartManualHold(string id)
+        => _running && Enabled && Allowed(out _, CameraUser.Arrows);
+
+    /// <summary>已开始后的闸门复核；开关关闭、输入页/菜单、失焦或战斗主界面离开都立刻释放。</summary>
+    static bool CanStayManualHold(string id)
+        => _running && Enabled && Allowed(out _, CameraUser.Arrows);
+
+    /// <summary>一笔旧归属终止；同一动作仍被另一设备按住时不结账，全部释放才收尾一次。</summary>
+    static void StopManualHold(string id)
+    {
+        if (!BindingHold.AnyHeld(CameraLeftId, CameraRightId, CameraUpId, CameraDownId)) EndBurst();
+    }
+
+    static void RegisterManualHolds()
+    {
+        foreach (var id in new[] { CameraLeftId, CameraRightId, CameraUpId, CameraDownId })
+            BindingHold.Register(id, () => TryStartManualHold(id), () => CanStayManualHold(id), () => StopManualHold(id));
+    }
+
     public static void Start()
     {
         if (_running) return;
         _running = true;
+        RegisterManualHolds();
         _burst = false;
         _noControllerWarned = false;
         _noRecenterWarned = false;
@@ -323,6 +350,8 @@ internal static class CameraTurnKeys
 
     public static void Stop()
     {
+        BindingHold.CancelActions(CameraLeftId, CameraRightId, CameraUpId, CameraDownId);
+        foreach (var id in new[] { CameraLeftId, CameraRightId, CameraUpId, CameraDownId }) BindingHold.Unregister(id);
         _running = false;
         global::WkAccess.BM.Features.Control.ControlLockAttemptToken.Shared.Cancel();
         GameFrameTick.Unregister(_tickEntry);   // 2026-10-12 §4.1：从每帧泵上摘掉
@@ -669,12 +698,14 @@ internal static class CameraTurnKeys
         if (!_running) return;
         try
         {
+            // 继续沿用已有 30ms 游戏帧泵；只复核“已经开始了的”持续归属，空闲零开销，不新起轮询。
+            if (BindingHold.IsStarted) BindingHold.Revalidate();
             // 没按键、也没有没结账的一轮、也没在自动转向/视角回中/等一个延时动作 → 这一拍什么都不做：
             // 过闸要拷一份可见页面快照（GameState.VisiblePages 内部 ToArray + 锁），
             // 空转会把游戏线程的页面锁白抢 33 次/秒（同 MouseHoldKeys 的省法）。
             // 2026-10-24：自动转视角接管期间也要每拍跑（信标不动、没人按键时它才是主角）。
             // <see cref="AutoPath.Armed"/> 只读几个 bool，没导航时一眼就过，不会白拷页面清单。
-            if (AnyArrowDown() || _burst || _seekTarget != null || _recenter || _afterAction != null
+            if (AnyArrowDown() || BindingHold.AnyActive || _burst || _seekTarget != null || _recenter || _afterAction != null
                 || AutoPath.Armed)
             {
                 // 一次性延时动作（<see cref="RunAfter"/>）：到点在这里跑一次，跑完立刻清空。
@@ -718,6 +749,14 @@ internal static class CameraTurnKeys
             // 都是一次性动作，等它们做完再回来跟信标。
             bool left = KeyDown(VK_LEFT), right = KeyDown(VK_RIGHT);
             bool up = KeyDown(VK_UP), down = KeyDown(VK_DOWN);
+            if (BindingHold.IsStarted)
+            {
+                // 改键后的唯一来源是按下时认领的归属；上面物理读值只为主副本未接线时的旧回归保留，此处一律覆盖丢弃。
+                left = BindingHold.IsHeld(CameraLeftId);
+                right = BindingHold.IsHeld(CameraRightId);
+                up = BindingHold.IsHeld(CameraUpId);
+                down = BindingHold.IsHeld(CameraDownId);
+            }
             bool manual = left || right || up || down;
             if (!manual && AutoPath.Armed && Allowed(out _, CameraUser.AutoPath))
             {
@@ -954,7 +993,9 @@ internal static class CameraTurnKeys
     }
 
     static bool AnyArrowDown()
-        => KeyDown(VK_LEFT) || KeyDown(VK_RIGHT) || KeyDown(VK_UP) || KeyDown(VK_DOWN);
+        => BindingHold.IsStarted
+            ? BindingHold.AnyHeld(CameraLeftId, CameraRightId, CameraUpId, CameraDownId)
+            : KeyDown(VK_LEFT) || KeyDown(VK_RIGHT) || KeyDown(VK_UP) || KeyDown(VK_DOWN);
 
     static bool KeyDown(int vk)
     {

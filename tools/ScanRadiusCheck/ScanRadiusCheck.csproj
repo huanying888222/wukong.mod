@@ -1,0 +1,42 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <LangVersion>latest</LangVersion>
+    <AssemblyName>ScanRadiusCheck</AssemblyName>
+    <RootNamespace>ScanRadiusCheck</RootNamespace>
+    <!-- 直接链接正式生产源码；反向变体用 /p:ModRoot=... 指向独立副本。 -->
+    <ModRoot Condition="'$(ModRoot)' == ''">$(MSBuildThisFileDirectory)..\..\csharp\WkAccess</ModRoot>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Compile Include="$(ModRoot)\BM\Navigation\ScanRadiusPolicy.cs" Link="ModSources\ScanRadiusPolicy.cs" />
+    <Compile Include="$(ModRoot)\BM\Navigation\MapBoundsProvider.cs" Link="ModSources\MapBoundsProvider.cs" />
+    <Compile Include="$(ModRoot)\BM\Navigation\EnvironmentScanner.cs" Link="ModSources\EnvironmentScanner.cs" />
+    <Compile Include="$(ModRoot)\A11yMod\ScanRadiusSettings.cs" Link="ModSources\ScanRadiusSettings.cs" />
+    <Compile Include="$(ModRoot)\A11yMod\WkConfig.cs" Link="ModSources\WkConfig.cs" />
+    <!-- run.ps1 从接线镜像精确抽取设置引擎、菜单读句的真实方法，生成到 Generated/。 -->
+    <Compile Remove="reverse-out/**/*.cs" />
+    <Compile Remove="BaselineProbe/**/*.cs" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Using Include="WkAccess.A11y" />
+    <Using Include="WkAccess.A11y.UE" />
+    <Using Include="WkAccess.A11yMod" />
+    <Using Include="WkAccess.BM" />
+    <Using Include="WkAccess.BM.Battle" />
+    <Using Include="WkAccess.BM.Navigation" />
+    <Using Include="WkAccess.BM.UI" />
+    <Using Include="WkAccess.A11yMod.Features.Control" />
+    <Using Include="WkAccess.BM.Features.Control" />
+    <Using Include="CSharpModBase" />
+    <Using Include="b1" />
+    <Using Include="System.Collections.Generic" />
+    <Using Include="System.Linq" />
+  </ItemGroup>
+
+</Project>

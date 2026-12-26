@@ -2,11 +2,11 @@ using System.Threading;
 
 namespace UnrealEngine.Runtime
 {
-    public readonly struct FVector
+    public struct FVector
     {
-        public readonly float X;
-        public readonly float Y;
-        public readonly float Z;
+        public float X;
+        public float Y;
+        public float Z;
 
         public FVector(float x, float y, float z)
         {
@@ -30,6 +30,16 @@ namespace UnrealEngine.Runtime
             Yaw = yaw;
             Roll = roll;
         }
+    }
+
+    public readonly struct FName
+    {
+        public readonly string? Text;
+        public static readonly FName None = default;
+        public FName(string? text) { Text = text; }
+        public bool Equals(FName other) => string.Equals(Text ?? "", other.Text ?? "", StringComparison.OrdinalIgnoreCase);
+        public override bool Equals(object? obj) => obj is FName other && Equals(other);
+        public override int GetHashCode() => StringComparer.OrdinalIgnoreCase.GetHashCode(Text ?? "");
     }
 
     public delegate void FSimpleDelegate();

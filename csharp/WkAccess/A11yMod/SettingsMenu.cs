@@ -65,6 +65,9 @@ public static class SettingsMenu
     static int _level;      // 0=分组，1=条目，2=明细列表，3=明细项的动作
     static int _groupIdx;
     static int _itemIdx;
+    // AD659 第 50 项最小接线：只在带 Children 的栏目内临时下钻，原平级组仍走旧路径。
+    static readonly List<SettingGroup> _groupTrail = new();
+    static readonly List<int> _trailIndex = new();
 
     // 条目缓存：只有动态组（「剧情站点」「章节宝箱概览」「打坐点概览」）是动态的（条目随当前章节变），
     // 进组时算一次，别每次按键都重建一遍 SettingDef。静态组直接用注册表里的 Items。
@@ -83,8 +86,25 @@ public static class SettingsMenu
     // 防抖时刻：**每个键各自一个**。原来六个键共用一个 _lastKeyAt，
     // 结果"按完↑马上按回车"会被当成同一次抖动吞掉（也是 2026-09-22 一起修的）。
     static int _lastUpAt, _lastDownAt, _lastLeftAt, _lastRightAt, _lastEnterAt, _lastBackAt;
+    static bool _soundHintSaid;
 
     public static bool IsOpen => _open;
+    internal static bool IsNarrationPreviewRow => _open && _level == 1
+        && CurrentItem?.Key == NarrationSettings.PreviewKey;
+    /// <summary>第41项：已进入「无障碍提示音」根的子组（导航/战斗/剧情）内；手柄接线只在此时接管导航键。</summary>
+    public static bool IsSoundMenuActive => _open && _groupTrail.Count > 0
+        && SoundMenuRuntime.IsSoundRoot(_groupTrail[_groupTrail.Count - 1]);
+    /// <summary>当前正停在第1层的提示音条目上，且该条目提供了试听出口。</summary>
+    public static bool CanPreviewSound => _open && _level == 1
+        && SoundMenuRuntime.IsSoundGroup(CurrentGroup) && CurrentItem?.PreviewAction != null;
+
+    /// <summary>V / 手柄 LT 的唯一试听入口。只在提示音子菜单的第1层生效，不切开关、不播放另一份样本。</summary>
+    public static void PreviewCurrentSound()
+    {
+        if (!CanPreviewSound) return;
+        try { CurrentItem!.PreviewAction!(); }
+        catch (Exception ex) { A11yLog.Warning($"[SettingsMenu] 提示音试听失败: {ex.GetType().Name}"); }
+    }
 
     public static void Toggle()
     {
@@ -99,7 +119,7 @@ public static class SettingsMenu
         // ReviewMode.Close() 替用户关复查，属于越权改别人的状态。现在改成"你先把复查关了"。
         if (ReviewMode.IsOpen)
         {
-            Speak("复查记录开着，先按 F3 关掉复查再开设置菜单");
+            Speak(BindingPrompts.SettingsWhileReviewOpen());
             return;
         }
         // 2026-10-04 深夜用户要求：**F3 只在战斗页面能呼出**（与 F2 剧情菜单同口径），判据见 MenuGate。
@@ -118,11 +138,14 @@ public static class SettingsMenu
         _itemIdx = 0;
         _items = null;
         _itemsGroup = null;
+        _groupTrail.Clear();
+        _trailIndex.Clear();
         _list = null;
         _listIdx = 0;
         _actionIdx = 0;
         _entries = null;
         _entryIdx = 0;
+        _soundHintSaid = false;
         A11yTolk.Suppressed = true;                  // 静音其他播报
         // 2026-09-23 留痕：以前开/关菜单不写日志，事后没法判断"某句没声"是不是被静音闸挡的
         A11yLog.Info("[SettingsMenu] 打开（静音闸 ON：除菜单自身外的播报全部静音；A11yTolk 会逐条留痕）");
@@ -132,10 +155,14 @@ public static class SettingsMenu
     public static void Close()
     {
         if (!_open) return;
+        StopSoundPreview();
         _open = false;
+        AudioDescriptionHandler.StopPreview();
         KeyCapture.Cancel();   // 关菜单顺手退出改键态（改键态不属于任何一扇门，别让它悬着）
         _entries = null;
         _entryIdx = 0;
+        _groupTrail.Clear();
+        _trailIndex.Clear();
         Speak("设置菜单关闭");
         A11yTolk.Suppressed = false;
         A11yLog.Info("[SettingsMenu] 关闭（静音闸 OFF）");
@@ -144,7 +171,11 @@ public static class SettingsMenu
     /// <summary>卸载/热重载：静默复位（不播报、解除静音闸）。</summary>
     public static void Stop()
     {
+        StopSoundPreview();
         _open = false;
+        AudioDescriptionHandler.StopPreview();
+        _groupTrail.Clear();
+        _trailIndex.Clear();
         A11yTolk.Suppressed = false;
         A11yLog.Info("[SettingsMenu] Stop（热重载/卸载）：静音闸复位 OFF");
     }
@@ -154,7 +185,11 @@ public static class SettingsMenu
     /// 否则接手的功能一开口就被自己人闸掉（菜单开门期间其他播报全静音）。</summary>
     public static void HandOff()
     {
+        StopSoundPreview();
         _open = false;
+        AudioDescriptionHandler.StopPreview();
+        _groupTrail.Clear();
+        _trailIndex.Clear();
         A11yTolk.Suppressed = false;
         A11yLog.Info("[SettingsMenu] 静默让位（静音闸 OFF）");
     }
@@ -224,10 +259,11 @@ public static class SettingsMenu
     public static void OnUp()
     {
         if (!_open || !KeyGate(ref _lastUpAt)) return;
+        StopSoundPreview();
         switch (_level)
         {
             case 0:
-                _groupIdx = (_groupIdx - 1 + SettingsRegistry.Groups.Count) % SettingsRegistry.Groups.Count;
+                _groupIdx = (_groupIdx - 1 + VisibleGroups.Count) % VisibleGroups.Count;
                 break;
             case 1:
                 var n = CurrentItems.Count;
@@ -251,10 +287,11 @@ public static class SettingsMenu
     public static void OnDown()
     {
         if (!_open || !KeyGate(ref _lastDownAt)) return;
+        StopSoundPreview();
         switch (_level)
         {
             case 0:
-                _groupIdx = (_groupIdx + 1) % SettingsRegistry.Groups.Count;
+                _groupIdx = (_groupIdx + 1) % VisibleGroups.Count;
                 break;
             case 1:
                 var n = CurrentItems.Count;
@@ -278,6 +315,7 @@ public static class SettingsMenu
     public static void OnLeft()
     {
         if (!_open || !KeyGate(ref _lastLeftAt)) return;
+        StopSoundPreview();
         if (_level == LEVEL_ACTION) { _actionIdx = 0; AnnounceCurrent(); return; }
         var d = CurrentItem;
         if (d == null || d.Kind != SettingKind.Int) { AnnounceCurrent(); return; }
@@ -288,6 +326,7 @@ public static class SettingsMenu
     public static void OnRight()
     {
         if (!_open || !KeyGate(ref _lastRightAt)) return;
+        StopSoundPreview();
         if (_level == LEVEL_ACTION) { _actionIdx = LastActionIndex; AnnounceCurrent(); return; }
         var d = CurrentItem;
         if (d == null || d.Kind != SettingKind.Int) { AnnounceCurrent(); return; }
@@ -298,6 +337,7 @@ public static class SettingsMenu
     public static void OnEnter()
     {
         if (!_open || !KeyGate(ref _lastEnterAt)) return;
+        StopSoundPreview();
         switch (_level)
         {
             case 0:
@@ -308,6 +348,25 @@ public static class SettingsMenu
                     A11yLog.Info($"[SettingsMenu] 组动作: {CurrentGroup.Name}");
                     try { CurrentGroup.EnterAction(); }
                     catch (Exception ex) { A11yLog.Error($"[SettingsMenu] 组动作异常 {CurrentGroup.Name}: {ex.Message}"); }
+                    return;
+                }
+                // AD659 第 50 项：上级栏目只用于下钻到子组，不把 Children 当 SettingDef；叶子组保持原流程。
+                if (CurrentGroup.Children.Count > 0)
+                {
+                    var parent = CurrentGroup;
+                    _groupTrail.Add(parent);
+                    _trailIndex.Add(_groupIdx);
+                    _groupIdx = 0;
+                    _itemIdx = 0;
+                    _items = null;
+                    _itemsGroup = null;
+                    A11yLog.Info($"[SettingsMenu] 进入子组: {CurrentGroup.Name}");
+                    if (!_soundHintSaid && SoundMenuRuntime.IsSoundRoot(parent))
+                    {
+                        _soundHintSaid = true;
+                        Speak(CurrentText() + SoundMenuRuntime.EnterHint);
+                    }
+                    else AnnounceCurrent();
                     return;
                 }
                 var items = CurrentItems;
@@ -361,7 +420,12 @@ public static class SettingsMenu
                     switch (d.Kind)
                     {
                         case SettingKind.Bool: SettingsRegistry.ToggleBool(d); break;   // 自带播报"名称：开/关"
-                        case SettingKind.Int: SettingsRegistry.SpeakValue(d); break;
+                        case SettingKind.Int:
+                            // 第41项：音量项按回车/A听本路用途，不借机改数值；左/右仍照旧调一级并播报。
+                            string description = SoundMenuRuntime.DescriptionFor(d);
+                            if (d.Unit == "%" && description.Length > 0) Speak(description);
+                            else SettingsRegistry.SpeakValue(d);
+                            break;
                         // 循环型（2026-10-27，「声呐音色」）：切下一种，**只念新值 + 同时响一声**（见 CycleNext）
                         case SettingKind.Cycle: SettingsRegistry.CycleNext(d); break;
                         case SettingKind.Action: d.RunAction?.Invoke(); break;
@@ -435,9 +499,22 @@ public static class SettingsMenu
     public static void OnBack()
     {
         if (!_open || !KeyGate(ref _lastBackAt)) return;
+        StopSoundPreview();
         switch (_level)
         {
             case 0:
+                if (_groupTrail.Count > 0)
+                {
+                    int last = _groupTrail.Count - 1;
+                    _groupTrail.RemoveAt(last);
+                    _groupIdx = _trailIndex[last];
+                    _trailIndex.RemoveAt(last);
+                    _itemIdx = 0;
+                    _items = null;
+                    _itemsGroup = null;
+                    AnnounceCurrent();
+                    return;
+                }
                 Close();
                 return;
             case 1:
@@ -502,7 +579,12 @@ public static class SettingsMenu
 
     // ── 当前选中项 ──────────────────────────────────────────────
 
-    static SettingGroup CurrentGroup => SettingsRegistry.Groups[_groupIdx];
+    /// <summary>当前实际可见的组表：根为全部顶层组；进入带 Children 的栏目后为它的子组，键位/序号只算这一层。</summary>
+    static IReadOnlyList<SettingGroup> VisibleGroups => _groupTrail.Count == 0
+        ? SettingsRegistry.Groups
+        : _groupTrail[_groupTrail.Count - 1].Children;
+
+    static SettingGroup CurrentGroup => VisibleGroups[_groupIdx];
 
     /// <summary>当前组的条目列表（动态组现算并缓存）。</summary>
     static List<SettingDef> CurrentItems
@@ -548,6 +630,7 @@ public static class SettingsMenu
     /// <summary>导航后播报当前选中项。**改选中一律调这个**（不是 CurrentText）。</summary>
     static void AnnounceCurrent()
     {
+        AudioDescriptionHandler.StopPreview();
         var text = CurrentText();
         var what = _level == 0 ? "组" : _level == 1 ? "项" : _level == 2 ? "明细"
                  : _level == LEVEL_ENTRY ? "条" : "动作";
@@ -582,11 +665,13 @@ public static class SettingsMenu
         switch (_level)
         {
             case 0:
-                var g = SettingsRegistry.Groups[_groupIdx];
+                var g = CurrentGroup;
                 // 入口型组（复查记录）明确告诉用户"回车打开"，否则盲人不知道这一条要不要进去。
                 // 提示句压在序号后面：序号仍是"最后一声"之前的那个数字，提示句只是补一句怎么用。
                 var hint = g.EnterAction != null ? "，回车打开" : "";
-                return $"{g.Name} {_groupIdx + 1}/{SettingsRegistry.Groups.Count}{hint}";
+                // 只有带子组的菜单项声明 HideItemIndex 时才在子层省序号；原顶层概览组的历史念法不变。
+                var pos0 = _groupTrail.Count > 0 && g.HideItemIndex ? "" : $" {_groupIdx + 1}/{VisibleGroups.Count}";
+                return $"{g.Name}{pos0}{hint}";
             case 1:
             {
                 var d = CurrentItem;
@@ -651,6 +736,11 @@ public static class SettingsMenu
         if (lastAt != 0 && now - lastAt < KEY_GUARD_MS) return false;
         lastAt = now;
         return true;
+    }
+
+    static void StopSoundPreview()
+    {
+        SoundMenuRuntime.StopPreview();
     }
 
     static void Speak(string text) => A11yTolk.Speak(text, interrupt: true, bypassSuppress: true);

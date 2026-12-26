@@ -1,0 +1,16 @@
+global using System;
+global using System.Collections.Generic;
+global using System.IO;
+global using System.Linq;
+global using System.Reflection;
+global using System.Runtime.CompilerServices;
+global using System.Security.Cryptography;
+global using System.Text;
+global using HarmonyLib;
+global using b1;
+global using B1UI.GSUI;
+global using WkAccess.A11y;
+global using WkAccess.A11yMod;
+global using WkAccess.BM;
+global using WkAccess.BM.Battle;
+global using WkAccess.BM.UI;

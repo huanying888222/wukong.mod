@@ -1,0 +1,25 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <LangVersion>latest</LangVersion>
+    <AssemblyName>ModBindingCoreCheck</AssemblyName>
+    <RootNamespace>ModBindingCoreCheck</RootNamespace>
+    <ModRoot Condition="'$(ModRoot)' == ''">$(MSBuildThisFileDirectory)..\..\csharp\WkAccess</ModRoot>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="$(ModRoot)\A11yMod\WkConfig.cs" Link="Production\WkConfig.cs" />
+    <Compile Include="$(ModRoot)\A11yMod\ModBindingModel.cs" Link="Production\ModBindingModel.cs" />
+    <Compile Include="$(ModRoot)\A11yMod\ModBindingCatalog.cs" Link="Production\ModBindingCatalog.cs" />
+    <Compile Include="$(ModRoot)\A11yMod\ModBindingStore.cs" Link="Production\ModBindingStore.cs" />
+    <Compile Include="$(ModRoot)\A11yMod\ModBindingCore.cs" Link="Production\ModBindingCore.cs" />
+    <Compile Include="$(ModRoot)\A11yMod\ModBindingRuntime.cs" Link="Production\ModBindingRuntime.cs" />
+    <!-- AD659-06 第3组：旧核心回归只补两份新生产源，不改原断言。 -->
+    <Compile Include="$(ModRoot)\A11yMod\BindingHold.cs" Link="Production\BindingHold.cs" />
+    <Compile Include="$(ModRoot)\A11yMod\ModBindingHold.cs" Link="Production\ModBindingHold.cs" />
+  </ItemGroup>
+  <ItemGroup>
+  </ItemGroup>
+</Project>

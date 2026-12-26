@@ -1,6 +1,7 @@
 using WkAccess.A11y;
 using WkAccess.A11y.UI;
 using WkAccess.A11y.UE;
+using WkAccess.A11yMod;
 using WkAccess.BM;
 using CommB1;
 
@@ -165,6 +166,9 @@ public static class B1WidgetExtractors
 
     static string? Extract_SettingMainBtn(UUserWidget w)
     {
+        // 原生按键行在适配器存活且已登记时用当前原生映射描述；未挂载/其它行走下面原提取器。
+        var native = NativeKeySettings.DescribeWidget(w);
+        if (!string.IsNullOrEmpty(native)) return native;
         var label = B1WidgetResolvers.FindTextByName(w, "TxtName");
         if (!string.IsNullOrEmpty(label))
         {
@@ -188,6 +192,9 @@ public static class B1WidgetExtractors
 
     static string? Extract_SettingKeyItem(UUserWidget w)
     {
+        // 清空后原生绑定是 None；这里优先读真实绑定，避免继续从被折叠的旧键帽材质读出旧键名。
+        var native = NativeKeySettings.DescribeWidget(w);
+        if (!string.IsNullOrEmpty(native)) return native;
         var biBtn = GSUIUtil.FindChildWidget(w, "BI_Btn") as UUserWidget;
         if (biBtn == null) return null;
 
@@ -924,6 +931,10 @@ public static class B1WidgetExtractors
     {
         try
         {
+            // AD659 05：装备槽/条目已有焦点事件时，先以此刻真实穿戴补建缺失或跨角色/地图/读档的基线；
+            // 只观察不发声、不轮询。身份相同则不覆盖，避免吞掉尚在途的成功结算。
+            global::WkAccess.A11yMod.EquipChangeAnnouncer.ObserveFocusBaseline();
+
             // 记录当前聚焦装备槽（供 Y 键查看描述）
             BagItemTracker.UpdateFromEquipSlot(w);
 
@@ -970,7 +981,8 @@ public static class B1WidgetExtractors
                 {
                     BagItemTracker.UpdateFromSoulSkillEntry(itemId);
                     var soulName = BagItemTracker.ResolveSoulSkillName(itemId);
-                    if (soulName != null) return soulName;
+                    if (soulName != null)
+                        return global::WkAccess.A11yMod.Features.Page.EquipChangePolicy.AppendFocusStatus(ds, itemId, soulName);
                     return "精魄 [??]";
                 }
                 // 记录条目装备 ID（供 Y 键描述；2026-08-09 修复：动态条目槽位解析拿不到 ID）
@@ -979,7 +991,7 @@ public static class B1WidgetExtractors
                 if (itemName == null)
                     itemName = BagItemTracker.ResolveItemName(itemId);
                 if (itemName != null)
-                    return itemName;
+                    return global::WkAccess.A11yMod.Features.Page.EquipChangePolicy.AppendFocusStatus(ds, itemId, itemName);
                 return "装备 [??]";
             }
             // 有数据对象但无 ID = 空格子
@@ -1031,36 +1043,10 @@ public static class B1WidgetExtractors
         return UIScreenTextProvider.FindAnyText(w);
     }
 
-    /// <summary>葫芦/酒升阶格子（申猴页，TileView 动态条目）：行囊同款 DataStore 链路。
-    /// 有物品 → 名字 + 行列；空格子 → "空" + 行列（2026-08-29 加行列，格式与行囊/商店一致）。</summary>
-    static string? Extract_GearItemForge(UUserWidget w)
-    {
-        try
-        {
-            var ds = BagItemTracker.TryGetEntryDataStore(w);
-            var itemId = BagItemTracker.TryGetIdFromDataStore(ds);
-            // 行列：按葫芦页/酒页各自持有的 DataStore 认领 TileView（2026-08-29）
-            string? pos = null;
-            if (GameState.IsPageOpen((int)EnPageID.HuluStrength)
-                || GameState.IsPageOpen((int)EnPageID.WineStrength))
-            {
-                var loc = BagGridLocator.LocateFocusedIn(w, "DSHuluStrength", "DSWineStrength");
-                if (loc != null) pos = $"{loc.Value.Row}行{loc.Value.Col}格，共{loc.Value.Cols}格";
-            }
-            if (itemId > 0)
-            {
-                BagItemTracker.UpdateFromEquipEntry(itemId);
-                var itemName = B1WidgetResolvers.ResolveEquipNameById(itemId)
-                               ?? BagItemTracker.ResolveItemName(itemId);
-                if (itemName != null) return pos == null ? itemName : $"{itemName}，{pos}";
-                return pos == null ? "升阶物品 [??]" : $"升阶物品 [??]，{pos}";
-            }
-            if (ds != null) return pos == null ? "空" : $"空，{pos}";
-            return UIScreenTextProvider.FindAnyText(w) ?? (pos == null ? "空" : $"空，{pos}");
-        }
-        catch { }
-        return UIScreenTextProvider.FindAnyText(w) ?? "空";
-    }
+    /// <summary>葫芦/酒升阶格子（申猴页，TileView 动态条目）：原实现原样搬到
+    /// <see cref="BrewingForgeCell.Extract"/>（AD659：专项回放直接链接正式方法）；
+    /// 注册名、调用时机、文本行为均未改。升阶状态由 A11yMod 焦点入口合句追加。</summary>
+    static string? Extract_GearItemForge(UUserWidget w) => BrewingForgeCell.Extract(w);
 
     /// <summary>泡制页泡酒物槽（BI_MaterialListItem_V2_C，TileView 动态条目）：
     /// 行囊同款 DataStore 链路。有物品 → 名字 + 效果 + 行列；空格子 → "空" + 行列

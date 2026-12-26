@@ -1,0 +1,27 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <LangVersion>latest</LangVersion>
+    <AssemblyName>SceneClockCheck</AssemblyName>
+    <RootNamespace>WkAccess.SceneClockCheck</RootNamespace>
+    <ModRoot Condition="'$(ModRoot)' == ''">$(MSBuildThisFileDirectory)..\..\csharp\WkAccess</ModRoot>
+  </PropertyGroup>
+
+  <!-- 正式实现直接链接：整份 SceneMonitor.Polling.cs、A11y/Runtime/MonotonicClock.cs；
+       SceneMonitor.cs 的 Start()/Stop() 由 check.py 原样抽到临时目录的 SceneLifecycle.g.cs。 -->
+  <ItemGroup>
+    <Compile Include="$(ModRoot)\BM\SceneMonitor.Polling.cs" Link="Production\SceneMonitor.Polling.cs" />
+    <Compile Include="$(ModRoot)\A11y\Runtime\MonotonicClock.cs" Link="Production\MonotonicClock.cs"
+             Condition="Exists('$(ModRoot)\A11y\Runtime\MonotonicClock.cs')" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Compile Remove="reports\**\*.cs" />
+    <Compile Remove="Tests\**\*.cs" />
+  </ItemGroup>
+
+</Project>

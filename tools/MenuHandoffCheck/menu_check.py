@@ -29,6 +29,8 @@ def build():
     calls=between(pad,'                    bool inputBlocked = EnvironmentScanSpeaker.IsInputPageBlocked();\n\n                    // 剧情菜单','                    // ── 当前手柄输入类型')
     source='''using System.Collections.Concurrent;
 namespace WkAccess.A11yMod;
+static class BindingKeyText { public static string? Short(string id, bool pad) => id == "kb.menu.settings" ? "F3" : null; }
+static class BindingPrompts { public static string SettingsWhileReviewOpen() => "复查记录开着，先按 F3 关掉复查再开设置菜单"; }
 static class GameState {public static bool IsInGame=true, IsBattleMainShowing=true;}
 static class EnvironmentScanSpeaker {public static bool Block; public static bool IsInputPageBlocked()=>Block;}
 static class GSG {public static object Context=new();}
@@ -52,18 +54,24 @@ static class FThreading {
 static class RouteFollower {public static void StopIfOwner(object owner)=>throw new Exception("不应停止导航");}
 static class SettingsMenu {
     static bool _open;
+    static bool _soundHintSaid;
     public static bool IsOpen=>_open;
     static int _level,_groupIdx,_itemIdx,_listIdx,_actionIdx,_entryIdx;
     static object? _items,_itemsGroup,_list,_entries;
+    static readonly System.Collections.Generic.List<object> _groupTrail = new() { new object() };
+    static readonly System.Collections.Generic.List<int> _trailIndex = new() { 1 };
     static string CurrentText(){
-        if (_items!=null || _itemsGroup!=null || _entries!=null || _list!=null ||
+        if (_groupTrail.Count!=0 || _trailIndex.Count!=0 || _items!=null || _itemsGroup!=null || _entries!=null || _list!=null ||
             (_level|_groupIdx|_itemIdx|_listIdx|_actionIdx|_entryIdx)!=0)
             throw new Exception("开门时未重置选择");
         return "模拟分组";
     }
     static void Speak(string s)=>Program.Said.Add(s);
-''' + extract(settings,'Open','Toggle','Close','Stop','HandOff')+'''
+''' + extract(settings,'Open','Toggle','Close','Stop','HandOff','StopSoundPreview')+'''
 }
+// AD659-04：真实 SettingsMenu 的预览收尾只转给本窄接口；旧 F2/F3 交接用例不进入提示音子组，此处仅满足编译且保持无副作用。
+static class AudioDescriptionHandler { public static void StopPreview(){} }
+static class SoundMenuRuntime { public static void StopPreview(){} }
 static class NavMenu {
 ''' + between(nav,'    public enum Mode { Idle, Selecting, TeleportConfirm }','    static NavMenu()') + '''
     static object? _storyLock,_teleportPending,_menuChapter;

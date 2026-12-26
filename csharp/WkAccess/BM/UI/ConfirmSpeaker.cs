@@ -275,6 +275,8 @@ public static class ConfirmSpeaker
         // 只认"我正在管的那一页"关门：四个确认页各是一个 id，别页关门不该退掉本页的订阅
         // （2026-10-12：脏页 86/97 与页 27/28 是同一个 DSConfirm 家族，交叉很常见）。
         if (_boundPageId >= 0 && _boundPageId != (int)pageId) return;
+        // 第26项：原生保存/清空冲突或恢复默认确认窗关闭后，解除键盘清空的弹窗防穿透闸。
+        global::WkAccess.A11yMod.NativeKeySettings.NotifyDialogClosed();
         _boundPageId = -1;
         UnbindDialogProps();
         UnbindOptionButtons();

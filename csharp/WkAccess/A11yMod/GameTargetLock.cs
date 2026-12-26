@@ -1,5 +1,6 @@
 using WkAccess.A11y;
 using WkAccess.A11y.UE;
+using WkAccess.BM.Battle;
 using WkAccess.BM.Features.Control;
 using WkAccess.BM.Navigation;
 
@@ -122,7 +123,7 @@ internal static class GameTargetLock
                 // 兜底（正常到不了这里）：分发已经按"最后扫到的是怪"过滤过一遍（键盘那条），
                 // 手柄那条在 NavMenu.OnDownLongPress 里先判过。
                 A11yLog.Info("[锁定] 锁怪：还没扫过怪（键盘先按 I / 手柄先短按下键）");
-                Speak("先按 I 扫一个怪");
+                Speak(BindingPrompts.LockWithoutScan(alwaysForceSlot));
                 return;
             }
             // 2026-11-07 修（用户实机：短下念的是行什，长下却报「炎赫赫已经没了」）：
@@ -518,7 +519,8 @@ internal static class GameTargetLock
                 A11yLog.Warning($"[锁定] {why}：拿不到玩家的解锁事件（Evt_ClearCameraLock 为空），游戏那把锁解不掉");
                 return NativeUnlock.Failed;
             }
-            clear.Invoke();
+            // AD659-48：只标来源。MOD 主动解锁仍保留自己的结果提示，不算玩家原生锁敌动作。
+            using (NativeLockObserver.UseProgrammaticSource()) clear.Invoke();
 
             if (ReferenceEquals(LockedActor(pawn), cur))
             {
@@ -553,7 +555,9 @@ internal static class GameTargetLock
     {
         try
         {
-            BGUFuncLibInput.BGUInputCameraLockTarget(pawn, target);
+            // AD659-48：只标来源。主动锁敌/跟随回锁都直接调原生入口，不经玩家输入动作；
+            // 嵌套在玩家动作里的程序化调用也会因此撤销那次玩家归属。
+            using (NativeLockObserver.UseProgrammaticSource()) BGUFuncLibInput.BGUInputCameraLockTarget(pawn, target);
             A11yLog.Info($"[锁定] 调游戏锁定：{what}｜现在锁的是 {ActorName(LockedActor(pawn))}");
         }
         catch (Exception ex)

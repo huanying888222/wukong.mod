@@ -91,6 +91,13 @@ internal static class KeyboardPoller
 
     static readonly object _lock = new();
     static readonly Dictionary<FKey, bool> _down = new();   // 键 → 此刻是否按着（true=按着，认边沿用）
+    // 复查吃掉的按下沿不能派发改绑动作的松手，即使先关了复查再松键。
+    static readonly HashSet<FKey> _reviewKeys = new();
+    // AD659 第六批：统一 BindingActions 已接管的旧表 ID。进程内一旦退休，Stop/重载间隙也不得复活；
+    // 放在 KeyboardPoller 内只依赖自身，旧专项链接真实收键口时不需要知道新动作模块。
+    static readonly HashSet<string> _retiredLegacyIds = new(StringComparer.Ordinal);
+    internal static void RetireLegacyAction(string id) { if (!string.IsNullOrEmpty(id)) _retiredLegacyIds.Add(id); }
+    internal static bool IsLegacyRetired(string id) => _retiredLegacyIds.Contains(id);
     static readonly HashSet<FKey> _upSeen = new();          // "首次收到松开"取证行，每键一次
     static bool _repeatLogged;                               // "自动重复已丢弃"取证行，一次
 
@@ -119,7 +126,7 @@ internal static class KeyboardPoller
     public static void Start()
     {
         if (_running) return;
-        lock (_lock) { _down.Clear(); }
+        lock (_lock) { _down.Clear(); _reviewKeys.Clear(); }
         _upSeen.Clear();
         _repeatLogged = false;
         _warnedUnfocused = false;
@@ -205,7 +212,9 @@ internal static class KeyboardPoller
         }
         _onKeyDown = null;
         _onKeyUp = null;
+        BindingInput.Reset();
         _down.Clear();
+        _reviewKeys.Clear();
     }
 
     /// <summary>按下（每个键只认一次：自动重复由 <see cref="_down"/> 表丢掉）。</summary>
@@ -222,9 +231,18 @@ internal static class KeyboardPoller
             }
 
             var key = UGSE_EngineFuncLib.GetInputKey(e);
+            if (BindingInput.IsPad(key)) return;
             long now = Environment.TickCount;
-            if (ControlGestureRules.IsStale(now, _lastEventAt, StaleClearMs)) _down.Clear();   // 陈旧账（切窗口丢 KeyUp）一次性清掉
+            if (_lastEventAt != 0 && ControlGestureRules.IsStale(now, _lastEventAt, StaleClearMs))
+            {
+                _down.Clear(); _reviewKeys.Clear();
+                BindingInput.NotifyKeyboardStale();   // 陈旧账（切窗口丢 KeyUp）也撤已开始的键盘持续归属
+            }
             _lastEventAt = now;
+
+            // AD659-04 第26项：原生键盘改键页只接管 Delete 单项清空及录入期间的按键；
+            // 返回假时下面 MOD 自己的改键入口、键表派发和所有其它页面保持原样。
+            if (NativeKeySettings.SuppressModKey(key)) return;
 
             // 改键态：每一个按下先归它（返回真 = 这一下归改键管，别的键位一律静默）
             if (KeyCapture.TryKeyDown(key)) return;
@@ -245,6 +263,7 @@ internal static class KeyboardPoller
 
             if (!GameWindow.IsForeground())
             {
+                BindingInput.Reset();
                 _down[key] = false;
                 if (!_warnedUnfocused)
                 {
@@ -255,6 +274,22 @@ internal static class KeyboardPoller
             }
 
             bool shift = KeyDown(VK_SHIFT), ctrl = KeyDown(VK_CONTROL), alt = KeyDown(VK_MENU);
+
+            // AD659 第 21 项：复查门开着时，翻阅键必须先于 KeyTable 匹配归复查。
+            // 特别是不改键位表的 PageUp/PageDown：门内只翻历史，绝不再落到丹药格滚轮；
+            // 门关着这里恒为 false，原有（含玩家改键后的）匹配、派发一字不变。门内全吞，
+            // 但带修饰键时只吞不做动作（取消旧 Ctrl+回车清空，也防错翻）。
+            if (BindingInput.KeyDown(key, shift, ctrl, alt))
+            {
+                _reviewKeys.Add(key);
+                return;
+            }
+            if (global::WkAccess.BM.UI.ReviewMode.TryHandleKey(key, shift, ctrl, alt))
+            {
+                _reviewKeys.Add(key);
+                A11yLog.Info($"[键位] 按下: 复查翻阅（{Mods(shift, ctrl, alt)}）");
+                return;
+            }
 
             // 固定键「回车 = 门内确认」先问一句（2026-12-13 从 kb.world.lock 里拆出来）：
             // 返回真 = 这一下已经被某一扇门吃掉；返回假 = 门都没开，往下交给表里的「锁定目标」。
@@ -271,6 +306,15 @@ internal static class KeyboardPoller
                 if (KeyTable.IsBound(key))
                     A11yLog.Info($"[键位] {key} 按下但修饰键组合没有绑定（{Mods(shift, ctrl, alt)}），"
                                  + "按设计什么都不做");
+                return;
+            }
+
+            // AD659 第六批：统一核心已经认领的普通动作只认它当前生效的绑定。
+            // 清空、改走新键或在别的场景里，旧表命中的这一行也不得兜底再执行一次。
+            // 收键、录入、固定菜单和仍由旧表拥有的条目都在到这里的路上先处理过。
+            if (IsLegacyRetired(hit.Id))
+            {
+                A11yLog.Info($"[键位] {Title(hit)} 已由统一绑定分发，旧表命中不再执行");
                 return;
             }
 
@@ -294,9 +338,14 @@ internal static class KeyboardPoller
                 return;
             }
             var key = UGSE_EngineFuncLib.GetInputKey(e);
+            // 原生页接管过的键在松开时释放按住账；其它键为空操作，不改原松开逻辑。
+            NativeKeySettings.ReleaseKey(key);
             // 账本先复位（改键态里按下的那些键也要复位，不然改键结束后"第一下"会被当成自动重复吞掉）
+            if (BindingInput.IsPad(key)) return;
+            BindingInput.KeyUp(key);
             bool wasHeld = _down.TryGetValue(key, out bool held) && held;
             if (wasHeld) _down[key] = false;
+            bool reviewKey = _reviewKeys.Remove(key);
             // 广播"某个键松开了"（亮度滑条的数值播报用它：按住期间一声不响，松手才报最终值）
             try { OnAnyKeyUp?.Invoke(key); } catch { }
             if (KeyCapture.IsActive) { KeyCapture.ClearPress(); return; }   // 改键态：松开只复位提示
@@ -304,7 +353,8 @@ internal static class KeyboardPoller
             if (_upSeen.Add(key))
                 A11yLog.Info($"[键位] ✅ 首次收到按键松开事件: {key}（自动重复判定靠它复位）");
 
-            if (!wasHeld) return;
+            if (!wasHeld || reviewKey) return;
+            // 原先已经开始的持续动作仍需收到松开。
             var hold = KeyTable.MatchUp(key);
             if (hold?.FnUp != null) Run(hold.FnUp, Title(hold) + "（松开）");
         }

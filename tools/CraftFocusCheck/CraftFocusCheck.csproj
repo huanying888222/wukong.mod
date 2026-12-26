@@ -1,0 +1,29 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <LangVersion>latest</LangVersion>
+    <AssemblyName>CraftFocusCheck</AssemblyName>
+    <RootNamespace>CraftFocusCheck</RootNamespace>
+    <NuGetAudit>false</NuGetAudit>
+    <ProdRoot Condition="'$(ProdRoot)' == ''">..\..\csharp\WkAccess</ProdRoot>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="$(ProdRoot)\A11yMod\Features\Page\TransformDetail.cs" Link="ModSources\TransformDetail.cs" />
+    <Compile Include="$(ProdRoot)\BM\UI\SpellBuildAnnouncer.cs" Link="ModSources\SpellBuildAnnouncer.cs" />
+    <Compile Include="$(ProdRoot)\BM\UI\CraftFocus.cs" Link="ModSources\CraftFocus.cs" />
+    <Compile Include="$(ProdRoot)\BM\UI\EquipBuildAnnouncer.cs" Link="ModSources\EquipBuildAnnouncer.cs" />
+    <Compile Include="$(ProdRoot)\BM\UI\WeaponBuildAnnouncer.cs" Link="ModSources\WeaponBuildAnnouncer.cs" />
+    <Compile Include="$(ProdRoot)\A11yMod\Features\Page\CraftFocusPolicy.cs" Link="ModSources\CraftFocusPolicy.cs" />
+    <Compile Include="$(ProdRoot)\A11yMod\Patches\UIWeaponBuild.cs" Link="ModSources\UIWeaponBuild.cs" />
+    <Compile Include="$(ProdRoot)\BM\UI\CraftShopFocus.cs" Link="ModSources\CraftShopFocus.cs" />
+  </ItemGroup>
+  <ItemGroup>
+    <Using Include="B1UI.GSUI" />
+    <Using Include="UnrealEngine.Runtime" />
+    <Using Include="UnrealEngine.UMG" />
+    <Using Include="HarmonyLib" />
+  </ItemGroup>
+</Project>

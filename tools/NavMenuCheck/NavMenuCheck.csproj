@@ -32,6 +32,15 @@
     <Compile Include="$(ModRoot)\BM\Navigation\AreasData.cs" Link="ModSources\AreasData.cs" />
     <Compile Include="$(ModRoot)\BM\Navigation\TeleportHelper.cs" Link="ModSources\TeleportHelper.cs" />
     <Compile Include="$(ModRoot)\A11y\FailureLog.cs" Link="ModSources\FailureLog.cs" />
+    <!-- AD659-61：NavMenu.cs/NavMenu.Teleport.cs 新引用的扫描身份、落点与执行源是同一生产文件；
+         旧回归缺这些新增文件依赖，只补链接，不改任何旧断言。 -->
+    <Compile Include="$(ModRoot)\BM\Navigation\ScanLandingGeometry.cs" Link="ModSources\ScanLandingGeometry.cs" />
+    <Compile Include="$(ModRoot)\BM\Navigation\ScanTeleportIdentity.cs" Link="ModSources\ScanTeleportIdentity.cs" />
+    <Compile Include="$(ModRoot)\BM\Navigation\ScanTeleportLanding.cs" Link="ModSources\ScanTeleportLanding.cs" />
+    <Compile Include="$(ModRoot)\BM\Navigation\ScanTeleport.cs" Link="ModSources\ScanTeleport.cs" />
+    <Compile Include="$(ModRoot)\BM\Navigation\TeleportHelper.Scan.cs" Link="ModSources\TeleportHelper.Scan.cs" />
+    <Compile Include="$(ModRoot)\BM\Navigation\NavMenu.ScanTeleport.cs" Link="ModSources\NavMenu.ScanTeleport.cs" />
+    <Compile Include="$(ModRoot)\BM\Battle\BossDistance.cs" Link="ModSources\BossDistance.cs" />
     <Compile Include="$(NavMenuStoryMenuSource)" Condition="'$(NavMenuStoryMenuSource)' != ''" Link="ModSources\NavMenu.StoryMenu.cs" />
     <Compile Include="$(NavMenuTeleportSource)" Condition="'$(NavMenuTeleportSource)' != ''" Link="ModSources\NavMenu.Teleport.cs" />
   </ItemGroup>

@@ -1,0 +1,35 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <LangVersion>latest</LangVersion>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+    <AssemblyName>BeforeProbe</AssemblyName>
+    <RootNamespace>WkAccess.SoundMenuCheck.Before</RootNamespace>
+    <NoWarn>CS0067;CS8600;CS8601;CS8602;CS8603;CS8604;CS8618;CS8625;CS0414</NoWarn>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="NAudio.Core" Version="2.2.1" />
+  </ItemGroup>
+  <ItemGroup>
+    <None Include="Snapshot\A11yMod\KeyBindings.cs" Link="Snapshot\A11yMod\KeyBindings.cs" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="Snapshot\BM\Navigation\XInputPoller.cs" Link="Snapshot\BM\Navigation\XInputPoller.cs" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+  <ItemGroup>
+    <Compile Include="Program.cs" />
+    <Compile Include="OldScanStub.cs" />
+    <Compile Include="Generated\RegistryExtract.g.cs" />
+    <Compile Include="..\GlobalUsings.cs" Link="Shared\GlobalUsings.cs" />
+    <Compile Include="..\TestStubs.cs" Link="Shared\TestStubs.cs" />
+    <Compile Include="..\ExtraStubs.cs" Link="Shared\ExtraStubs.cs" />
+    <Compile Include="..\AudioStubs.cs" Link="Shared\AudioStubs.cs" />
+    <Compile Include="Snapshot\A11y\SpatialBeep.cs" Link="Before\SpatialBeep.cs" />
+    <Compile Include="Snapshot\A11y\MarkerDirection.cs" Link="Before\MarkerDirection.cs" />
+    <Compile Include="Snapshot\A11y\KillCueAudio.cs" Link="Before\KillCueAudio.cs" />
+    <Compile Include="Snapshot\A11yMod\WkConfig.cs" Link="Before\WkConfig.cs" />
+    <Compile Include="Snapshot\A11yMod\KillCueSettings.cs" Link="Before\KillCueSettings.cs" />
+    <Compile Include="Snapshot\A11yMod\SettingsMenu.cs" Link="Before\SettingsMenu.cs" />
+  </ItemGroup>
+</Project>

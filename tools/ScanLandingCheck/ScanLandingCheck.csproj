@@ -1,0 +1,56 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <LangVersion>latest</LangVersion>
+    <AssemblyName>ScanLandingCheck</AssemblyName>
+    <RootNamespace>WkAccess.ScanLandingCheck</RootNamespace>
+    <ModRoot Condition="'$(ModRoot)' == ''">$(MSBuildThisFileDirectory)..\..\csharp\WkAccess</ModRoot>
+    <Wired Condition="'$(Wired)' == ''">false</Wired>
+    <BaseIntermediateOutputPath Condition="'$(BuildRoot)' != ''">$(BuildRoot)\obj\</BaseIntermediateOutputPath>
+    <BaseOutputPath Condition="'$(BuildRoot)' != ''">$(BuildRoot)\bin\</BaseOutputPath>
+    <DefineConstants Condition="'$(Wired)' == 'true'">$(DefineConstants);WIRED</DefineConstants>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Compile Include="$(ModRoot)\BM\Navigation\TeleportHelper.cs" Link="ModSources\TeleportHelper.cs" />
+    <Compile Include="$(ModRoot)\BM\Navigation\TeleportHelper.Scan.cs" Link="ModSources\TeleportHelper.Scan.cs" />
+    <Compile Include="$(ModRoot)\BM\Navigation\ScanLandingGeometry.cs" Link="ModSources\ScanLandingGeometry.cs" />
+    <Compile Include="$(ModRoot)\BM\Navigation\ScanTeleportIdentity.cs" Link="ModSources\ScanTeleportIdentity.cs" />
+    <Compile Include="$(ModRoot)\BM\Navigation\ScanTeleportLanding.cs" Link="ModSources\ScanTeleportLanding.cs" />
+    <Compile Include="$(ModRoot)\BM\Navigation\ScanTeleport.cs" Link="ModSources\ScanTeleport.cs" />
+    <Compile Include="$(ModRoot)\BM\Navigation\NavMenu.ScanTeleport.cs" Link="ModSources\NavMenu.ScanTeleport.cs" />
+    <Compile Include="$(ModRoot)\BM\Navigation\InteractLanding.cs" Link="ModSources\InteractLanding.cs" />
+    <Compile Include="$(ModRoot)\A11y\FailureLog.cs" Link="ModSources\FailureLog.cs" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(Wired)' == 'true'">
+    <Compile Include="$(ModRoot)\BM\Navigation\NavMenu.Teleport.cs" Link="ModSources\NavMenu.Teleport.cs" />
+  </ItemGroup>
+  <ItemGroup>
+    <Compile Remove="reports\**\*.cs" />
+  </ItemGroup>
+
+  <Target Name="ExtractWiredNavMenuLocks" BeforeTargets="BeforeCompile" Condition="'$(Wired)' == 'true'">
+    <Exec Command="powershell.exe -NoProfile -ExecutionPolicy Bypass -File &quot;$(MSBuildThisFileDirectory)Extract-NavMenu.ps1&quot; -Source &quot;$(ModRoot)\BM\Navigation\NavMenu.cs&quot; -Output &quot;$(IntermediateOutputPath)NavMenuExtracted.g.cs&quot;" />
+    <ItemGroup>
+      <Compile Include="$(IntermediateOutputPath)NavMenuExtracted.g.cs" />
+    </ItemGroup>
+  </Target>
+
+  <ItemGroup>
+    <Using Include="WkAccess.A11y" />
+    <Using Include="WkAccess.A11y.UE" />
+    <Using Include="WkAccess.A11yMod" />
+    <Using Include="WkAccess.BM" />
+    <Using Include="WkAccess.BM.Navigation" />
+    <Using Include="WkAccess.ScanLandingCheck" />
+    <Using Include="UnrealEngine.Engine" />
+    <Using Include="UnrealEngine.Runtime" />
+    <Using Include="b1" />
+    <Using Include="System.Collections.Generic" />
+    <Using Include="System.Linq" />
+    <Using Include="System.Threading.Tasks" />
+  </ItemGroup>
+</Project>

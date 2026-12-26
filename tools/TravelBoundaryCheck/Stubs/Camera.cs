@@ -22,7 +22,7 @@ namespace WkAccess.TravelBoundaryCheck
 }
 namespace b1
 {
-    public enum EnPageID { Confirm = 1001, ConfirmThree, GMConfirm, ShaderCompilingConfirm, TakePhoto, QTEInteract, Map, TravelNotesMain }
+    public enum EnPageID { Confirm = 1001, ConfirmThree, GMConfirm, ShaderCompilingConfirm, TakePhoto, QTEInteract, Map, TravelNotesMain, Story = 35 }
     public enum EGSInputMode { GameOnly }
     public static class GSG { public static object? Context => null; }
     public class BGW_EnhancedInputMgrV2

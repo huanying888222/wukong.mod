@@ -1,5 +1,6 @@
 using WkAccess.A11y;
 using WkAccess.A11y.UE;
+using WkAccess.A11yMod.Features.Page;
 
 namespace WkAccess.BM.UI;
 
@@ -41,8 +42,24 @@ public static class EquipBuildAnnouncer
     static int _focusedItemId = -1;    // 最近聚焦格子物品 ID（Y 键详情兜底）
     // 2026-10-11 清理：原来这里还有一个 _focusedGoods（最近聚焦格子的条目 DataStore），只写不读——
     // Y 键详情走 _focusedItemId（见下面 GetCurrentDescription），那份对象副本已删。
+    static GSUIPage? _focusPage;
     static int _lastCellKey = -1;      // 最近播报的格子去重键（同一格不重播）
+    static int _lastCellItemId = -1;
+    static ulong _lastCellUid;
     static int _lastCellAnnounceTick;
+
+    // AD659 功能 16：焦点格先记“待播”，等游戏 DSEquipDetail.UpdateDetailActionType 后
+    // 本轮详情的动作/材料才可信。下面只有当前候选与一次性待播，不存在旧格材料缓存。
+    static GSUIPage? _pendingPage;
+    static object? _pendingGoods;
+    static int _pendingItemId;
+    static ulong _pendingUid;
+    static string? _pendingText;
+    // 游戏最近一次真正算完动作的详情身份（仅用于确认“这一轮候选详情已刷新完”）。
+    static GSUIPage? _lastFinalPage;
+    static object? _lastFinalDetail;
+    static int _lastFinalId;
+    static ulong _lastFinalUid;
 
     static readonly System.Reflection.BindingFlags _flags =
         System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic
@@ -59,11 +76,17 @@ public static class EquipBuildAnnouncer
     public static void Stop()
     {
         _active = false;
+        _focusPage = null;
+        ClearPending();
+        ClearFinalized();
     }
 
     static void StopListening()
     {
         _active = false;
+        _focusPage = null;
+        ClearPending();
+        ClearFinalized();
     }
 
     static void TryStart()
@@ -71,22 +94,29 @@ public static class EquipBuildAnnouncer
         if (_active) return;
         _active = true;
         _lastCellKey = -1;
+        _lastCellItemId = -1;
+        _lastCellUid = 0;
         _focusedItemId = -1;
+        ClearPending();
+        ClearFinalized();
         A11yLog.Info("[EquipBuild] 装备铸造页监听启动（聚焦事件驱动，本页零定时器）");
     }
 
     /// <summary>
     /// 格子聚焦入口（BUI_Button.OnAddedToFocusPath patch 调用，2026-09-10 商店同款方案）：
-    /// 聚焦即播"名，X行Y格，共Z格"（空位播"空，X行Y格，共Z格"），零轮询延迟。
+    /// 聚焦播"名，X行Y格，共Z格"（空位立即播"空，X行Y格，共Z格"）。AD659 功能16 的候选
+    /// 要等游戏本轮 DSEquipDetail.UpdateDetailActionType 完成，才在原一次 OnAnnounce 中补短状态；
+    /// 无轮询、无自建延时。钩子不可用时立即按原样播原名。
     /// </summary>
     public static void NotifyCellFocus(UnrealEngine.UMG.UUserWidget cell)
     {
         try
         {
             var topPage = GSG.UIMgr?.GetStackTopUIPage();
-            if (topPage == null) return;
-            if (topPage.GetType().Name != "UIEquipBuild") return;
+            if (topPage == null || topPage.GetType().Name != "UIEquipBuild") { ClearPending(); return; }
+            if (_focusPage != null && !ReferenceEquals(_focusPage, topPage)) StopListening();
             if (!_active) TryStart();
+            _focusPage = topPage;
 
             // 条目对象 → 物品数据（与商店同款链路：CurEntryItemObj(UserObjectListEntryParams).DataStore）
             object? entry = null;
@@ -98,7 +128,8 @@ public static class EquipBuildAnnouncer
             catch { }
             object? goods = null;
             try { goods = entry?.GetType().GetField("DataStore", _flags)?.GetValue(entry); } catch { }
-            int itemId = ReadCellItemId(goods);
+            int itemId = CraftFocus.ReadCellId(goods);
+            ulong cellUid = CraftFocus.ReadUid(goods);
 
             // 缓存聚焦格子的物品 ID（Y 键详情从这读，详情区 SelectEquipDetail 兜底）
             _focusedItemId = itemId;
@@ -111,8 +142,9 @@ public static class EquipBuildAnnouncer
             // 空格子 → "空，X行Y格，共Z格"
             if (itemId <= 0)
             {
+                ClearPending();
                 int key = pos == null ? -2 : (pos.Value.Cols * 100 + pos.Value.Row) * 100 + pos.Value.Col;
-                if (SameCellAsLast(key, 0)) return;
+                if (SameCellAsLast(key, 0, 0)) return;
                 var emptyText = posText != null ? $"空，{posText}" : "空";
                 A11yLog.Info($"[EquipBuild] 空格(聚焦): {emptyText}");
                 OnAnnounce?.Invoke(emptyText);
@@ -122,17 +154,32 @@ public static class EquipBuildAnnouncer
             var name = ResolveCellName(itemId);
             if (string.IsNullOrEmpty(name))
             {
+                ClearPending();
                 A11yLog.Info($"[EquipBuild] 格子无名: itemId={itemId}（goods 类型={goods?.GetType().Name ?? "null"}）");
                 return;
             }
 
             int cellKey = pos == null ? itemId : (pos.Value.Cols * 100 + pos.Value.Row) * 100 + pos.Value.Col;
-            if (SameCellAsLast(cellKey, itemId)) return;
+            if (SameCellAsLast(cellKey, itemId, cellUid)) return;
 
             var text = name!;
             if (posText != null) text += $"，{posText}";
-            A11yLog.Info($"[EquipBuild] 格子(聚焦): {text}");
-            OnAnnounce?.Invoke(text);
+            ClearPending();
+            _pendingPage = topPage;
+            _pendingGoods = goods;
+            _pendingItemId = itemId;
+            _pendingUid = cellUid;
+            _pendingText = text;
+
+            // 钩子没挂上（DetailUpdatesObserved=false）时按原回调立即播原名，绝不把原名吞掉。
+            if (cellUid == 0 || !CraftFocus.DetailUpdatesObserved)
+            {
+                ClearPending();
+                A11yLog.Info($"[EquipBuild] 格子(聚焦): {text}");
+                OnAnnounce?.Invoke(text);
+                return;
+            }
+            TryFlushPending();
         }
         catch (Exception ex)
         {
@@ -141,13 +188,92 @@ public static class EquipBuildAnnouncer
     }
 
     /// <summary>同一格子去重（1.5s 内同键不重播；重开页面键已复位）。</summary>
-    static bool SameCellAsLast(int key, int itemId)
+    static bool SameCellAsLast(int key, int itemId, ulong uid)
     {
         int now = Environment.TickCount;
-        if (_lastCellKey == key && now - _lastCellAnnounceTick < 1500) return true;
+        if (_lastCellKey == key && _lastCellItemId == itemId && _lastCellUid == uid
+            && now - _lastCellAnnounceTick < 1500) return true;
         _lastCellKey = key;
+        _lastCellItemId = itemId;
+        _lastCellUid = uid;
         _lastCellAnnounceTick = now;
         return false;
+    }
+
+    /// <summary>
+    /// AD659 功能 16：游戏的 DSEquipDetail.UpdateDetailActionType 已算完本轮动作。
+    /// 只认当前页自己的 SelectEquipDetail；CompareEquipDetail（身上参照件）的刷新一律忽略。
+    /// </summary>
+    public static void NotifyDetailUpdated(object? detail)
+    {
+        try
+        {
+            var top = GSG.UIMgr?.GetStackTopUIPage();
+            if (!_active || top == null || top.GetType().Name != "UIEquipBuild" || detail == null) return;
+            var select = ReadSelectedDetailOf(top);
+            if (select == null || !ReferenceEquals(select, detail)) return;
+            RecordFinalized(top, detail);
+            TryFlushPending();
+        }
+        catch (Exception ex)
+        {
+            A11yLog.Warning($"[EquipBuild] 详情刷新通知异常: {ex.GetType().Name}: {ex.Message}");
+        }
+    }
+
+    static void RecordFinalized(GSUIPage page, object detail)
+    {
+        _lastFinalPage = page;
+        _lastFinalDetail = detail;
+        _lastFinalId = ReadGoodsId(detail);
+        _lastFinalUid = CraftFocus.ReadUid(detail);
+    }
+
+    static object? ReadSelectedDetailOf(GSUIPage page)
+    {
+        var ds = ReadField(page, "DataStore");
+        var cmp = ReadField(ds, "EquipDetailCompare");
+        return cmp == null ? null : ReadField(cmp, "SelectEquipDetail");
+    }
+
+    static void TryFlushPending()
+    {
+        var page = _pendingPage;
+        if (page == null) return;
+        var top = GSG.UIMgr?.GetStackTopUIPage();
+        if (top == null || !ReferenceEquals(top, page) || top.GetType().Name != "UIEquipBuild") return;
+        if (_pendingItemId <= 0 || _focusedItemId != _pendingItemId) { ClearPending(); return; }
+        var detail = ReadSelectedDetailOf(page);
+        if (detail == null || !ReferenceEquals(page, _lastFinalPage)
+            || !ReferenceEquals(detail, _lastFinalDetail)) return;
+        if (_lastFinalId != _pendingItemId || _lastFinalUid != _pendingUid) return;
+
+        // 每次都用本次实时读数重新核对格子 ID、实例、当前选择与详情；不读任何旧格成本缓存。
+        var facts = CraftFocus.ReadEquipEnhance(page, _pendingGoods);
+        if (facts == null) return;
+        if (facts.CandidateId != _pendingItemId || facts.CandidateUid != _pendingUid) return;
+
+        var finalText = CraftFocusPolicy.AppendStatus(_pendingText!, facts);
+        ClearPending();
+        A11yLog.Info($"[EquipBuild] 格子(聚焦): {finalText}");
+        OnAnnounce?.Invoke(finalText);
+    }
+
+    static void ClearPending()
+    {
+        _pendingPage = null;
+        _pendingGoods = null;
+        _pendingItemId = 0;
+        _pendingUid = 0;
+        _pendingText = null;
+    }
+
+    static void ClearFinalized()
+    {
+        _lastFinalPage = null;
+        _lastFinalDetail = null;
+        _lastFinalId = 0;
+        _lastFinalUid = 0;
     }
 
     /// <summary>

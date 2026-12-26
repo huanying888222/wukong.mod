@@ -2,6 +2,7 @@ using WkAccess.A11y;
 using WkAccess.A11y.UI;
 using WkAccess.A11y.UE;
 using WkAccess.A11yMod;
+using WkAccess.A11yMod.Features.Page;
 using WkAccess.BM;
 using WkAccess.BM.UI;
 namespace WkAccess.A11yMod.Patches;
@@ -22,6 +23,14 @@ static class H_FocusEnter
             // 当场换成同格的键盘侧控件。其余页面什么都不做（只有自带 KBItemDic 的页面会动），
             // 判据、闸、开关见 KeyFocusReclaim 类注释。
             KeyFocusReclaim.OnFocusEnter(__instance);
+            // AD659-05 第27项：只处理本组在原生控制器页添加的三行入口；原生控制器行由控制器适配读取真实绑定。
+            // 两者都返回假时仍走原焦点链，所以其它页面和普通设置行的朗读不变。
+            if (NativeGamepadSettings.OnFocus(__instance)) return;
+            if (PadTableRuntime.OnFocus(__instance)) return;
+            if (BindingEditorHost.OnFocus(__instance)) return;
+            // AD659-04 第26项：原生按键行由该页自己的只读描述发言；返回假仍走原焦点链，
+            // 所以其它页面和普通设置行的朗读不变。
+            if (NativeKeySettings.OnFocus(__instance)) return;
 
             // 法术整备页"进列表"的只读留痕（2026-10-05）：法术小格子拿到引擎焦点时留一行，
             // 用来分辨"焦点没进去"和"进去了但没朗读"（判据/闸见 TalentSpellLayout 类注释）。
@@ -82,6 +91,14 @@ static class H_FocusEnter
                 SoulCollectAnnouncer.NotifyCellFocus(__instance as UnrealEngine.UMG.UUserWidget);
             var text = (isEquipBuildCell || isFarmCell || isShopCell || isAlchemyCell || isSoulCollectCell) ? null : UIScreenTextProvider.Extract(__instance as UnrealEngine.UMG.UUserWidget);
 
+            // AD659 功能 03（2026-12-26）：只在申猴升阶页的升阶格子（BI_GearItem_Forge 系）上，
+            // 把简短的升阶状态并入上面这一个 text，仍由下面唯一一次 UIFocusTracker.NotifyEnter
+            // 交给原有的 UIFocusBuffer → UIFocusSpeaker → 同一次 Speak。不新开语音、不改焦点/去重/
+            // 吞首格规则；页面种类、身份核对和结论全部由策略层读取/决定，其他页面或读不到证据时
+            // 原样返回 text。酒品泡酒物槽位不在这里追加（只在 N/Y 的详情出口）。
+            if (text != null && cn.StartsWith("BI_GearItem_Forge", StringComparison.Ordinal))
+                text = PageBrewingUpgradePolicy.AppendUpgradeStatus(__instance as UnrealEngine.UMG.UUserWidget, text);
+
             // 土地庙炼精=精魂强化页（UISoulSkillStrength，2026-09-29）：格子原来只报精魄名，
             // 没有行列——这一页的格子控件由 BP 生成、类名不在 C# 侧（页面 UISoulSkillStrength
             // 的格子是 GSTileView BITileView + VIItemPanel ItemPanel，条目类名查不到），
@@ -120,4 +137,3 @@ static class H_FocusEnter
         catch { return false; }
     }
 }
-

@@ -2,6 +2,9 @@ namespace WkAccess.RouteFollowCheck
 {
     public static partial class A_Checks
     {
+        // 正式库 287 条。红孩儿到夜叉王起终点相同，须跳过，另由 A2.5 核实。
+        const int ExpectedLoadedRoutes = 287 - 1;
+
         static TimelineRecord? Tick(CaseResult r, long ms)
             => r.Timeline.LastOrDefault(x => x.Kind == "tick" && x.AtMs == ms);
 
@@ -413,7 +416,7 @@ namespace WkAccess.RouteFollowCheck
             var expected = reverse
                 ? route.Points.AsEnumerable().Reverse().ToList()
                 : route.Points;
-            engine.CheckEqual("正式库加载总数", 285, r.FinalState.LoadedRouteCount);
+            engine.CheckEqual("正式库加载总数", ExpectedLoadedRoutes, r.FinalState.LoadedRouteCount);
             engine.CheckEqual("走内置分支", "内置", r.Routes.FirstOrDefault()?.Mode);
             engine.CheckEqual("选路原因", "发起导航", r.Routes.FirstOrDefault()?.Reason);
             engine.CheckEqual("选中点序与预期一致", PathText(expected),
@@ -448,14 +451,14 @@ namespace WkAccess.RouteFollowCheck
             engine.CheckEqual("回程寻路被约定匹配", true, r.PathCalls.FirstOrDefault()?.Matched);
             engine.CheckEqual("回程到达一次", 1, r.Events.Count(e => e.Kind == "Arrived"));
             engine.CheckEqual("回程最终不跟随", false, r.FinalState.Following);
-            engine.CheckEqual("正式库加载总数", 285, r.FinalState.LoadedRouteCount);
+            engine.CheckEqual("正式库加载总数", ExpectedLoadedRoutes, r.FinalState.LoadedRouteCount);
         }
 
         public static void A25_Check(ReplayEngine engine)
         {
             var r = engine.Result;
             var routes = RouteLibrary.Snapshot();
-            engine.CheckEqual("正式库加载总数", 285, routes.Count);
+            engine.CheckEqual("正式库加载总数", ExpectedLoadedRoutes, routes.Count);
             engine.CheckTrue("同坐标路线未进入内存库",
                 routes.All(x => !x.Note.Contains("红孩儿（从陨砖坑可导航到此） → 夜叉王", StringComparison.Ordinal)),
                 "读取器把同坐标路线装入了库");
@@ -670,7 +673,8 @@ namespace WkAccess.RouteFollowCheck
         {
             var r = engine.Result;
             var routes = RouteLibrary.Snapshot();
-            engine.CheckEqual("正式库折线 285", 285, routes.Count);
+            engine.CheckEqual("正式库折线总数", ExpectedLoadedRoutes, routes.Count);
+            engine.CheckEqual("正式库单向折线总数", 30, routes.Count(x => x.OneWay));
             engine.CheckEqual("正式库接力链 0", 0, routes.Sum(x => x.Relays.Count));
             engine.CheckEqual("本子例没有用正式数据走接力", 0, r.Routes.Count);
         }

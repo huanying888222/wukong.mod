@@ -1,0 +1,33 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <LangVersion>latest</LangVersion>
+    <AllowUnsafeBlocks>false</AllowUnsafeBlocks>
+    <NoWarn>CS0067</NoWarn>
+    <AssemblyName>CinemaCaptionCheck</AssemblyName>
+    <ModRoot Condition="'$(ModRoot)' == ''">..\..\csharp\WkAccess</ModRoot>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Compile Remove="reports\**\*.cs" />
+    <Compile Remove="before\**\*.cs" />
+    <Compile Include="$(ModRoot)\A11y\StorySounds.cs" Link="Formal\StorySounds.cs" />
+    <Compile Include="$(ModRoot)\A11yMod\CaptionSettings.cs" Link="Formal\CaptionSettings.cs" />
+    <Compile Include="$(ModRoot)\BM\UI\CgSpeaker.cs" Link="Formal\CgSpeaker.cs" />
+    <Compile Include="$(ModRoot)\BM\UI\StoryEvents.cs" Link="Formal\StoryEvents.cs" />
+    <Compile Include="$(ModRoot)\BM\UI\StoryMediaSignals.cs" Link="Formal\StoryMediaSignals.cs" />
+    <Compile Include="$(ModRoot)\BM\UI\SubtitleSpeaker.cs" Link="Formal\SubtitleSpeaker.cs" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Lib.Harmony" Version="2.3.3" />
+    <PackageReference Include="NAudio" Version="2.2.1" />
+  </ItemGroup>
+  <ItemGroup>
+    <Compile Include="$(ModRoot)\A11yMod\Sounds\StoryCueMenu.cs" Link="Joint\StoryCueMenu.cs" />
+    <Compile Include="$(ModRoot)\A11yMod\Sounds\StoryCuePort.cs" Link="Joint\StoryCuePort.cs" />
+  </ItemGroup>
+</Project>

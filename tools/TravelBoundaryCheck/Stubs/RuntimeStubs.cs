@@ -2,11 +2,11 @@ using System.Threading;
 
 namespace UnrealEngine.Runtime
 {
-    public readonly struct FVector
+    public struct FVector
     {
-        public readonly float X;
-        public readonly float Y;
-        public readonly float Z;
+        public float X;
+        public float Y;
+        public float Z;
 
         public FVector(double x, double y, double z) : this((float)x, (float)y, (float)z) { }
         public FVector(float x, float y, float z)
@@ -31,6 +31,13 @@ namespace UnrealEngine.Runtime
             Yaw = yaw;
             Roll = roll;
         }
+    }
+
+    // AD659-61：新几何生产文件使用到的引擎基础结构，仅补编译形状。
+    public struct FName
+    {
+        public readonly string Text;
+        public FName(string text) { Text = text ?? ""; }
     }
 
     public delegate void FSimpleDelegate();

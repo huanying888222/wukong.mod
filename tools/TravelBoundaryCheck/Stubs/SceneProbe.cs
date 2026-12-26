@@ -68,6 +68,8 @@ internal static partial class SceneProbe
     static bool _eventsSubscribed;
     static Timer? _fallbackTimer;
     static int _gateKeyboard=1, _gateMouse=2, _gateXInput=3, _gateRightKeys=4;
+    // T18 记录重置时机。各路真实重试及停表逻辑由 SceneClockCheck 回放。
+    static void ResetSubscribeGates() => Calls.Add("reset-gates");
     static void UnsubscribeEvents() => Calls.Add($"unsubscribe:{_eventsSubscribed}:{_events}:{_lifeTime}");
     static void TrySubscribe(int gate, long now, UWorld? world, string message, Action<UWorld?> subscribe, Func<bool> success) => subscribe(world);
     static void OnTick(float dt,UWorld? world) => Calls.Add("tick");

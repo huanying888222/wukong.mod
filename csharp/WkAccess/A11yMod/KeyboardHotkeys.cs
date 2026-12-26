@@ -275,8 +275,8 @@ internal static class KeyboardHotkeys
     /// 先吃掉，轮不到这条（2026-12-13 拆开；本条的键可由玩家改，菜单确认固定在回车）。</para></summary>
     public static void LockScannedTarget()
     {
-        // 台词/日志里的键名现取（2026-12-13 起这一条玩家可以改键，见 KeyTable.KeyTextOf）
-        var k = KeyTable.KeyTextOf("kb.world.lock");
+        // 台词/日志里的键名现取：已迁入核心的绑定以 GetLabel 为准，清空后不念旧键。
+        var k = BindingKeyText.Label("kb.world.lock", false) ?? "该键";
         Fire($"{k} 锁定刚扫到的目标");
         if (!WorldKeyOk($"{k} 锁定刚扫到的目标")) return;
         if (CgSpeaker.IsInCg) { A11yLog.Info($"[键位] {k} 忽略: 剧情 CG 中"); return; }
@@ -295,7 +295,7 @@ internal static class KeyboardHotkeys
                 return;
             default:
                 A11yLog.Info($"[键位] {k} 锁定: 这次会话还没扫过任何目标");
-                A11yTolk.Speak("先按 U、I、O 扫一个目标", interrupt: true);
+                A11yTolk.Speak(BindingPrompts.ScanAnyTarget(), interrupt: true);
                 return;
         }
     }
@@ -310,7 +310,7 @@ internal static class KeyboardHotkeys
     /// （用户锁了一堆目标后进了背包，出来前想清干净，这时候按不动才奇怪）。</para></summary>
     public static void UnlockAllLocks()
     {
-        Fire($"{KeyTable.KeyTextOf("kb.lock.unlockAll")} 解锁全部");
+        Fire($"{BindingKeyText.Label("kb.lock.unlockAll", false) ?? "该键"} 解锁全部");
         NavMenu.UnlockAll();
     }
 
@@ -329,7 +329,7 @@ internal static class KeyboardHotkeys
     /// 一个锁都没有、目标已死/已消失、跨图 → 出声拒绝（<c>NavMenu.OnCurrentLockTeleportRequest</c>）。</para></summary>
     public static void TeleportToLockedTarget()
     {
-        var k = KeyTable.KeyTextOf("kb.lock.teleport");
+        var k = BindingKeyText.Label("kb.lock.teleport", false) ?? "该键";
         Fire($"{k} 传送到锁定目标");
         if (!WorldKeyOk($"{k} 传送到锁定目标")) return;
         if (CgSpeaker.IsInCg) { A11yLog.Info($"[键位] {k} 忽略: 剧情 CG 中"); return; }

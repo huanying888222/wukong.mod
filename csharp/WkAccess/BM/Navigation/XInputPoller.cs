@@ -5,6 +5,8 @@ using UnrealEngine.SlateCore;
 using WkAccess.A11y;
 using WkAccess.A11y.UE;
 using WkAccess.A11yMod;
+using WkAccess.A11yMod.Features.Control;
+using WkAccess.A11yMod.Patches;
 using WkAccess.BM.Features.Control;
 using WkAccess.BM;
 using WkAccess.BM.Battle;
@@ -101,7 +103,7 @@ namespace WkAccess.BM.Navigation;
 /// 十字键 / 肩键 / L3 / Start / Back 在 C# 层找不到任何比键用点，只是"机制上同一条通道"，
 /// 那两行日志就是判断"哪几套真的会来"的唯一凭据。</para>
 /// </summary>
-public static class XInputPoller
+public static partial class XInputPoller
 {
     // 2026-10-11 清理：原来这里有 12 个 BTN_*（wButtons 的位掩码），随 §四.7·7.3"删掉每拍读 wButtons
     // 整套"一起作废——开关键现在全部走游戏按键事件，组合掩码由下面那组 _xxxHeld 布尔拼（见
@@ -336,11 +338,38 @@ public static class XInputPoller
         }
         _onKeyDown = null;
         _onKeyUp = null;
+        BindingInput.Disconnect();
         _onAnalog = null;
         StopAllWatches();
         ClearHeldAll();
+        SoundMenuGamepadInput.ResetTrigger();
         _hasPrevPad = _rtDownNow = _chordGate = _ltChordDuringHold = false;
         _ltDownAt = 0;
+    }
+
+    static readonly HashSet<string> _fixedMenuKeys = new(StringComparer.Ordinal);
+
+    static bool FixedMenuKey(string control)
+    {
+        if (NavMenu.CurrentMode == NavMenu.Mode.TeleportConfirm) return control is "Left" or "Right" or "A";
+        if (NavMenu.CurrentMode == NavMenu.Mode.Selecting) return control is "Up" or "Down" or "Right" or "A";
+        if (PlayerAttrMenu.IsOpen) return control is "Up" or "Down";
+        return false;
+    }
+
+    static bool ObservePreviewTrigger(bool ltDown, bool ltWas)
+    {
+        if (BindingInput.Modal) { SoundMenuGamepadInput.ResetTrigger(); return true; }
+        bool soundMenuLt = SoundMenuGamepadInput.ObserveLeftTrigger(ltDown, ltWas, SettingsMenu.CanPreviewSound);
+        return soundMenuLt;
+    }
+
+    internal static void ResetBindingInput()
+    {
+        StopAllWatches();
+        ClearHeldAll();
+        _ltChordDuringHold = true;
+        if (BindingInput.Modal) BindingInput.ClearGestures();
     }
 
     static void StopAllWatches()
@@ -356,13 +385,61 @@ public static class XInputPoller
     /// 宁可让后面那一次系统重复被当成新按下，也不能把脏账留着吞掉用户的下一按。</summary>
     static void ClearHeldAll()
     {
+        _fixedMenuKeys.Clear();
+        if (BindingPad.IsInstalled) BindingPad.Reset();
+        _menuDirections = 0;
+        StanceGestureGate.Cancel("手柄held账清空");
         _dpUpHeld = _dpDownHeld = _dpLeftHeld = _dpRightHeld = false;
         _upLongFired = _leftLongFired = _downLongFired = _rightLongFired = _r3LongFired = false;
         _leftReleasedAt = _downReleasedAt = _rightReleasedAt = _l3FirstPressAt = 0;
         _r3DownAt = _r3ReleasedAt = _rbDownAt = 0;
         _xReleasedAt = _xPrevReleasedAt = _rbReleasedAt = _rbPrevReleasedAt = 0;
         _aHeld = _bHeld = _xHeld = _yHeld = _rbHeld = _l3Held = _r3Held = _startHeld = _backHeld = false;
+        SoundMenuGamepadInput.ResetKeys();
     }
+
+    // 菜单消费的是 MOD 操作，游戏仍可能独立派发原生切棍动作。
+    // 记录菜单内按下的方向，直到对应松开。即使其间关了菜单也不补扫或切棍。
+    static int _menuDirections;
+    static bool MenuDirection(FKey key, bool down)
+    {
+        StanceDirection dir;
+        if (key.Equals(EKeys.Gamepad_DPad_Left)) dir = StanceDirection.Left;
+        else if (key.Equals(EKeys.Gamepad_DPad_Up)) dir = StanceDirection.Up;
+        else if (key.Equals(EKeys.Gamepad_DPad_Right)) dir = StanceDirection.Right;
+        else return false;
+
+        int bit = 1 << (int)dir;
+        bool held = (_menuDirections & bit) != 0;
+        if (!held && !SettingsMenu.IsOpen && !ReviewMode.IsOpen) return false;
+        if (down && held) return true;
+        _leftReleasedAt = _rightReleasedAt = 0;
+        // 跨菜单松开时，同时撤下先前在游戏中启动的长按检测。
+        switch (dir)
+        {
+            case StanceDirection.Left: _dpLeftHeld = _leftLongFired = false; _leftWatch.Stop(); break;
+            case StanceDirection.Up: _dpUpHeld = _upLongFired = false; _upWatch.Stop(); break;
+            case StanceDirection.Right: _dpRightHeld = _rightLongFired = false; _rightWatch.Stop(); break;
+        }
+        if (down)
+        {
+            _menuDirections |= bit;
+            StanceGestureGate.NoteDirectionDown(dir, false);
+        }
+        else
+        {
+            _menuDirections &= ~bit;
+            StanceGestureGate.NoteDirectionUp(dir, false, false, false);
+        }
+        return true;
+    }
+
+    /// <summary>AD659-42：只有正常战斗主界面、非组合/输入页/设置等菜单/教学时才把本次当作手势上下文。
+    /// 这只是松开沿的 eligibility 快照读取，不是新轮询，也不改变原有分支的守卫。</summary>
+    static bool StanceGestureEligible(bool inputBlocked)
+        => GameState.IsInGame && !_chordGate && !inputBlocked && !SettingsMenu.IsOpen && !ReviewMode.IsOpen
+           && !KeyCapture.IsActive && !PlayerAttrMenu.IsOpen && !GameState.IsTutorialMap
+           && NavMenu.CurrentMode == NavMenu.Mode.Idle;
 
     /// <summary>一个"按住类"开关键的长按看门狗：按下时挂、松开时停，
     /// <b>只有这个键真被按住时这张表才存在</b>（空闲期零开销）。
@@ -535,13 +612,20 @@ public static class XInputPoller
             }
 
             var key = UGSE_EngineFuncLib.GetInputKey(e);
+            if (!KeyCapture.IsActive && BindingInput.Pad(key, true)) { ResetBindingInput(); return; }
             var name = PadKeyName(key);
-            if (name == null) return;    // 键盘事件也从这条路过来：不是手柄开关键就立刻放行
+            if (name == null)
+            {
+                // AD659-42：键盘等非手柄键只用来阻断棍式手势的跨设备续接，自己的原路径立刻放行。
+                StanceGestureGate.NoteNonGamepadKey();
+                return;    // 键盘事件也从这条路过来：不是手柄开关键就立刻放行
+            }
 
             // 改键态（2026-10-11）：手柄键不能拿来绑 mod 键位（键位归游戏），补一句"只支持键盘键"，
             // 仍在改键态继续等。手柄动作整段让路——不然玩家在改键时按手柄会顺手把游戏功能按出来。
             if (KeyCapture.IsActive)
             {
+                StanceGestureGate.Cancel("改键态");
                 KeyCapture.TryAnnounceEditing();
                 return;
             }
@@ -549,11 +633,33 @@ public static class XInputPoller
             long now = Environment.TickCount;
             if (_seenDown.Add(name))
                 A11yLog.Info($"[XInputPoller] ✅ 事件收到(按下): {name}");   // 逐套取证：这一套到底会不会来
-            if (ControlGestureRules.IsStale(now, _lastKeyEventAt, StaleClearMs)) { ClearHeldAll(); StopAllWatches(); }
+            if (_lastKeyEventAt != 0 && ControlGestureRules.IsStale(now, _lastKeyEventAt, StaleClearMs)) { ClearHeldAll(); StopAllWatches(); }
             _lastKeyEventAt = now;
 
             // 非游戏内（主菜单/加载）：与旧轮询同款——整段不响应（按键透传给游戏）
             if (!GameState.IsInGame) return;
+            if (BindingPad.IsInstalled && PadBindingControl(key) is string control)
+            {
+                if (SoundMenuGamepadInput.OnKeyDown(key)) return;
+                if (ConfirmSpeaker.IsHandling && control is "Up" or "Down" or "Left" or "Right")
+                    ConfirmSpeaker.NotifyPlayerNav();
+                if (!FixedMenuKey(control))
+                {
+                    InstalledBindingKey(key, true, BindingPad.Clock());
+                    return;
+                }
+                if (!_fixedMenuKeys.Add(control)) return;
+                if (BindingPad.HasLiveState) BindingPad.Reset();
+            }
+            bool menuDirection = MenuDirection(key, true);
+            if (!menuDirection && (SettingsMenu.IsOpen || ReviewMode.IsOpen)) StanceGestureGate.NoteOtherGamepadKey();
+            if (SoundMenuGamepadInput.OnKeyDown(key)) return;
+            if (menuDirection) return;
+
+            // AD659-42：左/上/右是手势来源，其他的手柄键到来只清半截手势，不改变它们原来的分支。
+            bool stanceDirectionKey = key.Equals(EKeys.Gamepad_DPad_Left) || key.Equals(EKeys.Gamepad_DPad_Up)
+                                      || key.Equals(EKeys.Gamepad_DPad_Right);
+            if (!stanceDirectionKey) StanceGestureGate.NoteOtherGamepadKey();
 
             // 2026-12-05：十字键也是"玩家自己在翻确认弹窗的选项"。确认弹窗的"题面优先"闸门
             // 原来只认键盘方向键（KeyboardHotkeys → ConfirmSpeaker.NotifyPlayerNav），手柄玩家在
@@ -578,6 +684,7 @@ public static class XInputPoller
                 // 现在一律"闸门清了，再从那一刻起算 500ms"（见 UpLongTry 的返回 false 重挂）。
                 _upLongFired = false;
                 _upWatch.Arm(UpLongTry, LONG_PRESS_MS);
+                StanceGestureGate.NoteDirectionDown(StanceDirection.Up, StanceGestureEligible(EnvironmentScanSpeaker.IsInputPageBlocked()));
                 if (PlayerAttrMenu.IsOpen) FThreading.RunOnGameThread(PlayerAttrMenu.OnUp);
             }
             else if (key.Equals(EKeys.Gamepad_DPad_Down))
@@ -594,6 +701,7 @@ public static class XInputPoller
                 _dpLeftHeld = true;
                 _leftLongFired = false;
                 _leftWatch.Arm(LeftLongTry, LONG_PRESS_MS);
+                StanceGestureGate.NoteDirectionDown(StanceDirection.Left, StanceGestureEligible(EnvironmentScanSpeaker.IsInputPageBlocked()));
             }
             else if (key.Equals(EKeys.Gamepad_DPad_Right))
             {
@@ -601,6 +709,7 @@ public static class XInputPoller
                 _dpRightHeld = true;
                 _rightLongFired = false;
                 _rightWatch.Arm(RightLongTry, LONG_PRESS_MS);
+                StanceGestureGate.NoteDirectionDown(StanceDirection.Right, StanceGestureEligible(EnvironmentScanSpeaker.IsInputPageBlocked()));
             }
             else if (key.Equals(EKeys.Gamepad_FaceButton_Bottom))
             {
@@ -651,8 +760,22 @@ public static class XInputPoller
         {
             if (!_running) return;
             var key = UGSE_EngineFuncLib.GetInputKey(e);
+            if (!IsSlotOwner()) { Unbind(); return; }
+            if (BindingInput.Pad(key, false)) { ResetBindingInput(); return; }
             var name = PadKeyName(key);
             if (name == null) return;
+            if (BindingPad.IsInstalled && PadBindingControl(key) is string control)
+            {
+                if (SoundMenuGamepadInput.OnKeyUp(key)) return;
+                if (!_fixedMenuKeys.Remove(control))
+                {
+                    InstalledBindingKey(key, false, BindingPad.Clock());
+                    return;
+                }
+            }
+            bool menuDirection = MenuDirection(key, false);
+            if (SoundMenuGamepadInput.OnKeyUp(key)) return;
+            if (menuDirection) return;
 
             long now = Environment.TickCount;
             if (_seenUp.Add(name))
@@ -878,6 +1001,9 @@ public static class XInputPoller
                 FThreading.RunOnGameThread(NavMenu.OnUpShortPress);
             }
         }
+        // AD659-42：先让上面原有扫描/引导分支当场跑完，再把手势账记在同一个松开沿；不延迟、不掐反馈。
+        StanceGestureGate.NoteDirectionUp(StanceDirection.Up, !_upLongFired,
+            StanceGestureEligible(EnvironmentScanSpeaker.IsInputPageBlocked()), teleportRequested: false);
         _upLongFired = false;
     }
 
@@ -985,6 +1111,9 @@ public static class XInputPoller
                 FThreading.RunOnGameThread(NavMenu.OnShortPress);
             }
         }
+        // AD659-42：既有分支（含左双击询问）已当场执行；teleportRequested 优先清账，不重放原请求。
+        StanceGestureGate.NoteDirectionUp(StanceDirection.Left, !_leftLongFired,
+            StanceGestureEligible(inputBlocked), leftDouble);
         _leftLongFired = false;
     }
 
@@ -1046,6 +1175,9 @@ public static class XInputPoller
                 FThreading.RunOnGameThread(() => EnvironmentScanSpeaker.OnInteractScanKey());
             }
         }
+        // AD659-42：同上；右键原有复读/扫描/双击询问一字未改，只在之后记/清手势。
+        StanceGestureGate.NoteDirectionUp(StanceDirection.Right, !_rightLongFired,
+            StanceGestureEligible(inputBlocked), rightDouble);
         _rightLongFired = false;
     }
 
@@ -1158,13 +1290,34 @@ public static class XInputPoller
     public static void Tick()
     {
         if (!_running) return;
+        bool hasPad = XInputGetState(0, out var st) == 0;
+        TickFrame(hasPad, st);
+    }
+
+    /// <summary>离线回放专用：用给定手柄快照驱动同一 33ms 节拍主体；不调用 XInput P/Invoke。</summary>
+    internal static void TickSimulated(bool hasPad, byte leftTrigger, byte rightTrigger)
+    {
+        if (!_running) return;
+        var st = new XINPUT_STATE();
+        st.Gamepad.bLeftTrigger = leftTrigger;
+        st.Gamepad.bRightTrigger = rightTrigger;
+        TickFrame(hasPad, st);
+    }
+
+    static void TickFrame(bool hasPad, XINPUT_STATE st)
+    {
+        if (!_running) return;
 
         // 非游戏内（主菜单/加载）：把"按着"的账、长按看门狗、组合闸门一并作废。
         // 旧版是每 300ms 醒来重做一遍；现在只在"刚离开游戏内"那一拍做一次（同一件事，不重复做）。
         if (!GameState.IsInGame)
         {
+            // 从标题进入原生设置也能完成手柄单击/双击录入，不运行世界动作。
+            if (BindingInput.Editing && hasPad)
+                BindingInput.Tick(st.Gamepad.bLeftTrigger >= TRIGGER_THRESHOLD, st.Gamepad.bRightTrigger >= TRIGGER_THRESHOLD);
             if (_wasInGame)
             {
+                BindingInput.Disconnect();
                 _wasInGame = false;
                 _hasPrevPad = false;
                 // 2026-10-10 §四.7·7.3：开关键的"按着"账与长按看门狗一并作废（与 hasPrev 同款基线复位）
@@ -1197,11 +1350,11 @@ public static class XInputPoller
                 // "有时灵有时不灵"。现在只有"读手柄扳机"关在 hasPad 里，下半段每拍照跑。
                 // （原文还点了"一级页签/分类记账"和"输入类型巡检"两项：2026-10-10 §四.5·5.1/5.2/5.3
                 //   已把它们从这一拍挪去订游戏通知，这一拍不再有那两件事。）
-                bool hasPad = XInputGetState(0, out var st) == 0;
                 int padState = hasPad ? 1 : 0;
                 if (padState != _padState)
                 {
                     _padState = padState;
+                    if (!hasPad) BindingInput.Disconnect();
                     A11yLog.Info(hasPad
                         ? "[XInputPoller] 手柄已连接：手柄按键由游戏按键事件投递（本拍只读扳机 + 声呐/巡检）"
                         : "[XInputPoller] 未检测到手柄：手柄按键没有来源，键盘侧功能与声呐/锁定巡检/属性菜单照常");
@@ -1260,7 +1413,11 @@ public static class XInputPoller
                     // 同时按住期间 mod 全部静默（长按/短按/扫描/菜单/状态查询都不触发）。
                     bool ltDown = st.Gamepad.bLeftTrigger >= TRIGGER_THRESHOLD;
                     bool ltWas = _hasPrevPad && _prevPad.Gamepad.bLeftTrigger >= TRIGGER_THRESHOLD;
+                    // 第41项：提示音子组内LT按下沿只试听当前行；这一按的松开不再交给门外的路标声呐。
+                    bool soundMenuLt = !BindingPad.IsInstalled && ObservePreviewTrigger(ltDown, ltWas);
                     bool rtDown = st.Gamepad.bRightTrigger >= TRIGGER_THRESHOLD;
+                    bool bindingOwned = BindingInput.Tick(ltDown, rtDown);
+                    if (bindingOwned) _ltChordDuringHold = true;
                     bool chordDown = typeA ? rtDown : ltDown;      // 闸门键当前按住？
                     // 事件那边要用它（类型一：RT 按着时 L3 让给游戏 = 放法宝）；33ms 的陈旧无妨，
                     // 那本来就是"一直按着"的键。
@@ -1301,6 +1458,8 @@ public static class XInputPoller
                     // 原来靠 comboMask 的两个"上升沿"条件拼（谁先按都认），现在每拍直接看"两个都按着"，
                     // 先按后按都成立、也不会因为中间丢一拍而漏判。
                     if (chordDown && chordPartner) _chordGate = true;
+                    if (_chordGate) StanceGestureGate.NoteChordBlocked();   // AD659-42：组合只清手势，不改组合原闸门
+                    if (_chordGate && BindingPad.IsInstalled && BindingPad.HasLiveState) BindingPad.Reset();
 
                     // ── 路标声呐：LT 短按（2026-10-09 用户需求，计划 docs/路标声呐-实施计划.md §3.3）──
                     // 两档输入类型**都用 LT**：类型二 LT 本来就是组合前缀（单独按游戏里什么都不干），
@@ -1311,27 +1470,32 @@ public static class XInputPoller
                     // 长按一律不算：类型一按住 LT 要持续舞棍花，松手不该顺手把声呐开上。
                     // 2026-11-05：判据里的"别的键"换成上面的 ltPartner（补上 RT 与 R3 等），
                     // 并在松开那一拍再取一次现况——防"另一半与 LT 同一拍松手"被漏掉。
-                    if (ltDown && !ltWas)
+                    // 第六批安装统一运行时后，LT 的单按由 BindingPad 按有效绑定判定；这里
+                    // 只保留旧环境 / 旧测试的默认路径，避免同一沿既派新动作又补旧声呐。
+                    if (!BindingPad.IsInstalled)
                     {
-                        _ltDownAt = Environment.TickCount;
-                        _ltChordDuringHold = false;
-                    }
-                    if (ltDown && ltPartner) _ltChordDuringHold = true;   // 按住期间碰了"另一半" → 这一轮作废
-                    if (!ltDown && ltWas)
-                    {
-                        long ltHeldMs = _ltDownAt != 0 ? Environment.TickCount - _ltDownAt : -1;
-                        _ltDownAt = 0;
-                        bool touched = _ltChordDuringHold || otherButtons || rtDown || comboMask != 0;
-                        _ltChordDuringHold = false;
-                        // 这一下算不算"干净地短按一下"：按住期间没碰别的键 + 时长在上限内 + 不在组合静默闸门里 + 没开输入型页面。
-                        bool ltTap = !touched && ControlGestureRules.IsShortTap(ltHeldMs, LT_TAP_MS)
-                                     && !_chordGate && !inputBlocked;
-                        if (ltTap) FThreading.RunOnGameThread(WaypointSonar.HandleGamepadTap);
-                        // 取证（2026-11-05）：本来够得上"短按一下"、却因为碰过组合的另一半被作废时留一行。
-                        // 精魄/法宝那几下都该走到这里；日志里看不到这一行 = 组合还没被认出来。
-                        else if (touched && ControlGestureRules.IsShortTap(ltHeldMs, LT_TAP_MS))
-                            A11yLog.Debug("[XInputPoller] LT 短按作废：按住期间碰过组合的另一半"
-                                          + "（另一根扳机 / R3 / 面键 / 十字 / Start / Back）");
+                        if (ltDown && !ltWas && !bindingOwned)
+                        {
+                            _ltDownAt = Environment.TickCount;
+                            _ltChordDuringHold = false;
+                        }
+                        if (ltDown && ltPartner) _ltChordDuringHold = true;   // 按住期间碰了"另一半" → 这一轮作废
+                        if (!ltDown && ltWas)
+                        {
+                            long ltHeldMs = _ltDownAt != 0 ? Environment.TickCount - _ltDownAt : -1;
+                            _ltDownAt = 0;
+                            bool touched = _ltChordDuringHold || otherButtons || rtDown || comboMask != 0;
+                            _ltChordDuringHold = false;
+                            // 这一下算不算"干净地短按一下"：按住期间没碰别的键 + 时长在上限内 + 不在组合静默闸门里 + 没开输入型页面。
+                            bool ltTap = !bindingOwned && !touched && ControlGestureRules.IsShortTap(ltHeldMs, LT_TAP_MS)
+                                         && !_chordGate && !inputBlocked;
+                            if (ltTap && !soundMenuLt) FThreading.RunOnGameThread(WaypointSonar.HandleGamepadTap);
+                            // 取证（2026-11-05）：本来够得上"短按一下"、却因为碰过组合的另一半被作废时留一行。
+                            // 精魄/法宝那几下都该走到这里；日志里看不到这一行 = 组合还没被认出来。
+                            else if (touched && ControlGestureRules.IsShortTap(ltHeldMs, LT_TAP_MS))
+                                A11yLog.Debug("[XInputPoller] LT 短按作废：按住期间碰过组合的另一半"
+                                              + "（另一根扳机 / R3 / 面键 / 十字 / Start / Back）");
+                        }
                     }
 
                     // 输入页面内按住不计长按时长（2026-08-11 修复）：原来靠"输入页里每拍刷新按下时刻"
@@ -1356,6 +1520,7 @@ public static class XInputPoller
                     // 2026-10-10 §四.7·7.3：开关键的"按着"账与长按看门狗同理作废
                     _rtDownNow = false;
                     ClearHeldAll();
+                    SoundMenuGamepadInput.ResetTrigger();
                     StopAllWatches();
                 }
 

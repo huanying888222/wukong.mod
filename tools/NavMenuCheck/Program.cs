@@ -22,7 +22,7 @@ public static class Program
 
     static int Run(string[] args)
     {
-        bool list = false, all = false, showSources = false;
+        bool list = false, all = false, showSources = false, freshProcessProbe = false;
         string? scenario = null, outPath = null, outDir = null, startedMarker = null;
         string? compareOld = null, compareNew = null;
         for (int i = 0; i < args.Length; i++)
@@ -32,6 +32,7 @@ public static class Program
                 case "--list": list = true; break;
                 case "--all": all = true; break;
                 case "--sources": showSources = true; break;
+                case "--fresh-process-probe": freshProcessProbe = true; break;
                 case "--compare":
                     compareOld = ++i < args.Length ? args[i] : throw new ArgumentException("--compare 缺少旧目录");
                     compareNew = ++i < args.Length ? args[i] : throw new ArgumentException("--compare 缺少新目录");
@@ -55,6 +56,17 @@ public static class Program
             for (int i = 0; i < GeneratedSourceInfo.Files.Length; i++)
                 Console.WriteLine(GeneratedSourceInfo.Labels[i] + "\t" + GeneratedSourceInfo.Files[i] + "\t" + GeneratedSourceInfo.BuildSha256[i]);
             return 0;
+        }
+
+        if (freshProcessProbe)
+        {
+            // D10 用：这个分支不读报告、不共享父进程任何静态对象，只观察真正的新进程。
+            var state = StateProbe.Snapshot();
+            bool empty = state.Mode == "Idle" && state.LineMemory.Count == 0 && state.StationMemory.Count == 0;
+            // 输出必须不含 PID 等每次运行变化的值，D10 的 ReturnValue/GenericCalls 会进入业务指纹。
+            Console.WriteLine($"mode={state.Mode} lineMemory={state.LineMemory.Count} " +
+                              $"stationMemory={state.StationMemory.Count}");
+            return empty ? 0 : 3;
         }
 
         if (compareOld != null && compareNew != null)

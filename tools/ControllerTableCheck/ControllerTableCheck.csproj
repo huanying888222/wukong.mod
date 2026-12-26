@@ -1,0 +1,21 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <LangVersion>latest</LangVersion>
+    <AssemblyName>ControllerTableCheck</AssemblyName>
+    <RootNamespace>ControllerTableCheck</RootNamespace>
+    <DefaultItemExcludes>$(DefaultItemExcludes);Before\**;.work\**;reports\**;bin\**;obj\**</DefaultItemExcludes>
+    <ModRoot Condition="'$(ModRoot)' == ''">$(MSBuildThisFileDirectory)..\..\csharp\WkAccess</ModRoot>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Lib.Harmony" Version="2.3.3" />
+    <Compile Include="$(ModRoot)\A11yMod\NativeKeyText.cs" Link="Production\NativeKeyText.cs" />
+    <Compile Include="$(ModRoot)\A11yMod\NativeGamepadKeyList.cs" Link="Production\NativeGamepadKeyList.cs" />
+    <Compile Include="$(ModRoot)\A11yMod\NativeGamepadSettings.cs" Link="Production\NativeGamepadSettings.cs" />
+    <Compile Include="$(ModRoot)\A11yMod\PadTableRuntime.cs" Link="Production\PadTableRuntime.cs" />
+    <Compile Include="$(ModRoot)\A11yMod\Patches\PadTablePatch.cs" Link="Production\PadTablePatch.cs" />
+  </ItemGroup>
+</Project>

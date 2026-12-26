@@ -15,16 +15,8 @@ namespace WkAccess.A11yMod.Patches;
 /// ＝**右侧选中件变了**（列表跳格子、武器树挪光标都会走），
 /// <c>DataStore.WeaponBuildPageType → OnChangeWeaponBuildPageType</c>（:130）＝**列表↔武器树切换**。</para>
 ///
-/// <para><b>为什么不挂 <c>SelectEquipDetail.Uid</c> 那个回调</b>（反编译逐行核对过）：
-/// 选中件的两次写入都在同一个延迟刷里、且顺序固定——
-/// <c>UIWeaponBuild.SetSelectedItem</c>（:585）先 <c>SetSelectedUid</c>（:595）再
-/// <c>SetSelectedId</c>（:596），而 <c>DSDetailBase.SetItemId</c>（:289）与 <c>SetUid</c> 都是
-/// <c>DelayUpdateDetail.Start(...)</c> 排进同一个队列（FIFO）。也就是说 **Uid 回调先响、
-/// 那一刻 <c>ItemId</c> 还是上一件**，在它里面读面板会念出上一件的名字（重影）。
-/// 只挂后响的 ItemId 回调，读到的才是刷完的最终值——与旧轮询"每 100ms 采一次稳态"同一个结果。</para>
-///
-/// <para>Uid/ItemId 都换了但武器 ID 没变（相邻两格同一把武器）时不出声——
-/// 旧轮询比的就是这个 ID，口径逐字一致。</para>
+/// <para>Uid 早于 ItemId 刷新。只在角色列表、且背包证实新实例与上次编号相同时处理 Uid。
+/// 不同款仍等 ItemId，铸造和树视图也沿用原入口。</para>
 ///
 /// <para>页面销毁不挂钩子：这一页离开后，别的页面激活那一下 <c>SceneMonitor.OnEvtUIActived</c>
 /// 会走到 <c>WeaponBuildAnnouncer.NotifyPageActivated</c> 的收摊分支（<c>StopListening</c>），
@@ -45,14 +37,50 @@ internal static class WeaponBuildPatch
     /// <summary>挂补丁（ModMain.Init 在 PatchAll 之后调用）。</summary>
     public static void Apply(Harmony harmony)
     {
+        CraftFocus.DetailUpdatesObserved = false;
         bool ok = true;
         ok &= Hook(harmony, "OnUIPageConstructImpl", nameof(H_Construct), "页面构造");
+        ok &= Hook(harmony, "OnChangeSelectDetailEquipUid", nameof(H_RoleUidChanged), "同款武器实例变化");
         ok &= Hook(harmony, "OnChangeSelectDetailEquipItemId", nameof(H_SelectChanged), "右侧选中件变化");
         ok &= Hook(harmony, "OnChangeWeaponBuildPageType", nameof(H_PageTypeChanged), "列表↔武器树切换");
+        ok &= HookDetailUpdated(harmony);
         A11yLog.Info(ok
-            ? "[WeaponBuild] ✅ 事件钩子全挂上：选中件／视图切换／构造（本页零定时器，不再轮询）"
-            : "[WeaponBuild] ⚠ 有事件钩子没挂上（见上面各行）→ 本页已无轮询兜底，"
-              + "对应那部分不会念；把上面几行日志发我补挂点");
+            ? "[WeaponBuild] ✅ 事件钩子全挂上：选中件／同款实例／视图切换／构造／本轮详情完成（本页零定时器，不再轮询）"
+            : "[WeaponBuild] ⚠ 有事件钩子没挂上（见上面各行）→ 本页已无轮询兜底；选中/视图对应部分不会念，"
+              + "详情完成钩子失败时只退回收到的原名，不猜铸造/强化状态；把上面几行日志发我补挂点");
+    }
+
+    /// <summary>
+    /// 动作计算可能在解锁变化时提前触发。兵器页仅接受选中事件之后的计算结果。
+    /// 这是已有的游戏回调（原来由 DelayInvoke 驱动），不是新定时器；只做后置转发，
+    /// 由两个既有 Announcer 各自核对“这是我的当前页的 SelectEquipDetail”后才继续。
+    /// </summary>
+    static bool HookDetailUpdated(Harmony harmony)
+    {
+        try
+        {
+            var target = AccessTools.Method(typeof(DSEquipDetail), "UpdateDetailActionType", Type.EmptyTypes);
+            if (target == null)
+            {
+                A11yLog.Warning("[WeaponBuild] 找不到 DSEquipDetail.UpdateDetailActionType，本轮详情完成钩子未挂");
+                return false;
+            }
+            var postfix = AccessTools.Method(typeof(WeaponBuildPatch), nameof(H_DetailUpdated));
+            if (postfix == null)
+            {
+                A11yLog.Warning("[WeaponBuild] 找不到自身 H_DetailUpdated，本轮详情完成钩子未挂");
+                return false;
+            }
+            harmony.Patch(target, postfix: new HarmonyMethod(postfix));
+            CraftFocus.DetailUpdatesObserved = true;
+            return true;
+        }
+        catch (Exception ex)
+        {
+            A11yLog.Error($"[WeaponBuild] 挂 DSEquipDetail.UpdateDetailActionType 异常（详情状态增强降级为仅原名）: "
+                          + $"{ex.GetType().Name}: {ex.Message}");
+            return false;
+        }
     }
 
     static bool Hook(Harmony harmony, string targetName, string hookName, string label)
@@ -82,7 +110,7 @@ internal static class WeaponBuildPatch
         }
     }
 
-    // ── 三个 postfix：只做转发，播报逻辑全在 WeaponBuildAnnouncer（保持分层）──
+    static void H_RoleUidChanged(UIWeaponBuild __instance) => WeaponBuildAnnouncer.NotifyRoleUidChanged(__instance);
 
     /// <summary>页面构造完成（DataStore 与那一批绑定刚建好）→ 取基线，不播页名。</summary>
     static void H_Construct(UIWeaponBuild __instance) => WeaponBuildAnnouncer.NotifyPageBuilt(__instance);
@@ -92,4 +120,19 @@ internal static class WeaponBuildPatch
 
     /// <summary>列表↔武器树切换。</summary>
     static void H_PageTypeChanged(UIWeaponBuild __instance) => WeaponBuildAnnouncer.NotifyPageTypeChanged(__instance);
+
+    /// <summary>本轮详情动作/材料算完（page 自己的候选详情与参照详情都会走到这里，由 Announcer 筛选）。</summary>
+    static void H_DetailUpdated(DSEquipDetail __instance)
+    {
+        try
+        {
+            WeaponBuildAnnouncer.NotifyDetailUpdated(__instance);
+            EquipBuildAnnouncer.NotifyDetailUpdated(__instance);
+        }
+        catch (Exception ex)
+        {
+            try { A11yLog.Warning($"[WeaponBuild] 本轮详情完成转发异常: {ex.GetType().Name}: {ex.Message}"); }
+            catch { }
+        }
+    }
 }

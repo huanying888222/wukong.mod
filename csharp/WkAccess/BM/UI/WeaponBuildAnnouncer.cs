@@ -1,5 +1,6 @@
 using WkAccess.A11y;
 using WkAccess.A11y.UE;
+using WkAccess.A11yMod.Features.Page;
 
 namespace WkAccess.BM.UI;
 
@@ -33,8 +34,7 @@ namespace WkAccess.BM.UI;
 /// <c>WeaponBuildPageType → OnChangeWeaponBuildPageType</c>（:130）＝列表↔武器树。
 /// 两个回调 + 构造，取代原来的 100ms 定时器；读的还是原来那处字段
 /// （<c>SelectEquipDetail</c>／<c>WeaponBuildPageType</c>），播报内容不变，只是不再有延迟、不再空转。
-/// （<c>SelectEquipDetail.Uid</c> 那个回调**故意不挂**：它在同一延迟刷里先响、那一刻 ItemId 还是上一件，
-/// 会在里面读出重影——理由与行号写在 <see cref="WkAccess.A11yMod.Patches.WeaponBuildPatch"/> 类注释里。）</para>
+/// 角色更换列表另处理同款实例切换，须通过背包核对新实例确属当前武器。</para>
 /// </summary>
 public static class WeaponBuildAnnouncer
 {
@@ -43,8 +43,15 @@ public static class WeaponBuildAnnouncer
 
     static bool _active;
     static int _lastPageType = -1;   // 上次页面类型（-1=未初始化）
+    static ulong _lastRoleUid;
     static int _lastSelectId = -1;   // 上次选中棍子 ID（跳格子播报基线）
     static bool _baselineReady;      // 打开页基线是否已取（构造钩子写；取之前到的事件一律当基线吞掉）
+
+    // AD659 功能 16：兵器铸造（非纯更换）的本次选中先待播，等游戏把本轮
+    // SelectEquipDetail.DetailActionType 算完再报“名称，状态”。只保存本次待播身份，不缓存材料，也不拿上一个格子的动作/成本来判断下一格。
+    static GSUIPage? _pendingPage;
+    static int _pendingId;
+    static string? _pendingName;
 
     static readonly System.Reflection.BindingFlags _flags =
         System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic
@@ -62,15 +69,17 @@ public static class WeaponBuildAnnouncer
     {
         _active = false;
         _baselineReady = false;
+        ClearPending();
     }
 
     static void StopListening()
     {
         _active = false;
         _baselineReady = false;
+        ClearPending();
     }
 
-    // ── 事件入口（A11yMod\Patches\UIWeaponBuild.cs 的三个 postfix 调用；旧 100ms 轮询体已删除）──
+    // ── 原三个事件入口 + AD659 本轮详情完成后置（A11yMod\Patches\UIWeaponBuild.cs；无轮询）──
 
     /// <summary>页面构造完成：取基线（当前视图类型 + 当前选中棍），按用户要求**不播页名**。
     /// 基线取完之前到达的选中事件一律当基线吞掉——构造里的 <c>BindValueToCustom</c> 会当场回调一次。</summary>
@@ -80,6 +89,7 @@ public static class WeaponBuildAnnouncer
         {
             if (page == null) return;
             _active = true;
+            ClearPending();
             TakeBaseline(page);
             A11yLog.Info($"[WeaponBuild] 打开: 类型={_lastPageType}（事件驱动，按用户要求不播页名）");
         }
@@ -89,32 +99,48 @@ public static class WeaponBuildAnnouncer
         }
     }
 
-    /// <summary>右侧选中件变了（详情区 <c>SelectEquipDetail</c> 的 Uid / ItemId 两个回调都走这里）。
-    /// 两个回调读的是同一处字段，靠 ID 去重只念一次（相邻两格同款武器＝同一个 ID，也不重念，
-    /// 与旧轮询逐字同一口径）。</summary>
+    /// <summary>同款武器可能只更新 Uid。仅在新实例和现有编号匹配时处理，避免错读上一件。</summary>
+    internal static void NotifyRoleUidChanged(GSUIPage page)
+    {
+        if (!_active || !_baselineReady || page == null || _lastSelectId <= 0) return;
+        if (EquipChangeReader.ReadRoleWeaponUid(page, _lastSelectId) != 0)
+            NotifySelectionChanged(page);
+    }
+
+    /// <summary>铸造和树视图沿用编号去重。披挂武器列表还区分同款的不同实例。</summary>
     public static void NotifySelectionChanged(GSUIPage page)
     {
         try
         {
-            if (page == null) return;
-            _active = true;
+            if (!_active || page == null || !ReferenceEquals(page, GSG.UIMgr?.GetStackTopUIPage())) return;
+            bool role = EquipChangeReader.IsRoleWeaponPage(page);
             int selectId = ReadSelectIdOf(page);
             if (!_baselineReady)   // 构造钩子没挂上/还没跑到：第一次当基线，不播（降级路径）
             {
                 TakeBaseline(page);
                 return;
             }
-            if (selectId == _lastSelectId) return;
+            ulong uid = role ? EquipChangeReader.ReadRoleWeaponUid(page, selectId) : 0;
+            if (selectId == _lastSelectId && (uid == 0 || uid == _lastRoleUid)) return;
+            _lastRoleUid = uid;
             _lastSelectId = selectId;
+            ClearPending();
             if (selectId <= 0) return;
 
-            // 跳格子：只播选中棍子名（详情与对比参照留到 Y 键）
+            // 跳格子：原回调仍在这里；纯武器更换/钩子不可用时按原样立即播选中武器名。
             var nm = BagItemTracker.ResolveEquipName(selectId);
-            if (!string.IsNullOrEmpty(nm))
+            if (string.IsNullOrEmpty(nm)) return;
+            if (CraftFocus.IsWeaponSwitchPage(page) || !CraftFocus.DetailUpdatesObserved)
             {
-                A11yLog.Info($"[WeaponBuild] 格子(选中事件): {nm}");
-                OnAnnounce?.Invoke(nm!);
+                AnnounceSelection(EquipChangePolicy.AppendWeaponSwitchStatus(page, selectId, nm!));
+                return;
             }
+
+            // 兵器铸造：只记本次候选，等 DSEquipDetail.UpdateDetailActionType 的
+            // 原游戏回调确认本轮动作/材料刷新完再一次性播“名称，状态”。
+            _pendingPage = page;
+            _pendingId = selectId;
+            _pendingName = nm;
         }
         catch (Exception ex)
         {
@@ -129,8 +155,7 @@ public static class WeaponBuildAnnouncer
     {
         try
         {
-            if (page == null) return;
-            _active = true;
+            if (!_active || page == null || !ReferenceEquals(page, GSG.UIMgr?.GetStackTopUIPage())) return;
             int pageType = ReadPageTypeOf(page);
             if (!_baselineReady)
             {
@@ -138,7 +163,9 @@ public static class WeaponBuildAnnouncer
                 return;
             }
             if (pageType == _lastPageType) return;
+            ClearPending();
             _lastPageType = pageType;
+            _lastRoleUid = EquipChangeReader.ReadRoleWeaponUid(page, _lastSelectId);
             A11yLog.Info($"[WeaponBuild] 视图切换(事件): 类型={pageType}");
             OnAnnounce?.Invoke(pageType == 1 ? "锻造树" : "返回列表");
         }
@@ -151,9 +178,58 @@ public static class WeaponBuildAnnouncer
     /// <summary>取打开页基线：当前视图类型 + 当前选中棍（都不播）。</summary>
     static void TakeBaseline(GSUIPage page)
     {
+        ClearPending();
         _lastPageType = ReadPageTypeOf(page);
         _lastSelectId = ReadSelectIdOf(page);
+        _lastRoleUid = EquipChangeReader.ReadRoleWeaponUid(page, _lastSelectId);
         _baselineReady = true;
+    }
+
+    static void AnnounceSelection(string name)
+    {
+        A11yLog.Info($"[WeaponBuild] 格子(选中事件): {name}");
+        OnAnnounce?.Invoke(name);
+    }
+
+    /// <summary>
+    /// AD659 功能 16：游戏的 DSEquipDetail.UpdateDetailActionType 已把本轮动作算完。
+    /// 只接受当前 UIWeaponBuild 的 SelectEquipDetail 刷新；CompareEquipDetail 永远不参与。
+    /// </summary>
+    public static void NotifyDetailUpdated(object? detail)
+    {
+        try
+        {
+            // UpdateIsUnlock 可能在 ItemId 变更回调之前同步重算，彼时成本仍是上一件。
+            // 只接受本次选中之后的完成通知，不缓存预先到达的动作。
+            var page = _pendingPage;
+            if (!_active || !_baselineReady || page == null || detail == null || _pendingId <= 0) return;
+            if (!ReferenceEquals(page, GSG.UIMgr?.GetStackTopUIPage())
+                || !ReferenceEquals(ReadSelectedDetailOf(page), detail)
+                || ReadGoodsId(detail) != _pendingId || _lastSelectId != _pendingId) return;
+            var facts = CraftFocus.ReadWeaponForge(page, out bool noCandidate);
+            if (facts == null && !noCandidate) return;
+            var finalText = CraftFocusPolicy.AppendStatus(_pendingName!, facts);
+            ClearPending();
+            AnnounceSelection(finalText);
+        }
+        catch (Exception ex)
+        {
+            A11yLog.Warning($"[WeaponBuild] 详情刷新通知异常: {ex.GetType().Name}: {ex.Message}");
+        }
+    }
+
+    static object? ReadSelectedDetailOf(GSUIPage page)
+    {
+        var ds = ReadField(page, "DataStore");
+        var cmp = ReadField(ds, "EquipDetailCompare");
+        return cmp == null ? null : ReadField(cmp, "SelectEquipDetail");
+    }
+
+    static void ClearPending()
+    {
+        _pendingPage = null;
+        _pendingId = 0;
+        _pendingName = null;
     }
 
     /// <summary>读页面视图类型：0=列表 1=武器树。</summary>

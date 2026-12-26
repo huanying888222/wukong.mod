@@ -1,0 +1,88 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <LangVersion>latest</LangVersion>
+    <AssemblyName>BindingHoldCheck</AssemblyName>
+    <RootNamespace>WkAccess.A11y</RootNamespace>
+    <ModRoot Condition="'$(ModRoot)' == ''">$(MSBuildThisFileDirectory)..\..\csharp\WkAccess</ModRoot>
+  </PropertyGroup>
+
+  <!-- 涓撻」鐩存帴閾炬帴鏈粍 4 浠芥柊鐢熶骇婧愪笌鐪熷疄 MonotonicClock锛沊InputPoller 鍙婂叾渚濊禆涓?       ControlBoundaryCheck 鐩稿悓锛岀敤鍐呭瓨閿簨浠堕┍鍔ㄧ湡瀹?OnKeyDown/OnKeyUp銆?       澶栭儴娓告垙瀵硅薄銆佸師鐢熷姩浣滃熀绫汇€丠armony 娉ㄥ唽鍣ㄣ€佽灞忎笌鏃堕棿 ONLY 鐢辨湰宸ュ叿 Stubs/StanceStubs 鎻愪緵銆?-->
+  <ItemGroup>
+    <Compile Remove="reports/**/*.cs" />
+    <Compile Remove="Tests/**/*.cs" />
+    <Compile Include="$(ModRoot)\A11yMod\Sounds\SoundMenuGamepadInput.cs" Link="ModSources\SoundMenuGamepadInput.cs" />
+    <Compile Include="$(ModRoot)\A11y\Runtime\MonotonicClock.cs" Link="ModSources\MonotonicClock.cs" />
+    <Compile Include="$(ModRoot)\A11yMod\Features\Control\StanceGesturePolicy.cs" Link="ModSources\StanceGesturePolicy.cs" />
+    <Compile Include="$(ModRoot)\A11yMod\Features\Control\StanceSwitchSpeech.cs" Link="ModSources\StanceSwitchSpeech.cs" />
+    <Compile Include="$(ModRoot)\BM\Battle\PlayerStanceFacts.cs" Link="ModSources\PlayerStanceFacts.cs" />
+    <Compile Include="$(ModRoot)\A11yMod\Patches\StanceGestureGate.cs" Link="ModSources\StanceGestureGate.cs" />
+
+    <Compile Include="$(ModRoot)\A11yMod\KeyboardPoller.cs" Link="ModSources\KeyboardPoller.cs" />
+    <Compile Include="$(ModRoot)\BM\Navigation\XInputPoller.cs" Link="ModSources\XInputPoller.cs" />
+    <Compile Include="$(ModRoot)\BM\InteractMonitor.cs" Link="ModSources\InteractMonitor.cs" />
+    <Compile Include="$(ModRoot)\A11yMod\InteractSpeaker.cs" Link="ModSources\InteractSpeaker.cs" />
+    <Compile Include="$(ModRoot)\A11yMod\EnvironmentScanSpeaker.cs" Link="ModSources\EnvironmentScanSpeaker.cs" />
+    <Compile Include="$(ModRoot)\BM\Battle\BossDistance.cs" Link="ModSources\BossDistance.cs" />
+    <Compile Include="$(ModRoot)\A11yMod\CameraTurnKeys.cs" Link="ModSources\CameraTurnKeys.cs" />
+    <Compile Include="$(ModRoot)\A11yMod\MouseHoldKeys.cs" Link="ModSources\MouseHoldKeys.cs" />
+    <Compile Include="$(ModRoot)\A11yMod\RightSideKeys.cs" Link="ModSources\RightSideKeys.cs" />
+    <Compile Include="$(ModRoot)\A11yMod\GameTargetLock.cs" Link="ModSources\GameTargetLock.cs" />
+    <Compile Include="$(ModRoot)\BM\Features\Control\ControlGestureRules.cs" Link="ModSources\ControlGestureRules.cs" />
+    <Compile Include="$(ModRoot)\BM\Features\Control\ControlLockAttemptToken.cs" Link="ModSources\ControlLockAttemptToken.cs" />
+    <Compile Include="$(ModRoot)\BM\Battle\AttackAlertMonitor.cs" Link="ModSources\AttackAlertMonitor.cs" />
+    <Compile Include="$(ModRoot)\BM\Features\Control\ControlInteractTypeNames.cs" Link="ModSources\ControlInteractTypeNames.cs" />
+    <Compile Include="$(ModRoot)\BM\Features\Control\ControlAlertGate.cs" Link="ModSources\ControlAlertGate.cs" />
+    <Compile Include="$(ModRoot)\A11yMod\Features\Control\ControlAlertSound.cs" Link="ModSources\ControlAlertSound.cs" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Using Include="WkAccess.A11y" />
+    <Using Include="WkAccess.A11y.UE" />
+    <Using Include="WkAccess.A11yMod" />
+    <Using Include="WkAccess.A11yMod.Patches" />
+    <Using Include="WkAccess.BM" />
+    <Using Include="WkAccess.BM.Battle" />
+    <Using Include="WkAccess.BM.Navigation" />
+    <Using Include="WkAccess.BM.UI" />
+    <Using Include="WkAccess.A11yMod.Features.Control" />
+    <Using Include="WkAccess.BM.Features.Control" />
+    <Using Include="CSharpModBase" />
+    <Using Include="b1" />
+    <Using Include="System.Collections.Generic" />
+    <Using Include="System.Linq" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- AD659-05锛氫粎琛ユ柊姝ｅ紡婧愰摼鎺ワ紱鍘熺瓥鐣?闂搁棬/鏂█涓嶆敼锛屽疄闄?Poller 鍒嗗彂璧扮湡瀹炵粦瀹氭牳蹇冦€?-->
+    <Using Include="CSharpModBase" />
+    <Compile Include="$(ModRoot)\A11yMod\WkConfig.cs" Link="ModSources\WkConfig.cs" />
+    <Compile Include="$(ModRoot)\A11yMod\ModBindingModel.cs" Link="ModSources\ModBindingModel.cs" />
+    <Compile Include="$(ModRoot)\A11yMod\ModBindingCatalog.cs" Link="ModSources\ModBindingCatalog.cs" />
+    <Compile Include="$(ModRoot)\A11yMod\ModBindingStore.cs" Link="ModSources\ModBindingStore.cs" />
+    <Compile Include="$(ModRoot)\A11yMod\ModBindingCore.cs" Link="ModSources\ModBindingCore.cs" />
+    <Compile Include="$(ModRoot)\A11yMod\ModBindingRuntime.cs" Link="ModSources\ModBindingRuntime.cs" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Compile Include="$(ModRoot)\A11yMod\BindingInput.cs" Link="ModSources\BindingInput.cs" />
+    <!-- AD659-06 绗?缁勶細Camera/BindingInput 鐨勬柊鎸佺画閿緷璧栵紝鍙ˉ涓や唤鏂扮敓浜ф簮銆?-->
+    <Compile Include="$(ModRoot)\A11yMod\BindingHold.cs" Link="ModSources\BindingHold.cs" />
+    <Compile Include="$(ModRoot)\A11yMod\ModBindingHold.cs" Link="ModSources\ModBindingHold.cs" />
+    <Compile Include="$(ModRoot)\A11yMod\ReviewShortcutAction.cs" Link="ModSources\ReviewShortcutAction.cs" />
+    <Compile Include="$(ModRoot)\A11yMod\ReviewShortcutGamepad.cs" Link="ModSources\ReviewShortcutGamepad.cs" />
+    <Compile Include="$(ModRoot)\A11yMod\PageHelpAction.cs" Link="ModSources\PageHelpAction.cs" />
+    <Compile Include="$(ModRoot)\A11yMod\PageHelpInput.cs" Link="ModSources\PageHelpInput.cs" />
+    <Compile Include="$(ModRoot)\BM\UI\PageHelpModels.cs" Link="ModSources\PageHelpModels.cs" />
+  </ItemGroup>
+  <ItemGroup>
+    <Compile Include="$(ModRoot)\A11yMod\BindingPad.cs" Link="Joint\BindingPad.cs" />
+    <Compile Include="$(ModRoot)\BM\Navigation\XInputPoller.BindingPad.cs" Link="Joint\XInputPoller.BindingPad.cs" />
+    <Compile Include="$(ModRoot)\A11yMod\BindingPrompts.cs" Link="Joint\BindingPrompts.cs" />
+    <Compile Include="$(ModRoot)\A11yMod\BindingKeyText.cs" Link="Joint\BindingKeyText.cs" />
+  </ItemGroup>
+</Project>

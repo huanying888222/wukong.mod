@@ -1,0 +1,35 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <LangVersion>latest</LangVersion>
+    <AssemblyName>ReviewShortcutCheck</AssemblyName>
+    <RootNamespace>WkAccess.ReviewShortcutCheck</RootNamespace>
+    <ModRoot Condition="'$(ModRoot)' == ''">$(MSBuildThisFileDirectory)..\..\csharp\WkAccess</ModRoot>
+    <TreatWarningsAsErrors>false</TreatWarningsAsErrors>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(MirrorWired)' == 'true'">
+    <DefineConstants>$(DefineConstants);MIRROR_WIRED</DefineConstants>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Remove="reports\**\*.cs" />
+    <Compile Remove=".work\**\*.cs" />
+  </ItemGroup>
+  <ItemGroup>
+    <!-- 直接链接本组真实生产源码；只替换引擎/设备/跨组未交付端点。 -->
+    <Compile Include="$(ModRoot)\A11y\SpeechHistory.cs" Link="Prod\SpeechHistory.cs" />
+    <Compile Include="$(ModRoot)\A11y\HistoryCursor.cs" Link="Prod\HistoryCursor.cs" />
+    <Compile Include="$(ModRoot)\BM\UI\ReviewMode.cs" Link="Prod\ReviewMode.cs" />
+    <Compile Include="$(ModRoot)\A11yMod\ReviewShortcutAction.cs" Link="Prod\ReviewShortcutAction.cs" />
+    <Compile Include="$(ModRoot)\A11yMod\ReviewShortcutGamepad.cs" Link="Prod\ReviewShortcutGamepad.cs" />
+    <Compile Include="$(ModRoot)\A11yMod\KeyTable.cs" Link="Prod\KeyTable.cs" />
+    <Compile Include="$(ModRoot)\A11yMod\KeyboardPoller.cs" Link="Prod\KeyboardPoller.cs" />
+  </ItemGroup>
+  <ItemGroup Condition="Exists('$(ModRoot)\A11yMod\ModBindingCore.MirrorOnly.cs')">
+    <!-- 仅完整接线镜像：同签名测试绑定替身与委托适配；正式主副本没有这个文件也不链接。 -->
+    <Compile Include="$(ModRoot)\A11yMod\ModBindingCore.MirrorOnly.cs" Link="Mirror\ModBindingCore.MirrorOnly.cs" />
+    <Compile Include="$(ModRoot)\A11yMod\ReviewShortcutBindingAdapter.cs" Link="Mirror\ReviewShortcutBindingAdapter.cs" />
+  </ItemGroup>
+</Project>

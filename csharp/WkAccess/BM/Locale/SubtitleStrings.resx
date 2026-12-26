@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="utf-8"?>
+<root>
+  <resheader name="resmimetype"><value>text/microsoft-resx</value></resheader>
+  <resheader name="version"><value>2.0</value></resheader>
+  <resheader name="reader"><value>System.Resources.ResXResourceReader, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value></resheader>
+  <resheader name="writer"><value>System.Resources.ResXResourceWriter, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value></resheader>
+  <data name="Group" xml:space="preserve"><value>字幕朗读</value></data>
+  <data name="Dialogue" xml:space="preserve"><value>朗读剧情和日常对白</value></data>
+  <data name="Description" xml:space="preserve"><value>剧情口述影像</value></data>
+  <data name="Narration" xml:space="preserve"><value>口述影像旁白开关</value></data>
+  <data name="NarrationOn" xml:space="preserve"><value>开启，播放配音</value></data>
+  <data name="VoiceLocal" xml:space="preserve"><value>使用模组本地录音</value></data>
+  <data name="VoiceEvents" xml:space="preserve"><value>全部配音使用游戏音频事件</value></data>
+  <data name="VoiceUnavailable" xml:space="preserve"><value>游戏事件配音不可用，关闭旁白开关可改用读屏朗读</value></data>
+  <data name="NarrationOff" xml:space="preserve"><value>关闭，读屏朗读文字</value></data>
+  <data name="Preview" xml:space="preserve"><value>试听口述影像，按确认播放</value></data>
+  <data name="ShrineSubmitted" xml:space="preserve"><value>已请求土地庙试听。请等十一秒听第一句，移动选项可停止。</value></data>
+  <data name="ShrineMissing" xml:space="preserve"><value>没有找到匹配的土地庙事件资源。再按确认可听普通样本。</value></data>
+  <data name="ShrineFailed" xml:space="preserve"><value>已找到土地庙事件，但未能播放。再按确认可听普通样本。</value></data>
+  <data name="Feedback" xml:space="preserve"><value>口述影像测试记录，仅保存在本机</value></data>
+  <data name="FeedbackOn" xml:space="preserve"><value>开启，记录过场时间、字幕片段和口述结果，不自动上传</value></data>
+  <data name="FeedbackOff" xml:space="preserve"><value>关闭</value></data>
+  <data name="FeedbackNotice" xml:space="preserve"><value>口述影像测试记录已开启。过场时间、字幕片段和口述结果只保存在本机。按{0}导出到桌面。可在字幕朗读设置中关闭。</value></data>
+  <data name="FeedbackMenuNotice" xml:space="preserve"><value>口述影像测试记录已开启。过场时间、字幕片段和口述结果只保存在本机。可在字幕朗读设置中导出或关闭。</value></data>
+  <data name="FeedbackExport" xml:space="preserve"><value>导出口述影像日志到桌面</value></data>
+  <data name="FeedbackUnavailable" xml:space="preserve"><value>暂时无法开启测试记录，请检查口述素材、配置和目录写入权限。</value></data>
+  <data name="FeedbackLimit" xml:space="preserve"><value>当前定位额度已用完或记录标记不可用。仍可导出已有日志。</value></data>
+  <data name="FeedbackEmpty" xml:space="preserve"><value>还没有可导出的口述影像记录。</value></data>
+  <data name="FeedbackUnchanged" xml:space="preserve"><value>没有新增记录，桌面已有口述影像日志压缩包。</value></data>
+  <data name="FeedbackSaved" xml:space="preserve"><value>口述影像日志已导出到桌面，共 {0} 段过场。</value></data>
+  <data name="FeedbackFailed" xml:space="preserve"><value>导出失败，请检查日志是否完整以及桌面能否写入。原记录已保留。</value></data>
+  <data name="PreviewOnly" xml:space="preserve"><value>，当前仅可试听</value></data>
+  <data name="OpeningTrial" xml:space="preserve"><value>，序章开场前九十秒自动试播</value></data>
+  <data name="TwoShotTrial" xml:space="preserve"><value>，序章前两段自动试播</value></data>
+  <data name="PrologueTrial" xml:space="preserve"><value>，序章过场自动试播至片名</value></data>
+  <data name="PrologueAxeCaption" xml:space="preserve"><value>泼猴，吃吾一刃！</value><comment>仅用于比对游戏当前整条字幕，不能代替游戏对白朗读。</comment></data>
+  <data name="Disabled" xml:space="preserve"><value>请先开启剧情口述影像</value></data>
+  <data name="Missing" xml:space="preserve"><value>尚未安装口述影像素材</value></data>
+  <data name="NoText" xml:space="preserve"><value>当前素材缺少口述文字，请更新素材</value></data>
+  <data name="Failed" xml:space="preserve"><value>口述影像加载失败</value></data>
+  <data name="OutputFailed" xml:space="preserve"><value>口述音频无法播放</value></data>
+</root>

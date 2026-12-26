@@ -172,6 +172,16 @@ public static partial class NavMenu
                 Speak("已取消");
                 return;
             }
+            // AD659-61：确认前按引用复核①仍是询问时那一把活锁；失效/被换就用本次请求作废。
+            // 概览与主动扫描共用槽，因此不能只看槽类型；只拦旧确认，不改任何仍有效的原流程。
+            if (!IsCurrentLockReference(pending))
+            {
+                A11yLog.Warning($"[NavMenu] 锁定点传送确认已失效：{pending.Name}（锁已解除或被替换）");
+                _teleportChoice = true;
+                CurrentMode = Mode.Idle;
+                Speak("锁定目标已变化，传送已取消");
+                return;
+            }
             CurrentMode = Mode.Idle;   // 确认传送：先离态，防确认期间多次触发
             var playerPosNow = WkUtils.GetControlledPawn()?.GetActorLocation();
             if (playerPosNow == null)
@@ -257,6 +267,13 @@ public static partial class NavMenu
         // 别的锁（建筑/交互物/NPC/静态坐标）照旧走预载那条老路。
         // 2026-11-08：带交互数据的（=交互点，蟋蟀击杀点就是）一律按"交互点"走加载路，见上面那段。
         bool mustLoad = HasInteractData(pending.Actor);
+        // AD659-61：只有本次主动扫描装锁留下的身份才进入新分支。身份先核对，两个已核实
+        // 背部例外在这里返回 OriginalFlow，原样落到下面的旧预载/锚点/到达流程；其余新落点。
+        if (pending.ScanOrigin != null)
+        {
+            var scan = ScanTeleport.TryStart(pending, farLanding, tx, ty, tz, !monster || mustLoad);
+            if (scan != ScanTeleportDisposition.OriginalFlow) return;
+        }
         if (monster && mustLoad)
             A11yLog.Info($"[NavMenu] {pending.Name} 带交互数据（是交互点）→ 先加载再搬人，不走怪物秒传");
         TeleportHelper.StartTeleport(pending.Name, tx, ty, tz, offsetCm, pending.Actor,
@@ -391,8 +408,8 @@ public static partial class NavMenu
     /// </summary>
     public static void OnCurrentLockTeleportRequest()
     {
-        // 键名现取：传送/锁定这两条 2026-12-13 起玩家可以在「键位设置」里改（见 KeyTable.KeyTextOf）
-        var tk = KeyTable.KeyTextOf("kb.lock.teleport");
+        // 键名现取：已迁入核心的绑定以 GetLabel 为准，清空后不回到旧 KeyTable。
+        var tk = BindingKeyText.Label("kb.lock.teleport", false) ?? "该键";
         if (TutorialBlocked()) return;
         if (CurrentMode != Mode.Idle)   // 菜单/传送确认中装聋（同三个旧入口）
         {
@@ -403,7 +420,7 @@ public static partial class NavMenu
         if (t == null)
         {
             A11yLog.Info($"[NavMenu] {tk} 传送：一个锁都没有");
-            Speak($"没有锁定的目标，先按{KeyTable.KeyTextOf("kb.world.lock")}锁定");
+            Speak(BindingPrompts.NoLockForTeleport());
             return;
         }
         if (ReferenceEquals(t, _storyLock) && t.Station != null)

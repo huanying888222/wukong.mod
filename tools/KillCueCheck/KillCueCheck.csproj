@@ -1,0 +1,56 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <LangVersion>latest</LangVersion>
+    <AssemblyName>KillCueCheck</AssemblyName>
+    <RootNamespace>WkAccess.KillCueCheck</RootNamespace>
+    <ModRoot Condition="'$(ModRoot)' == ''">$(MSBuildThisFileDirectory)..\..\csharp\WkAccess</ModRoot>
+    <ToolRoot Condition="'$(ToolRoot)' == ''">$(MSBuildThisFileDirectory)</ToolRoot>
+    <MenuSource Condition="'$(MenuSource)' == ''">$(ModRoot)\A11yMod\SettingsMenu.cs</MenuSource>
+    <NoWarn>CS0067;CS8600;CS8601;CS8602;CS8603;CS8604;CS8618;CS8625;CS0414</NoWarn>
+  </PropertyGroup>
+  <PropertyGroup>
+    <!-- 复用仓库已用 NAudio 2.2.1 的本机缓存；不下载/安装依赖。 -->
+    <NaudioCache Condition="'$(NaudioCache)' == ''">$(USERPROFILE)\.nuget\packages</NaudioCache>
+  </PropertyGroup>
+  <ItemGroup>
+    <Reference Include="NAudio.Core">
+      <HintPath>$(NaudioCache)\naudio.core\2.2.1\lib\netstandard2.0\NAudio.Core.dll</HintPath>
+      <Private>true</Private>
+    </Reference>
+    <Reference Include="NAudio.WinMM">
+      <HintPath>$(NaudioCache)\naudio.winmm\2.2.1\lib\netstandard2.0\NAudio.WinMM.dll</HintPath>
+      <Private>true</Private>
+    </Reference>
+  </ItemGroup>
+  <ItemGroup>
+    <Compile Remove="reports\**\*.cs" />
+    <Compile Remove="bin\**\*.cs" />
+    <Compile Remove="obj\**\*.cs" />
+    <Compile Remove="Generated\**\*.cs" />
+    <Compile Remove="Fixtures\**\*.cs" />
+    <Compile Include="$(ModRoot)\A11y\KillCueAudio.cs" Link="Prod\KillCueAudio.cs" />
+    <Compile Include="$(ModRoot)\A11yMod\KillCueSignal.cs" Link="Prod\KillCueSignal.cs" />
+    <Compile Include="$(ModRoot)\A11yMod\KillCueSettings.cs" Link="Prod\KillCueSettings.cs" />
+    <Compile Include="$(ModRoot)\A11yMod\KillCueRuntime.cs" Link="Prod\KillCueRuntime.cs" />
+    <!-- AD659-04：第41项只给真实 SettingsMenu 新增了 SoundMenuRuntime 的试听/说明窄接口；旧断言一字未改。 -->
+    <Compile Include="$(ModRoot)\A11yMod\Sounds\SoundMenuRuntime.cs" Link="Prod\SoundMenuRuntime.cs" />
+    <Compile Include="$(ModRoot)\A11yMod\Features\Battle\KillCuePolicy.cs" Link="Prod\KillCuePolicy.cs" />
+    <Compile Include="$(ModRoot)\BM\Battle\KillCueFacts.cs" Link="Prod\KillCueFacts.cs" />
+    <Compile Include="$(ModRoot)\BM\Battle\DefeatSpeaker.cs" Link="Prod\DefeatSpeaker.cs" />
+    <Compile Include="$(ModRoot)\A11yMod\WkConfig.cs" Link="Prod\WkConfig.cs" />
+    <Compile Include="$(ModRoot)\A11yMod\ScanRadiusSettings.cs" Link="Prod\ScanRadiusSettings.cs" />
+    <Compile Include="$(ModRoot)\BM\Navigation\ScanRadiusPolicy.cs" Link="Prod\ScanRadiusPolicy.cs" />
+    <Compile Include="$(MenuSource)" Link="Prod\SettingsMenu.cs" />
+    <Compile Include="$(ToolRoot)\Generated\RegistryModel.g.cs" Link="Generated\RegistryModel.g.cs" />
+  </ItemGroup>
+  <ItemGroup>
+    <EmbeddedResource Include="$(ToolRoot)\Generated\RegistryModel.g.cs" LogicalName="RegistryModel.g.cs" />
+  </ItemGroup>
+  <ItemGroup>
+    <Compile Include="$(ModRoot)\A11yMod\BindingPrompts.cs" Link="Joint\BindingPrompts.cs" />
+  </ItemGroup>
+</Project>

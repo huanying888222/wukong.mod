@@ -1,0 +1,14 @@
+global using System;
+global using System.Collections.Generic;
+global using System.IO;
+global using System.Linq;
+global using CSharpModBase;
+global using b1;
+global using UnrealEngine.Engine;
+global using WkAccess.A11y;
+global using WkAccess.A11yMod;
+global using WkAccess.BM;
+global using WkAccess.BM.Battle;
+global using WkAccess.BM.Navigation;
+global using WkAccess.BM.UI;
+global using static WkAccess.BuildInfo;

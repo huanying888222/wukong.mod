@@ -76,6 +76,8 @@ internal static class MouseHoldKeys
     static bool _kKey;
     static bool _jDown;     // mod 已经替玩家按下了左键、还没松开
     static bool _kDown;
+    /// <summary>离线回放唯一输出口；null 时正式路径仍调 mouse_event。参数：是否左键、是否按下；返回是否发出。</summary>
+    internal static Func<bool, bool, bool>? OutputSink { get; set; }
 
     // ── 游戏事件订阅（J/K 自己这一条链；与 KeyboardPoller 那条各自独立）──
     static BGW_EventCollection? _events;
@@ -98,7 +100,14 @@ internal static class MouseHoldKeys
         if (_running) return;
         _running = true;
         _jKey = _kKey = _jDown = _kDown = false;
+        BindingHold.Register("kb.hold.mouseLeft", () => HoldLeft(true), () => CanStayHold(), () => HoldLeft(false));
+        BindingHold.Register("kb.hold.mouseRight", () => HoldLeftRight(true), () => CanStayHold(), () => HoldLeftRight(false));
         try { AppDomain.CurrentDomain.SetData(SlotInstance, _token); } catch { }
+        if (BindingHold.IsStarted)
+        {
+            A11yLog.Info("[鼠标键] ✅ 启动：已迁入改键持续核心；旧的 J/K 直接订阅不再挂载（同一输入只有一条有效来源）");
+            return;
+        }
         A11yLog.Info("[鼠标键] ✅ 启动（J=鼠标左键、K=鼠标右键，按住/松开由本类自己订的按键事件驱动；"
                      + "这两条键写死在这里，不进键位表、不可改）");
         try { FThreading.RunOnGameThread(() => TryInit(WkUtils.GetWorld())); } catch { }
@@ -106,6 +115,8 @@ internal static class MouseHoldKeys
 
     public static void Stop()
     {
+        BindingHold.CancelActions("kb.hold.mouseLeft", "kb.hold.mouseRight");
+        BindingHold.Unregister("kb.hold.mouseLeft"); BindingHold.Unregister("kb.hold.mouseRight");
         _running = false;
         Unbind();
         _jKey = _kKey = false;
@@ -131,7 +142,7 @@ internal static class MouseHoldKeys
     /// 与 <see cref="KeyboardPoller.TryInit"/> 同款：引用比对，换事件集就退掉重订。</summary>
     public static void TryInit(UObject? world)
     {
-        if (!_running || world == null) return;
+        if (!_running || world == null || BindingHold.IsStarted) return;
         try
         {
             var col = BGW_EventCollection.Get(world);
@@ -175,6 +186,7 @@ internal static class MouseHoldKeys
         try
         {
             if (!_running) return;
+            if (BindingHold.IsStarted) return;   // 改键模式：旧直接订阅已经让位，不能和持续核心双发
             if (!IsSlotOwner())
             {
                 Unbind();   // 热重载：槽位已是新实例 → 旧实例立刻摘掉自己
@@ -216,6 +228,7 @@ internal static class MouseHoldKeys
         try
         {
             if (!_running) return;
+            if (BindingHold.IsStarted) return;
             var key = UGSE_EngineFuncLib.GetInputKey(e);
             if (key.Equals(EKeys.J))
             {
@@ -237,6 +250,7 @@ internal static class MouseHoldKeys
     {
         try
         {
+            if (BindingHold.IsStarted) { BindingHold.Revalidate(); return; }
             if (!_jDown && !_kDown) return;
             if (Allowed()) return;
             if (_jDown) { Inject(MOUSEEVENTF_LEFTUP, "左键松开(闸关)"); _jDown = false; }
@@ -304,16 +318,46 @@ internal static class MouseHoldKeys
         return GameWindow.IsForeground();
     }
 
-    static void Inject(uint flag, string what)
+    /// <summary>持续核心开始/停止一笔鼠标按住；只有真实输出成功才返回 true（不会伪造按下）。</summary>
+    static bool HoldLeft(bool down) => down ? HoldDown(true) : HoldUp(true);
+    static bool HoldLeftRight(bool down) => down ? HoldDown(false) : HoldUp(false);
+
+    static bool HoldDown(bool left)
+    {
+        if (!_running) return false;
+        if (!Allowed())
+        {
+            A11yLog.Info($"[鼠标键] {(left ? "左" : "右")}键持续动作未开始：此刻不该注入");
+            return false;
+        }
+        return Inject(left ? MOUSEEVENTF_LEFTDOWN : MOUSEEVENTF_RIGHTDOWN,
+            left ? "左键按下（持续键）" : "右键按下（持续键）");
+    }
+
+    static bool HoldUp(bool left)
+        => Inject(left ? MOUSEEVENTF_LEFTUP : MOUSEEVENTF_RIGHTUP, left ? "左键松开（持续键）" : "右键松开（持续键）");
+
+    static bool CanStayHold() => _running && Allowed();
+
+    static bool Inject(uint flag, string what)
     {
         try
         {
+            if (OutputSink != null)
+            {
+                bool left = flag == MOUSEEVENTF_LEFTDOWN || flag == MOUSEEVENTF_LEFTUP;
+                bool down = flag == MOUSEEVENTF_LEFTDOWN || flag == MOUSEEVENTF_RIGHTDOWN;
+                bool delivered = OutputSink(left, down);
+                A11yLog.Info($"[鼠标键] {what}（离线记录输出，{(delivered ? "已发出" : "被拒")}）");
+                return delivered;
+            }
             mouse_event(flag, 0, 0, 0, UIntPtr.Zero);
             // Info 级（不是 Debug）：日志文件最低级别是 Info，用户报"J 按了没反应"时，
             // 有这一行 = 注入成功发出去了、没有 = 被闸挡了（闸的判定在 Allowed 里）。
             A11yLog.Info($"[鼠标键] {what}（J/K 注入鼠标消息）");
+            return true;
         }
-        catch (Exception ex) { A11yLog.Warning($"[鼠标键] {what} 注入失败: {ex.Message}"); }
+        catch (Exception ex) { A11yLog.Warning($"[鼠标键] {what} 注入失败: {ex.Message}"); return false; }
     }
 
     [DllImport("user32.dll")]

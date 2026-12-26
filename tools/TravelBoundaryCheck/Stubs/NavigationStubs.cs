@@ -176,6 +176,7 @@ public static class EnvironmentScanner
 
 public static class MapBoundsProvider
 {
+    public static void InvalidateMapCache() { }
     public static bool IsSameMap(FVector pos, string? stationName, bool hasLiveActor, bool trustedCoords = false)
     {
         NavTestState.RecordGeneric("MapBoundsProvider.IsSameMap",
@@ -204,6 +205,15 @@ public static class RouteMarks
         NavTestState.RecordGeneric("RouteMarks.CheckNearby",
             new[] { new KeyValue { Key = "player", Value = $"({playerPos.X:F0},{playerPos.Y:F0},{playerPos.Z:F0})" } });
     }
+}
+
+// 第 71 项新增提示不在旧 TravelBoundaryCheck 的观察范围；只补最小的链接面。
+internal static class TerrainHint
+{
+    public static void Reset() { }
+    public static void AfterNavigationUpdate(FVector player,
+        System.Collections.Generic.IReadOnlyList<FVector>? path,
+        System.Collections.Generic.IReadOnlyList<float>? cumulative, float progressCm) { }
 }
 
 internal static class WaypointSonar
@@ -252,6 +262,19 @@ public static class InteractLanding
         return ok;
     }
 
+    // AD659-61：旧回归不造真实交互数据；新扫描落点只编译到此入口，不能拿它冒充真实站立计算已验证。
+    public struct InteractInfo
+    {
+        public FVector Anchor, ActorPos;
+        public double ActivableCm, InteractCm, AngleDeg, Fx, Fy;
+        public bool HasForward;
+    }
+    public static bool TryReadInfo(AActor actor, out InteractInfo info)
+    {
+        info = default;
+        return false;
+    }
+
     public static bool TryGetFacingYaw(AActor actor, out float yaw)
     {
         yaw = NavTestState.FacingYaw;
@@ -288,4 +311,10 @@ public static class TeleportPreloader
         NavTestState.RecordPreloadRelease();
         NavTestState.RecordTeleport(new TeleportBoundaryCall { Kind = "PreloadRelease" });
     }
+}
+
+// 本组只检查出行边界。大型 Boss 几何读数由 BossDistanceCheck 回放。
+internal static class BossDistance
+{
+    internal static double ForSpeech(AActor? player, AActor? target, double fallbackMeters) => fallbackMeters;
 }

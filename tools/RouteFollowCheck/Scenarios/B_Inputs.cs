@@ -406,6 +406,7 @@ namespace WkAccess.RouteFollowCheck
             });
             RegisterSecondBatch(list);
             RegisterThirdBatch(list);
+            RegisterLanding(list);
         }
 
         static FixtureSet BuiltInStraightFixture() => new()

@@ -12,8 +12,8 @@
 #     整类排除，第 ⑨ 道自检再按类型名断言一遍（2026-11-29 追加 PerfRecorder）。
 # 其余文件：加载器框架从游戏目录镜像（那是上游发过来的东西，仓库里没有）；
 # NAudio 那 4 个 DLL 与 hrtf 数据从**仓库/本次构建输出**取（不再依赖游戏目录）；
-# json/tsv/wav 数据文件从游戏目录取（清单从 csproj 的 None Include 派生）——本次构建会把它们
-# 部署到游戏目录；2026-10-11 起招式表已从工程删除，包里只剩从游戏 pak 解出来的官方静态表。
+# 地图和音效默认沿用游戏目录。已同步并验收仓库数据时加 -UseRepositoryData。
+# 中文口述始终从工程的 assets 目录按已批准清单取。稳定版不向游戏目录写入。
 #
 # 产物: release\WkAccess-deploy-<Version>-stable.zip
 # 结构（开箱即用，缺一不可）:
@@ -75,7 +75,8 @@
 # 注意: 本文件必须保存为带 BOM 的 UTF-8（PowerShell 5.1 对无 BOM 的 UTF-8 按 GBK 解码，中文会把代码行吃掉）。
 
 param(
-    [Parameter(Mandatory=$true)][string]$Version
+    [Parameter(Mandatory=$true)][ValidatePattern('^\d+(\.\d+){1,3}$')][string]$Version,
+    [switch]$UseRepositoryData
 )
 $ErrorActionPreference = 'Stop'
 
@@ -111,9 +112,29 @@ catch {
 $proj      = Join-Path $repo 'csharp\WkAccess\WkAccess.csproj'
 $stableDll = Join-Path $repo 'csharp\WkAccess\bin\Debug\net472\WkAccess.dll'
 Write-Host "[BUILD] 稳定版 DLL（-p:Stable=true，只是不部署进游戏目录）..." -ForegroundColor Yellow
-& $dotnet build $proj -c Debug -p:Stable=true -v minimal
+& $dotnet build $proj -c Debug -t:Rebuild -p:Stable=true -p:NuGetAudit=false -v minimal
 if ($LASTEXITCODE -ne 0) { throw "稳定版构建失败（exit code $LASTEXITCODE）" }
 if (-not (Test-Path $stableDll)) { throw "找不到构建产物: $stableDll" }
+
+$builtVersion = [Diagnostics.FileVersionInfo]::GetVersionInfo($stableDll).FileVersion
+if ([version]$builtVersion -ne [version]$Version -and $builtVersion -ne "$Version.0") {
+    throw "DLL 版本 $builtVersion 与包名 $Version 不一致"
+}
+
+# 验证 Develop=1 的加载路径。只允许解析本程序集，避免构建机的 .NET 库掩盖游戏里缺失的文件。
+$guardDir = Join-Path $repo ('release\staging\LoaderCheck-' + [Guid]::NewGuid().ToString('N'))
+New-Item -ItemType Directory -Path $guardDir | Out-Null
+try {
+    $cecil = Join-Path $guardDir 'Mono.Cecil.dll'
+    Copy-Item -LiteralPath (Join-Path $bin64 'CSharpLoader\Mono.Cecil.dll') -Destination $cecil
+    $checkExe = Join-Path $guardDir 'LoaderCheck.exe'
+    & "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /nologo /target:exe "/out:$checkExe" "/reference:$cecil" (Join-Path $repo 'tools\LoaderCheck\Program.cs')
+    if ($LASTEXITCODE -ne 0) { throw '加载器兼容检查编译失败' }
+    & $checkExe $stableDll
+    if ($LASTEXITCODE -ne 0) { throw '热重载读写失败，停止打包。请检查外部枚举常量或可选参数。' }
+} finally {
+    Remove-Item -LiteralPath $guardDir -Force -Recurse
+}
 
 # ⓪-1 构建模组安装器（★ 2026-12-13 起；替代 2026-10-04 加的卸载器）：包根那个"模组安装器.exe"
 #      必须由 tools\installer\Program.cs 现场编译，不拿别处的现成 exe——历史上那个卸载器 exe
@@ -223,7 +244,9 @@ if ($hrtfFiles.Count -eq 0) { throw "HRTF 数据源里没有 wav: $hrtfSrcDir" }
 
 Copy-Item $stableDll "$modDst\WkAccess.dll" -Force
 
-# ④-a 数据文件：从游戏目录取（清单派生自 csproj 的 None Include；2026-10-11 起招式表已删除，只剩官方静态表）
+# ④-a 显式选择仓库时，连同 sounds 一起使用同一份已验收数据。
+if ($UseRepositoryData) { $mod = $projDir }
+Write-Host "  [i] 地图与音效来源 $mod"
 $missingSrc = New-Object System.Collections.ArrayList
 foreach ($f in $dataFiles) {
     $src = Join-Path $mod $f
@@ -231,7 +254,7 @@ foreach ($f in $dataFiles) {
     Copy-Item $src $modDst -Force
 }
 if ($missingSrc.Count -gt 0) {
-    throw ("游戏目录里缺这些运行时数据文件（先构建一次让 csproj 把它们部署到游戏目录，再打包）：`n  " +
+    throw ("数据源 $mod 缺这些运行时数据文件：`n  " +
            ($missingSrc -join "`n  "))
 }
 
@@ -263,8 +286,39 @@ if ($soundFiles.Count -gt 0) {
     Write-Host "  [i] sounds\ 扫描音效随包: $($soundFiles.Count) 个" -ForegroundColor DarkGray
 }
 
+# ④-d 仅复制已批准的口述表和表中引用的录音，防止混入旧文件和测试样本。
+$descSrc = Join-Path $repo 'assets\wkad-zh-Hans'
+$descDst = Join-Path $modDst 'descriptions'
+$descFiles = @{}
+$edition = Get-Content -LiteralPath (Join-Path $repo 'tools\audio_description\approved_edition.tsv') -Encoding UTF8
+foreach ($line in $edition) {
+    $table, $count, $hash = $line -split '\t'
+    if ($table -eq 'wwise-events.tsv') { $voiceCount = [int]$count; continue }
+    if ($table -notmatch '^[a-z-]+\.tsv$') { throw "无法识别的口述表名 $table" }
+    $descFiles[$table] = $hash
+    $contents = [IO.File]::ReadAllText((Join-Path $descSrc $table))
+    foreach ($hit in [regex]::Matches($contents, '(?m)(?<=\t)[0-9a-f]{64}(?=\t|\r?$)')) {
+        $descFiles[$hit.Value + '.wav'] = $hit.Value
+    }
+}
+if (!$voiceCount -or $descFiles.Count -ne (5 + $voiceCount)) { throw "口述表或录音引用数量与批准清单不符" }
+New-Item -ItemType Directory -Force -Path $descDst | Out-Null
+foreach ($name in $descFiles.Keys) {
+    $src = Join-Path $descSrc $name
+    if ((Get-FileHash -LiteralPath $src -Algorithm SHA256).Hash -ne $descFiles[$name]) { throw "口述资源校验失败 $name" }
+    Copy-Item -LiteralPath $src -Destination $descDst
+}
+Write-Host "  [i] 口述表与录音 $($descFiles.Count) 份，SHA256 一致"
+
 # ⑤ 玩家文档（release\ 下，打包前写好）
-Copy-Item (Join-Path $repo 'release\安装说明.txt'), (Join-Path $repo 'release\更新日志.txt') $stage
+$docRoot = Join-Path $repo "release\docs\$Version"
+if (Test-Path -LiteralPath $docRoot) {
+    $playerDocs = @('使用说明.txt','设置菜单功能介绍.txt','更新日志.txt')
+} else {
+    $docRoot = Join-Path $repo 'release'
+    $playerDocs = @('安装说明.txt','更新日志.txt')
+}
+foreach ($doc in $playerDocs) { Copy-Item -LiteralPath (Join-Path $docRoot $doc) -Destination $stage }
 
 # ⑤.2 键位文档：游戏键盘操作.txt + 模组键位操作.txt（2026-12-13 用户定稿，长期用的就是这两份）
 #      原来是单份「操作键位说明.txt」，本次拆成游戏侧/模组侧两份：
@@ -277,8 +331,8 @@ Copy-Item (Join-Path $repo 'release\安装说明.txt'), (Join-Path $repo 'releas
 #      ③ 第 ⑨.5 步自检断言两份都在包里（并逐个条目比 MD5，第 ⑧ 步已覆盖）。
 #      ★ 2026-12-13 起不再打包旧的「操作键位说明.txt」（文件本身留在 release\ 没动，只是不进包）。
 $keydocs = @(
-    (Join-Path $repo 'release\游戏键盘操作.txt'),
-    (Join-Path $repo 'release\模组键位操作.txt')
+    (Join-Path $docRoot '游戏键盘操作.txt'),
+    (Join-Path $docRoot '模组键位操作.txt')
 )
 foreach ($kd in $keydocs) {
     if (-not (Test-Path $kd)) { throw "找不到键位文档: $kd（放 release\ 下，打包前确认是玩家定稿的那份）" }
@@ -389,6 +443,10 @@ $za2.Dispose()
 foreach ($f in $dataFiles) {
     $rel = "b1\Binaries\Win64\CSharpLoader\Mods\WkAccess\$f"
     if (-not $present.ContainsKey($rel)) { $missingData += $f }
+}
+foreach ($name in $descFiles.Keys) {
+    $rel = "b1\Binaries\Win64\CSharpLoader\Mods\WkAccess\descriptions\$name"
+    if (-not $present.ContainsKey($rel)) { $missingData += $rel }
 }
 foreach ($rf in $runtimeHooks) {
     $rel = "b1\Binaries\Win64\$($rf.Name)"

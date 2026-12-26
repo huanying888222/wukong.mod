@@ -35,6 +35,7 @@ public static partial class Scenarios
         list.Add(TeleportHandoff("S17-teleport-empty", false));
         list.Add(TeleportNewMenu());
         list.Add(FailedStart());
+        list.AddRange(StoryScenarioCatalog.Cases);
         return list.ToArray();
     }
 
@@ -71,7 +72,7 @@ public static partial class Scenarios
         {
             "init", "unknown-chapter", "load-fail", "no-lines", "open-menu",
             "down-1", "down-2", "down-wrap", "up-wrap", "enter-empty-line",
-            "enter-line1", "station-down", "station-up", "station-up-wrap",
+            "back-to-main-after-empty", "enter-line1", "station-down", "station-up", "station-up-wrap",
             "back-to-lines", "back-exit", "back-idle", "reopen", "down-line2",
             "enter-line2", "station-down2", "confirm-station", "repeat-confirm", "cleanup",
             "reopen-remember", "enter-line2-remember", "long-up-back", "long-up-exit",
@@ -184,9 +185,22 @@ public static partial class Scenarios
                     H.Speech(r, "该线路没有站点");
                     H.Eq(r.StateAfter.InStations, false, "空线路不进站点表");
                     H.Eq(r.StateAfter.MenuCount, 3, "空线路回线路表");
-                    H.Eq(r.StateAfter.Sel, 0, "空线路后选择下标回 0");
+                    // 2026-12-26 F2 浏览记忆修正：空线路保持原线路焦点，不再从临时站点下标 0 污染线路焦点。
+                    H.Eq(r.StateAfter.Sel, 2, "空线路后仍停留在原空线路");
                     H.Eq(r.StateAfter.LineSel, 2, "空线路记住线路下标");
-                    H.Eq(r.StateAfter.LastLineSel, 2, "空线路记住上次线路");
+                    H.Eq(StateProbe.LineAt(r.StateAfter, 1), 2, "空线路记住本章线路下标");
+                    H.Check(StateProbe.StationAt(r.StateAfter, 1, 2) == null, "空线路不得写入站点记忆");
+                });
+
+                ctx.Step("back-to-main-after-empty", "空线路后向上回到主线（保持新规则：空线路不跳回首项）", () =>
+                {
+                    NavMenu.OnUp();
+                    NavMenu.OnUp();
+                }, r =>
+                {
+                    H.Speech(r, "2、支线", "1、主线");
+                    H.Eq(r.StateAfter.Sel, 0, "回到主线");
+                    H.Eq(StateProbe.LineAt(r.StateAfter, 1), 0, "移动后立即记住主线");
                 });
 
                 ctx.Step("enter-line1", "进入主线站点表", () => NavMenu.OnConfirm(), r =>
@@ -196,7 +210,8 @@ public static partial class Scenarios
                     H.Eq(r.StateAfter.LineSel, 0, "当前线路");
                     H.Eq(r.StateAfter.Sel, 0, "当前站点");
                     H.Eq(r.StateAfter.MenuCount, 3, "站点数");
-                    H.Eq(r.StateAfter.LastLineSel, 0, "记住主线");
+                    H.Eq(StateProbe.LineAt(r.StateAfter, 1), 0, "记住主线");
+                    H.Eq(StateProbe.StationAt(r.StateAfter, 1, 0), 0, "首次进入线路默认首站已归一化");
                 });
 
                 ctx.Step("station-down", "站点表下移", () => NavMenu.OnDown(), r =>
@@ -263,7 +278,7 @@ public static partial class Scenarios
                     H.Speech(r, "进入支线，共2站，1、站D，40米");
                     H.Eq(r.StateAfter.InStations, true, "进入支线站点表");
                     H.Eq(r.StateAfter.LineSel, 1, "支线线路下标");
-                    H.Eq(r.StateAfter.LastLineSel, 1, "记住支线");
+                    H.Eq(StateProbe.LineAt(r.StateAfter, 1), 1, "记住支线");
                 });
 
                 ctx.Step("station-down2", "支线站点下移到第 2 站", () => NavMenu.OnDown(), r =>
@@ -283,7 +298,7 @@ public static partial class Scenarios
                     H.Eq(r.StateAfter.MenuCount, 0, "确认后菜单项数");
                     H.Eq(r.StateAfter.StoryLock, "story#1", "剧情锁");
                     H.Eq(r.StateAfter.LastLock, "story#1", "最近锁");
-                    H.Eq(r.StateAfter.LastMenuIndex, 1, "记住站点下标");
+                    H.Eq(StateProbe.StationAt(r.StateAfter, 1, 1), 1, "按章节/线路记住站点下标");
                     var start = H.LastStart(r);
                     H.Eq(start.Name, "站E", "StartFollowTo 名称");
                     H.Eq(start.Owner, "story#1", "StartFollowTo 发起人");
@@ -321,7 +336,7 @@ public static partial class Scenarios
                     H.Speech(r, "进入支线，共2站，2、站E，50米");
                     H.Eq(r.StateAfter.InStations, true, "记忆进入站点表");
                     H.Eq(r.StateAfter.Sel, 1, "记住上次站点下标");
-                    H.Eq(r.StateAfter.LastMenuIndex, 1, "上次站点下标");
+                    H.Eq(StateProbe.StationAt(r.StateAfter, 1, 1), 1, "上次站点下标仍在章节/线路键下");
                 });
 
                 ctx.Step("long-up-back", "站点表长按上返回线路表", () => NavMenu.OnUpLongPress(), r =>
@@ -1429,6 +1444,8 @@ public static partial class Scenarios
                 NavTestState.MapBoundsResult = true;
                 NavTestState.MapBoundsMode = "same";
                 NavTestState.PreloadEnabled = false;
+                // 初始化扫描传送所需的本轮世界。该场景由独立进程直接运行，不经过 NavTestState.Reset。
+                NavTestState.World = new UWorld();
                 var enemyMove = NavTestState.AddActor("敌人Move", new FVector(1000, 0, 0), label: "enemyMoveActor");
                 var enemyDead = NavTestState.AddActor("敌人Dead", new FVector(10000, 0, 0),
                     bar: new BUC_UnitBarInfoData(), label: "enemyDeadActor");
@@ -1680,7 +1697,7 @@ public static partial class Scenarios
             "init", "lock-landmark-fail", "request-fail", "confirm-fail", "cleanup-fail",
             "lock-landmark-unconfirmed", "request-unconfirmed", "confirm-start-unconfirmed",
             "clear-player-during", "wait-unconfirmed", "restore-player", "cleanup-unconfirmed",
-            "start-A-and-B", "wait-B-success",
+            "start-A-and-B", "wait-B-success", "no-preload-A", "no-preload-B",
         };
         return new ScenarioSpec
         {
@@ -1798,11 +1815,23 @@ public static partial class Scenarios
                     H.Eq(r.StateAfter.LandmarkLock, "null", "未确认建筑清空");
                 });
 
-                ctx.StepResult<string>("start-A-and-B", "连续发出传送 A 与 B（A 未完成即被 B 取代）", () =>
+                // 用已有的预载替身分别放行 A、B。先断言旧任务被丢弃，再让 B 移动，
+                // 避免两个真实异步任务同时结束时日志先后和步骤归属随线程调度改变。
+                var gateA = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+                var gateB = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+                ctx.StepResult<string>("start-A-and-B", "连续发出传送 A 与 B，先放行被取代的 A", () =>
                 {
                     H.ResetTeleportObservation();
-                    bool a = NavMenu.TryTeleportStation(sA);
-                    bool b = NavMenu.TryTeleportStation(sB);
+                    bool a, b;
+                    try
+                    {
+                        TeleportPreloader.Pending = gateA.Task;
+                        a = NavMenu.TryTeleportStation(sA);
+                        TeleportPreloader.Pending = gateB.Task;
+                        b = NavMenu.TryTeleportStation(sB);
+                    }
+                    finally { TeleportPreloader.Pending = null; }
+                    gateA.SetResult(true);
                     H.WaitUntil(() => NavTestState.LogsSnapshot()
                         .Any(l => l.Text.Contains("结果=Superseded", StringComparison.Ordinal)),
                         "A 旧任务晚到并被标记 Superseded", 8000);
@@ -1810,20 +1839,44 @@ public static partial class Scenarios
                 }, r =>
                 {
                     H.Eq(r.ReturnValue, "A=True,B=True", "两次启动返回");
-                    H.Speech(r, "正在前往站A", "正在前往站B");
+                    H.NoSpeech(r);
+                    H.Check(r.NewTeleportCalls.Select(c => (c.Kind, c.Name)).SequenceEqual(
+                        new[] { ("PreloadArm", "站A"), ("PreloadArm", "站B") }), "只能预载 A、B，不得移动或释放");
                     H.Eq(NavTestState.ConfirmedCleanupCount, 0, "A/B 尚未到达");
-                    H.Check(r.NewLogs.Any(l => l.Text.Contains("结果=Superseded", StringComparison.Ordinal)),
-                        "A 旧任务应晚到并被标记 Superseded");
+                    H.Eq(r.NewLogs.Count(l => l.Text.Contains("结果=Superseded", StringComparison.Ordinal)),
+                        1, "A 旧任务应晚到并被标记 Superseded");
                 });
 
-                ctx.Step("wait-B-success", "等待 B 成功并核对 A 旧任务晚到", () =>
+                ctx.Step("wait-B-success", "放行 B，只有 B 能移动和收尾", () =>
                 {
+                    gateB.SetResult(true);
                     H.WaitTeleportConfirmed();
                 }, r =>
                 {
                     H.Speech(r, "已到达站B");
                     H.Eq(NavTestState.LastTeleportOutcome, "ConfirmedArrived", "最终结果");
+                    H.Eq(NavTestState.ConfirmedCleanupCount, 1, "只清理一次");
+                    H.Eq(r.NewTeleportCalls.Single(c => c.Kind == "SetActorLocation").X, 1800f, "只有 B 的落点");
+                    H.Eq(r.NewTeleportCalls.Count(c => c.Kind == "PreloadRelease"), 1, "只释放 B");
                 });
+
+                // 预载时由预载器负责说出发句。分别实跑无预载路径，保留原先两句出发提示的核验。
+                void CheckDeparture(string id, StoryData.StoryStation station, string expected)
+                {
+                    ctx.Step(id, "无预载直传" + expected, () =>
+                    {
+                        H.Player(0, 0, 0);
+                        H.ResetTeleportObservation();
+                        H.Check(NavMenu.TryTeleportStation(station), "无预载启动");
+                        H.WaitTeleportConfirmed();
+                    }, r =>
+                    {
+                        H.Speech(r, "正在前往" + expected, "已到达" + expected);
+                        H.Eq(NavTestState.ConfirmedCleanupCount, 1, "无预载确认到达一次");
+                    });
+                }
+                CheckDeparture("no-preload-A", sA, "站A");
+                CheckDeparture("no-preload-B", sB, "站B");
             }
         };
     }
@@ -2133,7 +2186,7 @@ public static partial class Scenarios
                 }, r =>
                 {
                     H.Speech(r, "已锁定，站B，前方，20米");
-                    H.Eq(r.StateAfter.LastMenuIndex, 1, "记住站点下标 1");
+                    H.Eq(StateProbe.StationAt(r.StateAfter, 1, 0), 1, "记住第一章主线的站点下标 1");
                 });
 
                 ctx.Step("cleanup-story", "清理站B", () => NavMenu.OnTeleportArrived(), r =>
@@ -2146,7 +2199,7 @@ public static partial class Scenarios
                     line1.Route.Remove(s2);
                 }, r =>
                 {
-                    H.Eq(r.StateAfter.LastMenuIndex, 1, "旧下标仍保留");
+                    H.Eq(StateProbe.StationAt(r.StateAfter, 1, 0), 1, "缩短数据源不主动改历史；旧下标仍保留供恢复时校验");
                 });
 
                 ctx.Step("reopen", "重新打开菜单", () => NavMenu.OnUpLongPress(), r =>
@@ -2158,7 +2211,8 @@ public static partial class Scenarios
                 {
                     H.Speech(r, "进入主线，共1站，1、站A，10米");
                     H.Eq(r.StateAfter.Sel, 0, "越界站点下标回退 0");
-                    H.Eq(r.StateAfter.LastLineSel, 0, "线路下标 0");
+                    H.Eq(StateProbe.LineAt(r.StateAfter, 1), 0, "本章线路下标 0");
+                    H.Eq(StateProbe.StationAt(r.StateAfter, 1, 0), 0, "越界旧站点下标回落后归一化为 0");
                 });
 
                 ctx.Step("cleanup-menu", "清理菜单态", () => NavMenu.OnTeleportArrived(), r =>
@@ -2180,13 +2234,15 @@ public static partial class Scenarios
                 ctx.Step("enter-line2", "进入支线并记住线路下标", () => NavMenu.OnConfirm(), r =>
                 {
                     H.Speech(r, "进入支线，共1站，1、站C，30米");
-                    H.Eq(r.StateAfter.LastLineSel, 1, "记住线路下标 1");
+                    H.Eq(StateProbe.LineAt(r.StateAfter, 1), 1, "记住本章线路下标 1");
+                    H.Eq(StateProbe.StationAt(r.StateAfter, 1, 1), 0, "支线首次进入默认首站");
                     H.Eq(r.StateAfter.Sel, 0, "旧站点下标 1 越界回退 0");
                 });
 
                 ctx.Step("cleanup-menu2", "清理菜单态（保留上次线路下标）", () => NavMenu.OnTeleportArrived(), r =>
                 {
-                    H.Eq(r.StateAfter.LastLineSel, 1, "旧线路下标仍为 1");
+                    H.Eq(StateProbe.LineAt(r.StateAfter, 1), 1, "退出菜单后本章线路记忆仍为 1");
+                    H.Eq(StateProbe.StationAt(r.StateAfter, 1, 1), 0, "支线站点记忆保留");
                 });
 
                 ctx.Step("remove-line2", "删除支线（旧线路下标 1 越界）", () =>
@@ -2202,6 +2258,8 @@ public static partial class Scenarios
                     H.Speech(r, "剧情菜单，测试章，共1条线路，1、主线");
                     H.Eq(r.StateAfter.LineSel, 0, "越界线路下标回退 0");
                     H.Eq(r.StateAfter.Sel, 0, "选择下标 0");
+                    H.Eq(StateProbe.LineAt(r.StateAfter, 1), 0, "越界线路下标回落后归一化为 0");
+                    H.Check(StateProbe.StationAt(r.StateAfter, 1, 0) == 0, "主线站点记忆不受线路缩短影响");
                 });
             }
         };

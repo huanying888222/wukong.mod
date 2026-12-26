@@ -52,6 +52,61 @@ internal static partial class RouteFollower
     /// <summary>上一拍的玩家高度（单拍 Z 跳变的判据；没在导航时是 NaN）。</summary>
     static float _lastTickZ = float.NaN;
 
+    enum GroundState { Unknown, Airborne, Grounded }
+
+    // 和坐标共用一次游戏线程取样。JumpMoving 由游戏跳跃组件的起跳、结束事件维护，
+    // IsFalling 也覆盖没有按跳跃键就跌落的情形。飞行等特殊移动不能直接当成落地。
+    static GroundState ReadGroundState(APawn player)
+    {
+        try
+        {
+            if (player is not ACharacter character) return GroundState.Unknown;
+            var movement = character.CharacterMovement;
+            if (movement == null || movement.IsDestroyed) return GroundState.Unknown;
+            if (movement.IsFalling() || BGUFunctionLibraryCS.BGUHasUnitState(player, EBGUUnitState.JumpMoving))
+                return GroundState.Airborne;
+            return movement.IsMovingOnGround() ? GroundState.Grounded : GroundState.Unknown;
+        }
+        catch (Exception ex)
+        {
+            FailureLog.Report("导航", "路线跟随", "读取跳跃状态", ex, "保留原有地面判断");
+            return GroundState.Unknown;
+        }
+    }
+
+    struct LandingGuard
+    {
+        const int StableMs = 500;
+        int? _lastAir;
+        int? _groundSince;
+
+        internal void InterruptGroundContact() => _groundSince = null;
+
+        internal bool Wait(GroundState state, int now)
+        {
+            if (state == GroundState.Airborne)
+            {
+                _lastAir = now;
+                _groundSince = null;
+                return true;
+            }
+            if (!_lastAir.HasValue) return false;
+            if (state == GroundState.Grounded)
+            {
+                _groundSince ??= now;
+                if (unchecked((uint)(now - _groundSince.Value)) < StableMs) return true;
+            }
+            else
+            {
+                // 短暂读空不能算连续站稳。若换成无地面状态的角色，避免永久关掉换层判断。
+                _groundSince = null;
+                if (unchecked((uint)(now - _lastAir.Value)) < 1000) return true;
+            }
+            this = default;
+            return false;
+        }
+    }
+
     enum DeviationTickResult
     {
         Continue,
@@ -68,10 +123,17 @@ internal static partial class RouteFollower
     /// 返回 <see cref="DeviationTickResult.Stop"/> 表示这一拍到此结束；返回 Continue 时把唯一一次投影的
     /// <paramref name="projWalked"/> 交给节点提示。</para>
     /// </summary>
-    static DeviationTickResult HandleDeviation(FVector pos, float prevZ, bool replanned,
+    static DeviationTickResult HandleDeviation(FVector pos, float prevZ, bool replanned, bool waitForLanding,
         FollowSession session, out float projWalked)
     {
         ProjectPolyline(_path, pos, out projWalked, out float projOff, out bool noSameFloor, out float projZGap, out int projSegment);
+
+        // 仍更新进度、信标和转向。空中的偏移不计入连续走偏时间，也不消耗换层次数。
+        if (waitForLanding)
+        {
+            _offRouteSince = 0L;
+            return DeviationTickResult.Continue;
+        }
 
         // ── 换层闸门（2026-10-24）──
         // 两条触发，都是"脚下的路线已经不作数了"：

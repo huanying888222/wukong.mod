@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net472</TargetFramework>
+    <LangVersion>latest</LangVersion>
+    <Nullable>enable</Nullable>
+    <AssemblyName>DomainTest</AssemblyName>
+    <RootNamespace>WkAccess.ReviewSessionCheck.Legacy</RootNamespace>
+    <ModRoot Condition="'$(ModRoot)' == ''">$(MSBuildThisFileDirectory)..\..\..\..\csharp\WkAccess</ModRoot>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="$(ModRoot)\A11y\Runtime\MonotonicClock.cs" Link="Prod\MonotonicClock.cs" />
+    <Compile Include="$(ModRoot)\A11y\SpeechHistory.cs" Link="Prod\SpeechHistory.cs" />
+    <Compile Include="$(ModRoot)\A11y\HistoryCursor.cs" Link="Prod\HistoryCursor.cs" />
+  </ItemGroup>
+</Project>

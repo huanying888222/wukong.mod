@@ -3,6 +3,7 @@ using b1.EventDelDefine;   // 2026-10-12 §2.2：Del_UnitDead / Del_Void_Actor /
 using WkAccess.A11y;
 using WkAccess.A11y.UE;
 using WkAccess.A11yMod;
+using WkAccess.BM.Battle;
 
 namespace WkAccess.BM.Navigation;
 
@@ -136,6 +137,8 @@ public static partial class NavMenu
         public int LastReacquireMs;
         /// <summary>丢了多少次（含"这次又丢了"）。到上限就不再重捕，免得永久卡着一个死目标。</summary>
         public int LostCount;
+        /// <summary>AD659-61：只有本次主动扫描装槽时才建立；概览/剧情等任何其他入口保持 null。</summary>
+        internal ScanLockIdentity? ScanOrigin;
     }
 
     /// <summary>最近锁定的那个槽（2026-09-19）：同时锁了多个时，短按上键优先报"刚锁的那个"。</summary>
@@ -408,7 +411,7 @@ public static partial class NavMenu
         var t = EnvironmentScanner.LastSpokenBuilding;
         if (t == null)
         {
-            Speak("先按 U 扫一个建筑");
+            Speak(BindingPrompts.MissingBuildingTarget());
             return;
         }
         if (IsLockedOn(_landmarkLock, t))
@@ -441,7 +444,7 @@ public static partial class NavMenu
         var t = EnvironmentScanner.LastSpokenInteract;
         if (t == null)
         {
-            Speak("先按 O 扫一个可交互物");
+            Speak(BindingPrompts.MissingInteractTarget());
             return;
         }
         if (IsLockedOn(_interactLock, t))
@@ -497,6 +500,7 @@ public static partial class NavMenu
             Y = t.Position.Y,
             Z = t.Position.Z,
             Actor = t.Actor,
+            ScanOrigin = ScanLockIdentity.Capture(ScanLockOrigin.Building, t.Name, t.Actor),
         };
         _lastLockSlot = _landmarkLock;
         NoteLockAttached();   // 锁定挂上时刻（路标声呐"后挂优先"比较用，2026-10-09）
@@ -577,6 +581,7 @@ public static partial class NavMenu
             Name = t.Name,
             X = t.Position.X, Y = t.Position.Y, Z = t.Position.Z,
             Actor = actor,
+            ScanOrigin = ScanLockIdentity.Capture(ScanLockOrigin.Enemy, t.Name, actor),
         };
         _lastLockSlot = _enemyLock;
         NoteLockAttached();   // 锁定挂上时刻（路标声呐"后挂优先"比较用，2026-10-09）
@@ -635,6 +640,7 @@ public static partial class NavMenu
             Name = t.Name,
             X = t.Position.X, Y = t.Position.Y, Z = t.Position.Z,
             Actor = actor,
+            ScanOrigin = ScanLockIdentity.Capture(ScanLockOrigin.Interact, t.Name, actor),
         };
         // 记录锁定时的交互计数 + 持久状态快照：打开/拾取后计数或状态变化 → 自动解锁
         // （状态快照 2026-08-31：门/机关等"计数不变、本体不动"的交互物靠状态变化识别）
@@ -1571,7 +1577,8 @@ public static partial class NavMenu
     static void SpeakTarget(NavPoint? target)
     {
         if (target == null) return;
-        var playerPos = WkUtils.GetControlledPawn()?.GetActorLocation();
+        var playerPawn = WkUtils.GetControlledPawn();
+        var playerPos = playerPawn?.GetActorLocation();
         if (playerPos == null)
         {
             Speak("无法获取玩家位置");
@@ -1607,7 +1614,15 @@ public static partial class NavMenu
         double dist = System.Math.Sqrt(dx * dx + dy * dy) / 100.0;
         double az = CalcAzimuth(playerPos.Value, (float)tx, (float)ty);
         var dir = EnvironmentScanner.AzimuthToWord(az);
-        var text = EnvironmentScanner.FormatAliveTarget(target.Name, hpPct, dir, dist);
+        // 第 54 项：仅最终念出的数字可由大型 Boss 身体估距替换；下面的方位、中心高差、近距叮声门槛和
+        // PlayNearBeep 传的 dist 仍是原水平中心距离/原坐标，不改锁定、声呐、导航或传送。失败原样回 dist。
+        double spokenDist = dist;
+        if (target.Actor != null && playerPawn != null)
+        {
+            try { spokenDist = BossDistance.ForSpeech(playerPawn, target.Actor, dist); }
+            catch { spokenDist = dist; }
+        }
+        var text = EnvironmentScanner.FormatAliveTarget(target.Name, hpPct, dir, spokenDist);
 
         // 高差提示（2026-09-26）：这里的"距离"是平面的（dx/dy，见上面日志那行），
         // 叠层地图上"右方 2 米"可能实际是正上方 20 米——盘丝洞-底层实测就是这样：
@@ -1644,7 +1659,8 @@ public static partial class NavMenu
     internal static void PlayNearBeep(FVector targetPos, double az, double dist)
     {
         int gen = EnvironmentScanSpeaker.SpeechGen;   // 捕获代际（2026-08-30：双击取消后旧循环不再盘方向）
-        SpatialBeep.PlayRadar(az, dist);
+        // 第41项：近距提示被单项关闭或音量为0时 PlayRadar 返回 false；不再登记一轮只改写 _provider 的空跟随。
+        if (!SpatialBeep.PlayRadar(az, dist)) return;
         // 2026-10-12 性能改造 §4.4：原来是 Task.Run 里一支"900 毫秒 / 每 50ms"的循环，
         // 每一拍还要投一趟游戏线程——现在登记到游戏每帧泵上按 50ms 节流（本来就在游戏线程上），
         // 窗口 900 毫秒到点自动摘表。代际判据原样保留（旧叮不许劫持新方位）。

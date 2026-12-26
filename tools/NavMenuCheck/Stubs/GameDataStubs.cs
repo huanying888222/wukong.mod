@@ -51,6 +51,36 @@ namespace b1
         public bool IsDead;
         public float BloodBarPercent;
         public BtlShare.EBGUBloodBarType BarType = BtlShare.EBGUBloodBarType.None;
+        public bool PlayerInBossBattle;
+    }
+
+    public interface IBUC_PartMgrData
+    {
+        int PartRuleID { get; }
+        bool GetAllPartInfo(out Dictionary<int, PartInfoData> parts);
+    }
+
+    public class BUC_PartMgrData : IBUC_PartMgrData
+    {
+        public int PartRuleID { get; set; }
+        public bool GetAllPartInfo(out Dictionary<int, PartInfoData> parts)
+        {
+            parts = new Dictionary<int, PartInfoData>();
+            return false;
+        }
+    }
+
+    public class PartInfoData
+    {
+        public List<string>? RootBoneName;
+    }
+
+    public class BGUCharacterCS : AActor
+    {
+        public int ResId;
+        public USkeletalMeshComponent? Mesh;
+        public BUC_PartMgrData? DebugParts;
+        public int GetResID() => ResId;
     }
 
     public sealed class BUC_InteractCommDesc
@@ -60,6 +90,7 @@ namespace b1
 
     public sealed class BUC_InteractData
     {
+        public int InteractiveUnitID;
         public int InteractCounter;
         public BtlShare.EBGUInteractUnitState InteractUnitStatePersistent;
         public BUC_InteractCommDesc? InteractiveUnitCommDesc;
@@ -83,6 +114,8 @@ namespace b1
             }
             return null;
         }
+        public static IT? GetReadOnlyData<IT, T>(AActor actor) where IT : class where T : class
+            => actor is BGUCharacterCS c ? c.DebugParts as IT : null;
     }
 
     public sealed class BGU_TargetInfo

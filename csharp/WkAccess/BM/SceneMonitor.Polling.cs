@@ -17,7 +17,7 @@ public static partial class SceneMonitor
     // ── §0.3 订阅重试闸（2026-10-12 性能改造）─────────────────────────────────
     // 这些模块的 Subscribe/TryInit 原来是"每 2 秒无条件再来一次 + 引用比对"。现在分两态：
     //   ① 还没订上 → 1/2/4/8/16/30 秒退避重试（覆盖"mod 比世界先起来"那一段）；
-    //   ② 订上了 → 停表；只在换图/新世界那几拍被 ResetSubscribeGates() 放行一次做对账
+    //   ② 订上了 → 停表；只在新一轮启动或换图/新世界时被 ResetSubscribeGates() 放行一次做对账
     //      （各模块的 TryInit 本来就是"事件集引用换了才重订"）。
     // ⚠ 失败路径上还干着真活的（CombatGate、AttackAlertMonitor 的全场扫描那类）**不套退避**，
     // 仍旧 2 秒一次——退避只用在"失败 = 只是没订上"的地方。
@@ -40,10 +40,10 @@ public static partial class SceneMonitor
     sealed class RetryGate
     {
         const int BaseMs = 1000, MaxMs = 30000;
-        long _nextMs;   // TickCount 口径；long.MaxValue/2 = 停表（有符号比较，TickCount 回绕也不影响）
+        long _nextMs;   // 进程内单调毫秒口径（A11y.MonotonicClock）；long.MaxValue/2 = 停表
         int _fails;
 
-        /// <summary>到点了吗（<paramref name="nowMs"/> = Environment.TickCount）。</summary>
+        /// <summary>到点了吗（<paramref name="nowMs"/> = A11y 的进程内单调毫秒，来源见 MonotonicClock）。</summary>
         public bool Due(long nowMs) => nowMs - _nextMs >= 0;
 
         /// <summary>订上了：不再周期性重试（对账靠换图那几拍）。</summary>
@@ -77,7 +77,7 @@ public static partial class SceneMonitor
         else gate.Fail(nowMs);
     }
 
-    /// <summary>换图 / 新世界 / 无缝过渡 / 传送落地：把全部订阅闸放行一次。
+    /// <summary>新一轮启动 / 换图 / 新世界 / 无缝过渡 / 传送落地：把全部订阅闸放行一次。
     /// 这些时候事件集对象可能换了（TryInit 内部按引用比对会重订），也是"订上之后"
     /// 唯一还会去对账的时机（2026-10-12 §0.3）。</summary>
     internal static void ResetSubscribeGates()
@@ -111,6 +111,8 @@ public static partial class SceneMonitor
     public static void StartFallbackTimer()
     {
         if (_fallbackRun != null) return;
+        // 同一程序集停用后再启用时，上轮的订阅已解除，停表和失败等待都要重新开始。
+        ResetSubscribeGates();
         var run = _fallbackRun = new object();
         _fallbackTimer = new Timer(_ =>
         {
@@ -122,8 +124,10 @@ public static partial class SceneMonitor
                     // 2026-10-12 性能改造 §0.2：这一拍只取一次 World，往下传
                     // （WkUtils.GetWorld() 内部是 GCHelper.FindRef(FGlobals.GWorld)，没有缓存）
                     var world = WkUtils.GetWorld();
-                    // §0.3：这三路（键盘/鼠标/手柄开关键）也改走"订上就停表、没订上退避、换图对账"
-                    long gateMs = Environment.TickCount;
+                    // §0.3：这四路（键盘/鼠标/手柄开关键/右侧键）也改走"订上就停表、没订上退避、换图对账"
+                    // 订阅闸统一用 A11y 的 64 位单调毫秒：有符号 TickCount 在开机约 24.9 天后变负，
+                    // 负值期间，初始或重置后的 _nextMs = 0 会被判成“没到点”。转为 long 仍是负值。
+                    long gateMs = MonotonicClock.Now;
                     TrySubscribe(_gateKeyboard, gateMs, world, "键盘按键事件订阅失败",
                         KeyboardPoller.TryInit, () => KeyboardPoller.Subscribed);
                     TrySubscribe(_gateMouse, gateMs, world, "鼠标按键事件订阅失败",
@@ -241,7 +245,8 @@ public static partial class SceneMonitor
         // （TryInit 内部本来就是"引用换了才重订"）。
         // ⚠ 失败路径上还干着真活的（CombatGate / AttackAlertMonitor 的全场扫描那一类）**不套退避**，
         // 仍旧 2 秒一次——退避只用在"失败=只是没订上"的地方，绝不把兜底路径的节拍拉长。
-        long gateNowMs = Environment.TickCount;
+        // 与 StartFallbackTimer 的 gateMs 同一时间基准（进程内单调毫秒）；攻击预警仍用自己的 NowMs。
+        long gateNowMs = MonotonicClock.Now;
 
         // 战斗伤害事件监听（BBC 事件）独立尝试初始化，内部防重
         // （另有一笔真活：无敌/锁血锁蓝开着时它每拍要按当前 pawn 维护属性钩子，那一档照旧 2 秒直调）

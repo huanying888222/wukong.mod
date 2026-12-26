@@ -14,8 +14,10 @@ public static partial class NavMenu
     // ── 剧情路线菜单状态（两级菜单 2026-08-31：线路表 + 站点表）──
     static int _menuCount;                        // 当前列表项数（线路表=线路数；站点表=当前线路站数）
     static int _sel;                              // 当前列表选中下标
-    static int _lastMenuIndex;                   // 会话内记住上次选中的站（菜单定位用，非进度记录）
-    static int _lastLineSel;                     // 会话内记住上次选中的线路（两级菜单）
+    // 会话内浏览位置（只记焦点，不记导航目标，不落盘）。线路按打开菜单时的章节号分开；
+    // 站点再按该章的线路序号分开，值都只是经校验的列表下标，不保存站点对象或整份数据。
+    static readonly Dictionary<int, int> _lastLineByChapter = new();
+    static readonly Dictionary<(int Chapter, int Line), int> _lastStationByChapterLine = new();
     static StoryData.StoryChapter? _menuChapter; // 当前菜单的章节表
     static List<StoryData.StoryLine>? _lines;    // 当前章节线路列表（两级菜单）
     static int _lineSel;                         // 当前线路下标（站点表态用）
@@ -26,6 +28,47 @@ public static partial class NavMenu
     const int BackGuardMs = 150;
     /// <summary>上一次退格的时刻（TickCount；0 = 还没按过。TickCount 可为负，所以判断要配 != 0）。</summary>
     static int _lastBackAt;
+
+    /// <summary>读取本章记住的线路下标；没有记录或旧下标已越界时回落到首条有效线路。</summary>
+    static int RestoreLineIndex(int chapter, int lineCount)
+    {
+        if (_lastLineByChapter.TryGetValue(chapter, out int index) &&
+            index >= 0 && index < lineCount)
+            return index;
+        return 0;
+    }
+
+    /// <summary>读取本章本线路记住的站点下标；没有记录或旧下标已越界时回落到首个有效站点。</summary>
+    static int RestoreStationIndex(int chapter, int line, int stationCount)
+    {
+        if (_lastStationByChapterLine.TryGetValue((chapter, line), out int index) &&
+            index >= 0 && index < stationCount)
+            return index;
+        return 0;
+    }
+
+    /// <summary>
+    /// 只把当前有效焦点写入会话内记忆；不确认、不锁定、不导航、不传送、不播报。
+    /// 必须按 <see cref="_inStations"/> 分表：_sel 在两层分别是站点下标和线路下标，不能混写。
+    /// 章节号只取本次打开菜单时保存的 <see cref="_menuChapter"/>，不会重读当前地图/章节。
+    /// </summary>
+    static void RememberCurrentBrowsePosition()
+    {
+        var chapter = _menuChapter;
+        var lines = _lines;
+        if (chapter == null || lines == null || chapter.ChapterId <= 0) return;
+
+        if (_inStations)
+        {
+            if (_lineSel < 0 || _lineSel >= lines.Count) return;
+            if (_sel < 0 || _sel >= lines[_lineSel].Route.Count) return;
+            _lastStationByChapterLine[(chapter.ChapterId, _lineSel)] = _sel;
+            return;
+        }
+
+        if (_sel < 0 || _sel >= lines.Count) return;
+        _lastLineByChapter[chapter.ChapterId] = _sel;
+    }
 
     /// <summary>长按上光标（只管剧情锁+菜单）：菜单中→退出；剧情已锁定→解锁（仅当导航由剧情锁发起才停）；
     /// Idle→呼出剧情路线菜单。不碰建筑/怪物/交互锁。2026-08-18/08-23：传送确认态长按上键→按来源退回
@@ -112,13 +155,17 @@ public static partial class NavMenu
         // Selecting：站点表 → 线路表 ／ 线路表 → 退出菜单（与 OnUpLongPress 的那两个分支逐字对应）
         if (_inStations)
         {
+            // 先按站点层记下当前位置，再切回线路层；_sel 的身份在这里换了，不能再写站点表。
+            RememberCurrentBrowsePosition();
             _inStations = false;
             _sel = _lineSel;
             _menuCount = _lines?.Count ?? 0;
+            RememberCurrentBrowsePosition();
             A11yLog.Info("[NavMenu] 退格：站点表 → 线路表");
             Speak("返回线路列表，" + SpeakCurrentText());
             return true;
         }
+        RememberCurrentBrowsePosition();
         A11yLog.Info("[NavMenu] 退格：线路表 → 退出剧情菜单");
         Exit("退出导航");
         return true;
@@ -126,7 +173,7 @@ public static partial class NavMenu
 
     /// <summary>
     /// 剧情路线菜单（2026-08-10 定稿）：列出当前章节全部站点（主线顺序），十字键上下翻站、A 键锁定导航。
-    /// 不做任何进度记录——玩家自己掌握进度，乱跳站自行承担路线断裂。
+    /// 不做任何游戏进度记录或持久化——玩家自己掌握进度；会话内只记菜单浏览焦点，乱跳站自行承担路线断裂。
     /// </summary>
     static void OpenStoryMenu()
     {
@@ -153,10 +200,12 @@ public static partial class NavMenu
                 return;
             }
             _inStations = false;
-            _lineSel = _lastLineSel >= 0 && _lastLineSel < _lines.Count ? _lastLineSel : 0;
+            _lineSel = RestoreLineIndex(chapter, _lines.Count);
             _sel = _lineSel;
             _menuCount = _lines.Count;
             CurrentMode = Mode.Selecting;
+            // 默认首次也归一化写入首项；旧下标越界时写回安全回落值。只写本章。
+            RememberCurrentBrowsePosition();
             A11yLog.Info($"[NavMenu] 剧情菜单: 第{chapter}章 {_menuChapter.Name} 共{_lines.Count}条线路");
             // 合并成一句播报：两次打断式连发第二句会掐掉第一句（2026-08-10 修复）
             var first = SpeakCurrentText();
@@ -253,6 +302,7 @@ public static partial class NavMenu
     {
         if (CurrentMode != Mode.Selecting || _menuCount == 0) return;
         _sel = (_sel - 1 + _menuCount) % _menuCount;
+        RememberCurrentBrowsePosition();
         SpeakCurrent();
     }
 
@@ -261,6 +311,7 @@ public static partial class NavMenu
     {
         if (CurrentMode != Mode.Selecting || _menuCount == 0) return;
         _sel = (_sel + 1) % _menuCount;
+        RememberCurrentBrowsePosition();
         SpeakCurrent();
     }
 
@@ -273,20 +324,26 @@ public static partial class NavMenu
         if (!_inStations)
         {
             if (_lines == null || _sel < 0 || _sel >= _lines.Count) return;
-            _lineSel = _sel;
-            _lastLineSel = _sel;
-            _inStations = true;
-            var line = _lines[_lineSel];
-            _menuCount = line.Route.Count;
-            _sel = _lastMenuIndex >= 0 && _lastMenuIndex < _menuCount ? _lastMenuIndex : 0;
-            if (_menuCount == 0)
+            int lineIndex = _sel;
+            var line = _lines[lineIndex];
+            // 线路层焦点立即记入线路表，不依赖随后是否进入成功。
+            RememberCurrentBrowsePosition();
+            _lineSel = lineIndex;
+            if (line.Route.Count == 0)
             {
+                // 不进入站点层，不把临时归零的站点下标写进线路或站点记忆：
+                // _sel 仍是这次尝试的线路焦点，回到线路表后不得跳到第一条。
                 A11yLog.Warning($"[NavMenu] 线路无站点: {line.Name}");
-                _inStations = false;
                 _menuCount = _lines.Count;
+                _sel = lineIndex;
                 Speak("该线路没有站点");
                 return;
             }
+
+            _inStations = true;
+            _menuCount = line.Route.Count;
+            _sel = RestoreStationIndex(_menuChapter.ChapterId, lineIndex, _menuCount);
+            RememberCurrentBrowsePosition();
             A11yLog.Info($"[NavMenu] 进入线路: {line.Name} 共{_menuCount}站");
             Speak($"进入{line.Name}，共{_menuCount}站，" + SpeakCurrentText());
             return;
@@ -294,7 +351,7 @@ public static partial class NavMenu
 
         var st = CurrentStation;
         if (st == null) return;
-        _lastMenuIndex = _sel;   // 会话内记住菜单位置（下次打开定位到这里）
+        RememberCurrentBrowsePosition();
         var menuChapter = _menuChapter;
         ExitMenuState();         // 先收菜单再锁站（原逻辑：锁定播报时菜单已经不在门里）
         LockStationCore(st, menuChapter);

@@ -1,0 +1,34 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <LangVersion>latest</LangVersion>
+    <AssemblyName>PageHelpCheck</AssemblyName>
+    <RootNamespace>WkAccess.PageHelpCheck</RootNamespace>
+    <ModRoot Condition="'$(ModRoot)' == ''">$(MSBuildThisFileDirectory)..\..\csharp\WkAccess</ModRoot>
+    <ModRoot>$([System.IO.Path]::GetFullPath('$(ModRoot)'))</ModRoot>
+    <MirrorRoot Condition="'$(MirrorRoot)' == ''">$(MSBuildThisFileDirectory)..\..\_mirror\wired</MirrorRoot>
+    <MirrorRoot>$([System.IO.Path]::GetFullPath('$(MirrorRoot)'))</MirrorRoot>
+    <BaseIntermediateOutputPath Condition="'$(CustomIntermediate)' != ''">$(CustomIntermediate)</BaseIntermediateOutputPath>
+    <OutputPath Condition="'$(CustomOutput)' != ''">$(CustomOutput)</OutputPath>
+    <NoWarn>CS0067;CS8600;CS8601;CS8602;CS8603;CS8604;CS8618;CS8625</NoWarn>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Remove="Before\**\*.cs" />
+    <Compile Remove="Before\**\obj\**\*.cs" />
+    <Compile Remove="Before\**\bin\**\*.cs" />
+    <Compile Remove=".faults\**\*.cs" />
+    <Compile Include="$(ModRoot)\BM\UI\PageHelpModels.cs" Link="Production\PageHelpModels.cs" />
+    <Compile Include="$(ModRoot)\A11yMod\PageHelpAction.cs" Link="Production\PageHelpAction.cs" />
+    <Compile Include="$(ModRoot)\A11yMod\PageHelpInput.cs" Link="Production\PageHelpInput.cs" />
+    <Compile Include="$(ModRoot)\A11yMod\PageHelpFixed.cs" Link="Production\PageHelpFixed.cs" />
+  </ItemGroup>
+  <PropertyGroup Condition="'$(IncludeMirrorAdapter)' == 'true'">
+    <DefineConstants>$(DefineConstants);MIRROR_ADAPTER</DefineConstants>
+  </PropertyGroup>
+  <ItemGroup Condition="'$(IncludeMirrorAdapter)' == 'true'">
+    <Compile Include="$(MirrorRoot)\csharp\WkAccess\A11yMod\PageHelpBindingMirror.cs" Link="MirrorOnly\PageHelpBindingMirror.cs" />
+  </ItemGroup>
+</Project>

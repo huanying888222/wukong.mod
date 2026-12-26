@@ -282,7 +282,7 @@ namespace WkAccess.RouteFollowCheck
             engine.CheckEqual("重询再寻路一次", 2, r.PathCalls.Count);
             engine.CheckEqual("重询选路原因", "玩家主动重询", r.Routes.LastOrDefault()?.Reason);
             engine.CheckEqual("刷新播报", 1, r.Speech.Count(s => s.Text == "导航路线已刷新"));
-            engine.CheckEqual("刷新播报 interrupt", false,
+            engine.CheckEqual("刷新播报 interrupt", true,
                 r.Speech.FirstOrDefault(s => s.Text == "导航路线已刷新")?.Interrupt);
             engine.CheckEqual("重询后仍跟随", true, Tick(r, 10200)?.After.Following);
             engine.CheckEqual("重询后任务未换", "task#1", Tick(r, 10200)?.After.TickEntry);
@@ -294,6 +294,8 @@ namespace WkAccess.RouteFollowCheck
         {
             var r = engine.Result;
             engine.CheckEqual("重询失败提示", 1, r.Speech.Count(s => s.Text == "没问到路"));
+            engine.CheckEqual("重询失败播报 interrupt", true,
+                r.Speech.FirstOrDefault(s => s.Text == "没问到路")?.Interrupt);
             engine.CheckEqual("主动失败仍报没有可走路径", 1,
                 r.Speech.Count(s => s.Text.Contains("没有可走路径", StringComparison.Ordinal)));
             engine.CheckEqual("重询失败仍跟随", true, Tick(r, 10200)?.After.Following);

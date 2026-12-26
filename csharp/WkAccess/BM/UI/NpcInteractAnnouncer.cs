@@ -26,8 +26,11 @@ public static class NpcInteractAnnouncer
     /// "Y键无描述"），改字段直读不依赖面板定位（2026-08-14）。
     /// 泡制页：无详情面板，读当前仙酿描述项（BI_WineDescItem_V2 前缀，跟随选中更新），
     /// tracker 当前泡酒物兜底。</summary>
-    public static string? GetCurrentDetailText()
+    public static string? GetCurrentDetailText() => GetCurrentDetailText(out _);
+
+    internal static string? GetCurrentDetailText(out BrewingWineSlotFacts? wineSlots)
     {
+        wineSlots = null;
         try
         {
             var top = GSG.UIMgr?.GetStackTopUIPage();
@@ -35,6 +38,16 @@ public static class NpcInteractAnnouncer
             var cn = top.GetType().Name;
             if (cn == "UISoakingMain") return ReadSoakingDetail(top);
             if (cn != "UIHuluStrength" && cn != "UIWineStrength") return null;
+            bool wine = cn == "UIWineStrength";
+            var selectedId = BrewingUpgradeReader.SelectedId(top, wine, out bool stale);
+            if (wine) wineSlots = BrewingUpgradeReader.ReadWineSlotFacts(selectedId);
+            if (stale)
+            {
+                if (selectedId <= 0) return "空";
+                // 刚换格时不能把旧面板的效果、材料或饮数拼给新物品。
+                return BagItemTracker.ResolveItemName(selectedId) ?? BagItemTracker.ResolveEquipName(selectedId)
+                    ?? "详情尚未更新";
+            }
             // 2026-08-14：入口留痕——区分"Y键没触发"（无此日志）与"读了但读不到"
             A11yLog.Info($"[NpcInteractAnnouncer] Y键详情请求: {cn}");
 
@@ -92,7 +105,7 @@ public static class NpcInteractAnnouncer
             // 升阶材料（2026-08-14 六修/酒页适配）：数据层直读——葫芦页 GourdDetail /
             // 酒页 WineDetail 的 CostItemList（GSUIBiList 包装）；控件层（面板内 BI_CostItem
             // 条目）已证死路（entry=null，02:13:23），控件层读取代码 2026-08-30 已删除
-            var costText = ReadCostTextsFromData(top);
+            var costText = ReadCostTextsFromData(top, selectedId);
             A11yLog.Info($"[NpcInteractAnnouncer] Y键详情 材料读取完成: costText={costText ?? "null"}");
             // 诊断：控件层材料读不出（条目 entry=null，实测 02:13:23）→ dump 页面实例字段，
             // 找材料数据所在（Cost/Item/List/Gourd 等关键字筛选，2026-08-14）
@@ -239,7 +252,7 @@ public static class NpcInteractAnnouncer
     /// （GSUIBiList 包装；反编译实锤两者都继承 DSUpgradeDetail，材料在其上）。
     /// 元素读 ItemId（→GameDB 名字）+ CostNum 需要数 / OwnNum 持有数 / IsEnough 是否足够；
     /// 元素字段读不出时 dump 元素字段名。返回 null = 无材料。</summary>
-    static string? ReadCostTextsFromData(GSUIPage top)
+    static string? ReadCostTextsFromData(GSUIPage top, int selectedId)
     {
         try
         {
@@ -286,40 +299,22 @@ public static class NpcInteractAnnouncer
             }
             A11yLog.Info($"[NpcInteractAnnouncer] 材料数据层: CostItemList {items.Count} 项, 元素={items[0].GetType().Name}");
 
+            var configured = BrewingUpgradeReader.DetailCosts(top.GetType().Name == "UIWineStrength", selectedId);
             var parts = new List<string>();
             foreach (var e in items)
             {
                 if (parts.Count >= 8) break;
-                int id = ReadIntField(e, "ItemId");
-                if (id <= 0) id = ReadIntField(e, "_ItemId");
-                if (id <= 0) id = ReadIntField(e, "Id");
-                var mName = id > 0 ? BagItemTracker.ResolveItemName(id) : null;
-                if (string.IsNullOrEmpty(mName) && id > 0) mName = BagItemTracker.ResolveEquipName(id);
-                if (string.IsNullOrEmpty(mName))
-                {
-                    // 诊断：元素读不出名字 → dump 元素字段（2026-08-14）
-                    if (Environment.TickCount - _lastCostDiagTick > 5000)
-                    {
-                        _lastCostDiagTick = Environment.TickCount;
-                        var sb = new System.Text.StringBuilder($"[NpcInteractAnnouncer] 材料元素字段 ({e.GetType().Name}):");
-                        foreach (var f in e.GetType().GetFields(flags))
-                            sb.Append(' ').Append(f.Name).Append(':').Append(f.FieldType.Name);
-                        foreach (var p in e.GetType().GetProperties(flags))
-                            sb.Append(" P:").Append(p.Name).Append(':').Append(p.PropertyType.Name);
-                        A11yLog.Info(sb.ToString());
-                    }
-                    continue;
-                }
-                // 2026-08-14 反编译实锤：CostItemList 元素 DSCostItem 字段为
-                // CostNum(需要数,私有)/OwnNum(持有数,公开)/IsEnough(是否足够,公开)，
-                // ItemId 继承自 DSShowTips(公开)。旧实现猜 NeedNum/Num/ItemNum 全错。
-                int need = ReadIntField(e, "CostNum");
-                int own = ReadIntField(e, "OwnNum");
-                bool enough = ReadBoolField(e, "IsEnough");
+                var cost = BrewingUpgradeReader.ReadCost(e);
+                if (!cost.CanVisable || string.IsNullOrWhiteSpace(cost.Name)
+                    || cost.CostNum <= 0 || !cost.OwnNum.HasValue || cost.OwnNum.Value < 0) continue;
+                if (configured != null && !configured.Contains((cost.ItemId, cost.CostNum))) continue;
+                int own = cost.OwnNum.Value;
+                int need = cost.CostNum;
+                bool enough = own >= need;
+                if (cost.IsEnough.HasValue && cost.IsEnough.Value != enough) continue;
                 var tail = enough ? "" : "，材料不足";
-                if (own > 0 && need > 0) parts.Add($"需要{mName}，持有{own}，需要{need}{tail}");
-                else if (need > 0) parts.Add($"需要{mName}，需要{need}{tail}");
-                else parts.Add($"需要{mName}");
+                parts.Add(own > 0 ? $"需要{cost.Name}，持有{own}，需要{need}{tail}"
+                                  : $"需要{cost.Name}，需要{need}{tail}");
             }
             return parts.Count == 0 ? null : string.Join("。", parts);
         }
@@ -390,26 +385,6 @@ public static class NpcInteractAnnouncer
         }
         catch { }
         return 0;
-    }
-
-    /// <summary>反射读 Bool 字段（含 GSUIBiProp 包装解包，2026-08-14 材料是否足够）。</summary>
-    static bool ReadBoolField(object? obj, string name)
-    {
-        if (obj == null) return false;
-        try
-        {
-            var flags = System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic
-                        | System.Reflection.BindingFlags.Instance;
-            var v = obj.GetType().GetField(name, flags)?.GetValue(obj);
-            if (v is bool bv) return bv;
-            if (v != null)
-            {
-                var p = v.GetType().GetProperty("Value");
-                if (p?.GetValue(v) is bool pbv) return pbv;
-            }
-        }
-        catch { }
-        return false;
     }
 
     static long _lastCostDiagTick;

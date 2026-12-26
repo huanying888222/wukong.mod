@@ -60,6 +60,7 @@ namespace b1
 
     public sealed class BUC_InteractData
     {
+        public int InteractiveUnitID;
         public int InteractCounter;
         public BtlShare.EBGUInteractUnitState InteractUnitStatePersistent;
         public BUC_InteractCommDesc? InteractiveUnitCommDesc;
@@ -91,8 +92,10 @@ namespace b1
         public ELockTargetWayType LockTargetWayType;
     }
 
+    public enum EBGUUnitState { JumpMoving }
     public static class BGUFunctionLibraryCS
     {
+        public static bool BGUHasUnitState(APawn pawn, EBGUUnitState state) => false;
         public static AActor? GetUnitLockTargetActor(APawn pawn) => NavTestState.NativeLockActor;
 
         public static BGU_TargetInfo? BGUGetTargetInfo(AActor pawn)

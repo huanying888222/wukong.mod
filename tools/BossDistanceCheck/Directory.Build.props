@@ -1,0 +1,7 @@
+<Project>
+  <PropertyGroup>
+    <Phase Condition="'$(Phase)' == ''">After</Phase>
+    <BaseIntermediateOutputPath>$(MSBuildThisFileDirectory)obj\$(Phase)\</BaseIntermediateOutputPath>
+    <MSBuildProjectExtensionsPath>$(BaseIntermediateOutputPath)</MSBuildProjectExtensionsPath>
+  </PropertyGroup>
+</Project>

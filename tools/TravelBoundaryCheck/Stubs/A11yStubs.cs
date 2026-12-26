@@ -26,13 +26,15 @@ public static class SpatialBeep
     public static void PlaySampleDedicated(double a, double d) => CameraDevice.Pings.Add(a);
     public static bool IsReady => NavTestState.SpatialBeepReady;
 
-    public static void PlayRadar(double azimuthDeg, double distMeters)
-        => NavTestState.RecordGeneric("SpatialBeep.PlayRadar",
+    public static bool PlayRadar(double azimuthDeg, double distMeters)
+        { NavTestState.RecordGeneric("SpatialBeep.PlayRadar",
             new[]
             {
                 new KeyValue { Key = "azimuth", Value = azimuthDeg.ToString("F3", System.Globalization.CultureInfo.InvariantCulture) },
                 new KeyValue { Key = "dist", Value = distMeters.ToString("F3", System.Globalization.CultureInfo.InvariantCulture) },
             });
+        return true;
+    }
 
     public static void UpdateAzimuth(double azimuthDeg, double distMeters)
         => NavTestState.RecordGeneric("SpatialBeep.UpdateAzimuth",

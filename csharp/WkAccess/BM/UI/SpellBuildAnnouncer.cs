@@ -1,3 +1,4 @@
+using WkAccess.A11yMod.Features.Page;
 using CommB1;
 using WkAccess.A11y;
 using WkAccess.A11y.UE;
@@ -397,6 +398,10 @@ public static class SpellBuildAnnouncer
                 desc = ReadChildText(root!, "TxtSpellDesc");
             if (string.IsNullOrEmpty(desc) && spell != null)
                 desc = CleanDesc(spell.InputDesc);   // 输入提示（最后兜底，非常规描述）
+            // AD659 功能 15：只在变身法术详情的招式标题前补一个读屏停顿标点；原文、顺序与
+            // 其他法术/天赋完全不动，仍在本次 GetCurrentDescription 的同一个返回值里，
+            // 由 N/Y 原出口一次朗读，不新增任何播报或翻阅操作。
+            if (isTransform) desc = TransformDetail.InsertMovePauses(desc);
             if (!string.IsNullOrEmpty(desc)) parts.Add(desc!);
 
             return string.Join("。", parts);

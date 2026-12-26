@@ -45,6 +45,11 @@ internal static class RightSideKeys
     static bool _rcKey;
     static bool _rsDown;    // mod 已经替玩家按下了左 Shift、还没松开
     static bool _rcDown;
+    /// <summary>离线回放唯一输出口；null 时正式路径仍调 SendInput。参数：是否 Shift（否则 Ctrl）、是否按下。</summary>
+    internal static Func<bool, bool, bool>? OutputSink { get; set; }
+    static volatile bool _syntheticShiftHeld, _syntheticCtrlHeld;
+    static int _syntheticShiftReleasedAt, _syntheticCtrlReleasedAt;
+    const uint SyntheticEchoWindowMs = 500;
 
     /// <summary>开关（设置菜单「战斗辅助」→「右侧跳跃翻滚」，默认关闭）。
     /// 关着的时候这个类等于不存在：不注入、也不写任何一行日志。</summary>
@@ -79,7 +84,16 @@ internal static class RightSideKeys
         if (_running) return;
         _running = true;
         _rsKey = _rcKey = _rsDown = _rcDown = false;
+        _syntheticShiftHeld = _syntheticCtrlHeld = false;
+        _syntheticShiftReleasedAt = _syntheticCtrlReleasedAt = 0;
+        BindingHold.Register("kb.hold.leftShift", () => HoldStart(true), () => CanStayHold(), () => HoldStop(true));
+        BindingHold.Register("kb.hold.leftCtrl", () => HoldStart(false), () => CanStayHold(), () => HoldStop(false));
         try { AppDomain.CurrentDomain.SetData(SlotInstance, _token); } catch { }
+        if (BindingHold.IsStarted)
+        {
+            A11yLog.Info("[右侧键] ✅ 启动：已迁入改键持续核心；旧的右Shift/右Ctrl直接订阅不再挂载");
+            return;
+        }
         A11yLog.Info("[右侧键] ✅ 启动（右Shift = 注入左Shift 疾奔、右Ctrl = 注入左Ctrl 跳跃；"
                      + "按住/松开由本类自己订的按键事件驱动，零轮询）");
         try { FThreading.RunOnGameThread(() => TryInit(WkUtils.GetWorld())); } catch { }
@@ -87,6 +101,8 @@ internal static class RightSideKeys
 
     public static void Stop()
     {
+        BindingHold.CancelActions("kb.hold.leftShift", "kb.hold.leftCtrl");
+        BindingHold.Unregister("kb.hold.leftShift"); BindingHold.Unregister("kb.hold.leftCtrl");
         _running = false;
         Unbind();
         _rsKey = _rcKey = false;
@@ -97,6 +113,8 @@ internal static class RightSideKeys
             if (_rcDown) { Inject(SC_LCTRL, false, "左Ctrl 松开(卸载)"); _rcDown = false; }
         }
         catch { }
+        _syntheticShiftHeld = _syntheticCtrlHeld = false;
+        _syntheticShiftReleasedAt = _syntheticCtrlReleasedAt = 0;
         try
         {
             if (ReferenceEquals(AppDomain.CurrentDomain.GetData(SlotInstance), _token))
@@ -111,7 +129,7 @@ internal static class RightSideKeys
     /// <summary>订阅按键事件（SceneMonitor 每 2 秒对账调用）。与 J/K 同款：换事件集就退掉重订。</summary>
     public static void TryInit(UObject? world)
     {
-        if (!_running || world == null) return;
+        if (!_running || world == null || BindingHold.IsStarted) return;
         try
         {
             var col = BGW_EventCollection.Get(world);
@@ -156,6 +174,7 @@ internal static class RightSideKeys
         {
             if (!_running) return;
             if (!Enabled) return;   // 开关关着：什么都不做（也不留日志）
+            if (BindingHold.IsStarted) return;   // 迁入持续核心后，旧直接订阅不能双发
             if (!IsSlotOwner())
             {
                 Unbind();   // 热重载：槽位已是新实例 → 旧实例立刻摘掉自己
@@ -171,8 +190,7 @@ internal static class RightSideKeys
                     A11yLog.Info("[右侧键] 右Shift 未注入：此刻不该注入（非游戏内／窗口不在前台）");
                     return;
                 }
-                Inject(SC_LSHIFT, true, "右Shift 按下 → 注入左Shift（疾奔）");
-                _rsDown = true;
+                _rsDown = Inject(SC_LSHIFT, true, "右Shift 按下 → 注入左Shift（疾奔）");
             }
             else if (key.Equals(EKeys.RightControl))
             {
@@ -183,8 +201,7 @@ internal static class RightSideKeys
                     A11yLog.Info("[右侧键] 右Ctrl 未注入：此刻不该注入（非游戏内／窗口不在前台）");
                     return;
                 }
-                Inject(SC_LCTRL, true, "右Ctrl 按下 → 注入左Ctrl（跳跃）");
-                _rcDown = true;
+                _rcDown = Inject(SC_LCTRL, true, "右Ctrl 按下 → 注入左Ctrl（跳跃）");
             }
         }
         catch (Exception ex) { A11yLog.Warning($"[右侧键] 按下处理异常: {ex.Message}"); }
@@ -196,6 +213,7 @@ internal static class RightSideKeys
         {
             if (!_running) return;
             if (!Enabled) return;   // 开关关着：什么都不做（也不留日志）
+            if (BindingHold.IsStarted) return;
             if (!IsSlotOwner())
             {
                 Unbind();
@@ -223,6 +241,7 @@ internal static class RightSideKeys
     {
         try
         {
+            if (BindingHold.IsStarted) { BindingHold.Revalidate(); return; }
             if (!_rsDown && !_rcDown) return;
             if (Allowed()) return;
             // 闸关这一下把"事件说还按着"也一起放掉：这里的 KeyUp 多半已经丢了（切窗口出去），
@@ -240,11 +259,62 @@ internal static class RightSideKeys
     /// "右侧键和 J/K 同等待遇"，所以两边共用同一个判据，闸变了不会走偏。</summary>
     static bool Allowed() => Enabled && MouseHoldKeys.Allowed();
 
-    /// <summary>注入一个键盘按键（扫描码）。</summary>
-    static void Inject(ushort scan, bool down, string what)
+    static bool CanStayHold() => _running && Allowed();
+
+    static bool HoldStart(bool shift)
+    {
+        if (!_running || !Allowed())
+        {
+            A11yLog.Info($"[右侧键] {(shift ? "右Shift" : "右Ctrl")}持续动作未开始：开关关着或此刻不该注入");
+            return false;
+        }
+        // 先立合成标记再送出：同步回送或下一帧回送的下沿都只属于替玩家按的左键，不能再去触发别的绑定。
+        if (shift) { _syntheticShiftHeld = true; _syntheticShiftReleasedAt = 0; }
+        else { _syntheticCtrlHeld = true; _syntheticCtrlReleasedAt = 0; }
+        bool ok = Inject(shift ? SC_LSHIFT : SC_LCTRL, true,
+            shift ? "右Shift 按下 → 注入左Shift（疾奔；持续键）" : "右Ctrl 按下 → 注入左Ctrl（跳跃；持续键）");
+        if (!ok)
+        {
+            if (shift) _syntheticShiftHeld = false; else _syntheticCtrlHeld = false;
+        }
+        return ok;
+    }
+
+    static bool HoldStop(bool shift)
+    {
+        bool ok = Inject(shift ? SC_LSHIFT : SC_LCTRL, false,
+            shift ? "右Shift 松开 → 收回左Shift（持续键）" : "右Ctrl 松开 → 收回左Ctrl（持续键）");
+        if (shift) { _syntheticShiftHeld = false; _syntheticShiftReleasedAt = Environment.TickCount; }
+        else { _syntheticCtrlHeld = false; _syntheticCtrlReleasedAt = Environment.TickCount; }
+        return ok;
+    }
+
+    /// <summary>
+    /// 模拟送出的 LeftShift/LeftControl 事件只在 MOD 输入层忽略（原生游戏仍收到用于疾奔/跳跃）；
+    /// 回送窗口只覆盖异步返回的下沿，不是轮询、不起计时器。
+    /// </summary>
+    internal static bool IsSyntheticEcho(FKey key)
+    {
+        if (key.Equals(EKeys.LeftShift))
+            return _syntheticShiftHeld || (_syntheticShiftReleasedAt != 0
+                && unchecked((uint)(Environment.TickCount - _syntheticShiftReleasedAt)) < SyntheticEchoWindowMs);
+        if (key.Equals(EKeys.LeftControl))
+            return _syntheticCtrlHeld || (_syntheticCtrlReleasedAt != 0
+                && unchecked((uint)(Environment.TickCount - _syntheticCtrlReleasedAt)) < SyntheticEchoWindowMs);
+        return false;
+    }
+
+    /// <summary>注入一个键盘按键（扫描码）；返回是否真正送出。</summary>
+    static bool Inject(ushort scan, bool down, string what)
     {
         try
         {
+            if (OutputSink != null)
+            {
+                bool delivered = OutputSink(scan == SC_LSHIFT, down);
+                A11yLog.Info($"[右侧键] {what}（离线记录输出，{(delivered ? "已发出" : "被拒")}）");
+                return delivered;
+            }
             INPUT[] a = new INPUT[1];
             a[0].type = 1;   // INPUT_KEYBOARD
             a[0].U.ki.wScan = scan;
@@ -252,11 +322,12 @@ internal static class RightSideKeys
             a[0].U.ki.dwFlags = KEYEVENTF_SCANCODE | (down ? 0u : KEYEVENTF_KEYUP);
             a[0].U.ki.time = 0;
             a[0].U.ki.dwExtraInfo = IntPtr.Zero;
-            SendInput(1, a, Marshal.SizeOf(typeof(INPUT)));
+            uint sent = SendInput(1, a, Marshal.SizeOf(typeof(INPUT)));
             // Info 级：用户报"按了没反应"时，有这一行 = 注入发出去了、没有 = 被闸挡了
             A11yLog.Info($"[右侧键] {what}");
+            return sent == 1;
         }
-        catch (Exception ex) { A11yLog.Warning($"[右侧键] {what} 注入失败: {ex.Message}"); }
+        catch (Exception ex) { A11yLog.Warning($"[右侧键] {what} 注入失败: {ex.Message}"); return false; }
     }
 
     // ── SendInput 的结构体（cbSize 必须是 40，所以 Mouse/Hardware 那两段也得在）──

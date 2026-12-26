@@ -1,0 +1,65 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <LangVersion>latest</LangVersion>
+    <AssemblyName>StanceGestureCheck</AssemblyName>
+    <RootNamespace>WkAccess.A11y</RootNamespace>
+    <ModRoot Condition="'$(ModRoot)' == ''">$(MSBuildThisFileDirectory)..\..\csharp\WkAccess</ModRoot>
+  </PropertyGroup>
+
+  <!-- 专项直接链接本组 4 份新生产源与真实 MonotonicClock；XInputPoller 及其依赖与
+       ControlBoundaryCheck 相同，用内存键事件驱动真实 OnKeyDown/OnKeyUp。
+       外部游戏对象、原生动作基类、Harmony 注册器、读屏与时间 ONLY 由本工具 Stubs/StanceStubs 提供。 -->
+  <ItemGroup>
+    <Compile Remove="reports/**/*.cs" />
+    <Compile Remove="Tests/**/*.cs" />
+    <Compile Include="$(ModRoot)\A11yMod\Sounds\SoundMenuGamepadInput.cs" Link="ModSources\SoundMenuGamepadInput.cs" />
+    <Compile Include="$(ModRoot)\A11y\Runtime\MonotonicClock.cs" Link="ModSources\MonotonicClock.cs" />
+    <Compile Include="$(ModRoot)\A11yMod\Features\Control\StanceGesturePolicy.cs" Link="ModSources\StanceGesturePolicy.cs" />
+    <Compile Include="$(ModRoot)\A11yMod\Features\Control\StanceSwitchSpeech.cs" Link="ModSources\StanceSwitchSpeech.cs" />
+    <Compile Include="$(ModRoot)\BM\Battle\PlayerStanceFacts.cs" Link="ModSources\PlayerStanceFacts.cs" />
+    <Compile Include="$(ModRoot)\A11yMod\Patches\StanceGestureGate.cs" Link="ModSources\StanceGestureGate.cs" />
+
+    <Compile Include="$(ModRoot)\A11yMod\KeyboardPoller.cs" Link="ModSources\KeyboardPoller.cs" />
+    <Compile Include="$(ModRoot)\BM\Navigation\XInputPoller.cs" Link="ModSources\XInputPoller.cs" />
+    <Compile Include="$(ModRoot)\BM\Navigation\XInputPoller.BindingPad.cs" Link="ModSources\XInputPoller.BindingPad.cs" />
+    <Compile Include="$(ModRoot)\A11yMod\ModBindingModel.cs" Link="ModSources\ModBindingModel.cs" />
+    <Compile Include="$(ModRoot)\BM\InteractMonitor.cs" Link="ModSources\InteractMonitor.cs" />
+    <Compile Include="$(ModRoot)\A11yMod\InteractSpeaker.cs" Link="ModSources\InteractSpeaker.cs" />
+    <Compile Include="$(ModRoot)\A11yMod\EnvironmentScanSpeaker.cs" Link="ModSources\EnvironmentScanSpeaker.cs" />
+    <Compile Include="$(ModRoot)\BM\Battle\BossDistance.cs" Link="ModSources\BossDistance.cs" />
+    <Compile Include="$(ModRoot)\A11yMod\CameraTurnKeys.cs" Link="ModSources\CameraTurnKeys.cs" />
+    <Compile Include="$(ModRoot)\A11yMod\GameTargetLock.cs" Link="ModSources\GameTargetLock.cs" />
+    <Compile Include="$(ModRoot)\BM\Features\Control\ControlGestureRules.cs" Link="ModSources\ControlGestureRules.cs" />
+    <Compile Include="$(ModRoot)\BM\Features\Control\ControlLockAttemptToken.cs" Link="ModSources\ControlLockAttemptToken.cs" />
+    <Compile Include="$(ModRoot)\BM\Battle\AttackAlertMonitor.cs" Link="ModSources\AttackAlertMonitor.cs" />
+    <Compile Include="$(ModRoot)\BM\Features\Control\ControlInteractTypeNames.cs" Link="ModSources\ControlInteractTypeNames.cs" />
+    <Compile Include="$(ModRoot)\BM\Features\Control\ControlAlertGate.cs" Link="ModSources\ControlAlertGate.cs" />
+    <Compile Include="$(ModRoot)\A11yMod\Features\Control\ControlAlertSound.cs" Link="ModSources\ControlAlertSound.cs" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Using Include="WkAccess.A11y" />
+    <Using Include="WkAccess.A11y.UE" />
+    <Using Include="WkAccess.A11yMod" />
+    <Using Include="WkAccess.A11yMod.Patches" />
+    <Using Include="WkAccess.BM" />
+    <Using Include="WkAccess.BM.Battle" />
+    <Using Include="WkAccess.BM.Navigation" />
+    <Using Include="WkAccess.BM.UI" />
+    <Using Include="WkAccess.A11yMod.Features.Control" />
+    <Using Include="WkAccess.BM.Features.Control" />
+    <Using Include="CSharpModBase" />
+    <Using Include="b1" />
+    <Using Include="System.Collections.Generic" />
+    <Using Include="System.Linq" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Compile Include="$(ModRoot)\A11yMod\BindingHold.cs" Link="Joint\BindingHold.cs" />
+  </ItemGroup>
+</Project>

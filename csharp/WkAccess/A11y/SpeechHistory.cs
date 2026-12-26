@@ -1,194 +1,207 @@
-using System.Text;
-
 namespace WkAccess.A11y;
 
 /// <summary>
-/// 复查播报记录（2026-09-21 用户方案；2026-10-02 起入口 = F3 设置菜单首页 →「复查记录」→ 回车，
-/// 原 Ctrl+L 键已按用户要求撤掉）。
+/// 本次游戏进程内的最近 200 条语音复查记录（AD659 第 21 项）。
 ///
-/// 由来：掉落/教学/弹窗的播报经常被后来的播报抢断——玩家打完 boss 以为领完了，转头去扫周围，
-/// 这时"获得X"才冒出来，前半句已经没了；事后想问"这波到底得了什么"没处查。
-/// 这里把**当时真念出去的那一句**攒起来，随时能翻回去听。
+/// <para><b>只在内存里。</b>不读取、不创建、不追加、不截断、不迁移、不删除
+/// <c>复查记录.txt</c>；<see cref="FILE_NAME"/> 只保留旧文件名供说明，不参与任何 I/O。
+/// 退出游戏后随进程消失。</para>
 ///
-/// 记什么（用户拍板，别的都不记）：
-///   ① 掉落（<see cref="WkAccess.BM.UI.PopupSpeaker"/> 读 UIMDropMain 面板念的"获得X×N"；
-///      2026-09-28 回退到最原始的面板路，中途的数据侧 DropAnnouncer / 记账本 DropLedger 都已删除）
-///   ② 教学（横幅 <see cref="WkAccess.BM.UI.GuideTipSpeaker"/> + 图文弹窗 GuidePopboxSpeaker）
-///   ③ 游戏自己冒出来的弹窗 + 打坐奖励 + 升级（都在 PopupSpeaker 里）
-/// 不记：扫描、导航、交互提示（上香/宝箱/采集物）、页面名、喝葫芦回复、危险/击杀播报——
-/// 那些是"当下型"（只描述你此刻眼前的样子），记历史全是噪音，站在土地庙前来回横跳就能刷爆。
+/// <para><b>同一游戏进程内热重载仍可查看。</b>共享容器只放 BCL 的
+/// <c>List&lt;Tuple&lt;long, string, long&gt;&gt;</c>（ID、清洗后的原文、写入时刻），
+/// 以规范化模组目录为键存入 <see cref="AppDomain"/> 的数据槽。新程序集只声明这个 BCL
+/// 类型，绝不能把旧程序集自定义的对象、游标、计时器或回调放进共享槽。</para>
 ///
-/// 落盘：mod 目录下 <see cref="FILE_NAME"/>，一行一条纯文本，**每条"打开→写一行→关掉"**：
-///   好处 1：程序不长期占着文件，你随时能在资源管理器里删掉它；
-///   好处 2：热重载（Ctrl+F5）甚至卸载重装 mod，记录都还在（下次 Init 自动读回来）。
-/// 上限 <see cref="MAX_ENTRIES"/> 条，超了开机时裁掉最老的（先写临时文件再替换，防中途崩了整份丢）。
+/// <para><b>旧程序集失效。</b>槽里另存一个纯字符串所有者令牌；本程序集每次 Init 换新令牌。
+/// Add / Snapshot / Count / GetAt 在共享容器的锁内核对当前令牌，因此同域新程序集接管后，
+/// 旧程序集残留回调拿旧令牌不能写、不能读、Stop 也不能清掉新所有者的会话。
+/// 同实例重复 Init 是当前所有者续用，不当作跨程序集热重载。</para>
 ///
-/// 一条 = 当时念出去的那一句（掉落那 350ms 合并成一句的算一条），这样"我漏听了哪句"能对上。
-/// <see cref="DEDUP_MS"/> 内同内容只留一条（同一个教学反复触发不刷屏）。
+/// <para><b>并发。</b>所有写入、淘汰与快照都在共享列表自身的锁内完成；调用方拿到的
+/// <see cref="HistoryEntry"/> 快照不随后续写入变化，游标按稳定 ID 而非旧下标定位。</para>
+///
+/// <para><b>保留的旧口径。</b>换行压成空格并 Trim；空文本忽略；只有紧邻上一条同文且
+/// 写入后 5 秒内才去重。上限 200，满了先淘汰最早的一条。不再提供清空 API。</para>
 /// </summary>
 public static class SpeechHistory
 {
+    /// <summary>旧版落盘文件名，仅作文档标记；本类没有任何文件路径字段或文件调用。</summary>
     public const string FILE_NAME = "复查记录.txt";
-    const int MAX_ENTRIES = 2000;
-    const int DEDUP_MS = 5000;
 
-    /// <summary>带 BOM 的 UTF-8：记事本/读屏打开中文不乱码。</summary>
-    static readonly Encoding Utf8 = new UTF8Encoding(true);
-    static readonly object _lock = new object();
-    static readonly List<string> _items = new List<string>();
+    /// <summary>本次游戏进程内最多保留的条数。</summary>
+    public const int MaxEntries = 200;
 
-    static string? _path;
-    static string? _lastText;      // 5 秒去重用
-    static int _lastAt;
-    static bool _writeWarned;      // 写盘失败只提示一次（防刷日志）
-    static volatile bool _alive = true;
+    const int DedupMs = 5000;
+    const string SlotPrefix = "WkAccess.SpeechHistory.Session.v2:";
+    const string OwnerSuffix = ".Owner";
 
-    /// <summary>开机/热重载：定位文件 → 读回历史。dir = mod 目录。</summary>
+    // 以下静态字段都只属于当前程序集。共享数据与所有者令牌存放在 AppDomain 的 BCL 字符串/元组列表槽。
+    static volatile bool _alive;
+    static volatile List<Tuple<long, string, long>>? _items;
+    static string? _owner;
+    static string? _slot;
+
+    static string? SlotFor(string? dir)
+    {
+        if (string.IsNullOrEmpty(dir)) return null;
+        try { return SlotPrefix + Path.GetFullPath(dir!).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar).ToUpperInvariant(); }
+        catch { return null; }
+    }
+
+    static string OwnerSlot(string slot) => slot + OwnerSuffix;
+
+    static bool OwnerMatches(string? owner)
+    {
+        var slot = _slot;
+        if (owner == null || slot == null) return false;
+        try
+        {
+            return string.Equals(AppDomain.CurrentDomain.GetData(OwnerSlot(slot)) as string,
+                                 owner, StringComparison.Ordinal);
+        }
+        catch { return false; }
+    }
+
+    /// <summary>
+    /// 初始化/热重载：同一模组目录复用本进程已有内存会话，不清空、不落盘；首次则新建空会话。
+    /// 新实例取得所有者令牌后，同域旧程序集的回调失效。dir 只用于定位会话槽，不访问其中任何文件。
+    /// </summary>
     public static void Init(string dir)
     {
-        _alive = true;
-        string? path;
-        lock (_lock)
-        {
-            _items.Clear();
-            _lastText = null;
-            _lastAt = 0;
-            _writeWarned = false;
-            _path = string.IsNullOrEmpty(dir) ? null : Path.Combine(dir, FILE_NAME);
-            path = _path;
-        }
-        if (path == null) return;
-        Load(path);
-    }
+        string? slot = SlotFor(dir);
+        if (slot == null) { Stop(); return; }
 
-    static void Load(string path)
-    {
-        string[] lines;
-        try
+        List<Tuple<long, string, long>> items;
+        string owner = Guid.NewGuid().ToString("N");
+        lock (AppDomain.CurrentDomain)
         {
-            if (!File.Exists(path))
+            items = AppDomain.CurrentDomain.GetData(slot) as List<Tuple<long, string, long>>
+                    ?? new List<Tuple<long, string, long>>();
+            lock (items)
             {
-                A11yLog.Info($"[Review] 记录文件还没建（本次从空开始）: {path}");
-                return;
+                if (items.Count > MaxEntries) items.RemoveRange(0, items.Count - MaxEntries);
+                AppDomain.CurrentDomain.SetData(slot, items);
+                AppDomain.CurrentDomain.SetData(OwnerSlot(slot), owner);
+                _items = items;
+                _owner = owner;
+                _slot = slot;
+                _alive = true;
             }
-            lines = File.ReadAllLines(path, Encoding.UTF8);   // BOM 自动识别
         }
-        catch (Exception ex)
-        {
-            A11yLog.Warning($"[Review] 记录文件读取失败（本次从空开始）: {ex.Message}");
-            return;
-        }
-
-        var kept = new List<string>();
-        foreach (var l in lines)
-        {
-            if (string.IsNullOrWhiteSpace(l)) continue;
-            kept.Add(l.Trim());
-        }
-        bool trimmed = kept.Count > MAX_ENTRIES;
-        if (trimmed) kept.RemoveRange(0, kept.Count - MAX_ENTRIES);
-
-        lock (_lock)
-        {
-            _items.Clear();
-            _items.AddRange(kept);
-        }
-        if (trimmed) Trim(path, kept);
-        A11yLog.Info($"[Review] 复查记录已载入 {kept.Count} 条: {path}");
+        A11yLog.Info($"[History] 本次游戏朗读历史，共{Count}条，最多{MaxEntries}条（不落盘，旧文件不接触）");
     }
 
-    /// <summary>超上限裁剪：先写临时文件再替换（崩在半路也不会把整份记录弄丢）。</summary>
-    static void Trim(string path, List<string> kept)
-    {
-        var tmp = path + ".tmp";
-        try
-        {
-            File.WriteAllLines(tmp, kept, Utf8);
-            if (File.Exists(path)) File.Replace(tmp, path, null);
-            else File.Move(tmp, path);
-            A11yLog.Info($"[Review] 记录超过 {MAX_ENTRIES} 条，已裁掉最老的");
-        }
-        catch (Exception ex)
-        {
-            A11yLog.Warning($"[Review] 记录裁剪失败（不影响新记录追加）: {ex.Message}");
-            try { if (File.Exists(tmp)) File.Delete(tmp); } catch { }
-        }
-    }
-
-    /// <summary>记一条（在"决定念什么"之后调用，任何线程都可能调）。空文本自动忽略。</summary>
+    /// <summary>记一条（在决定念什么之后调用，任何线程都可能调）。空文本忽略。</summary>
     public static void Add(string? text)
     {
-        if (!_alive || string.IsNullOrEmpty(text)) return;
-        var t = text!.Replace('\r', ' ').Replace('\n', ' ').Trim();
-        if (t.Length == 0) return;
+        var items = _items;
+        var owner = _owner;
+        if (!_alive || items == null || owner == null || string.IsNullOrWhiteSpace(text)) return;
 
-        int now = Environment.TickCount;
-        lock (_lock)
+        string clean = text!.Replace('\r', ' ').Replace('\n', ' ').Trim();
+        if (clean.Length == 0) return;
+
+        bool added = false;
+        lock (items)
         {
-            if (_path == null) return;
-            if (t == _lastText && now - _lastAt < DEDUP_MS) return;   // 同内容 5 秒内只留一条
-            _lastText = t;
-            _lastAt = now;
+            // Stop 或同域新程序集可能在等锁时接管；拿到锁后必须重新核对，不能借旧局部引用写新会话。
+            if (!_alive || !ReferenceEquals(items, _items) || !OwnerMatches(owner)) return;
+            long now = MonotonicClock.SharedNow;
+            var last = items.Count == 0 ? null : items[items.Count - 1];
+            if (last != null && last.Item2 == clean && now >= last.Item3 && now - last.Item3 < DedupMs) return;
 
-            _items.Add(t);
-            if (_items.Count > MAX_ENTRIES) _items.RemoveRange(0, _items.Count - MAX_ENTRIES);
+            long id = last == null ? 1 : last.Item1 + 1;
+            items.Add(Tuple.Create(id, clean, now));
+            if (items.Count > MaxEntries) items.RemoveRange(0, items.Count - MaxEntries);
+            added = true;
+        }
+        if (added) A11yLog.Debug("[History] 已加入本次游戏的复查记录");
+    }
 
-            try { File.AppendAllText(_path, t + Environment.NewLine, Utf8); }
-            catch (Exception ex)
+    /// <summary>当前程序集是否仍是该会话的有效所有者；旧程序集的复查门据此静默。</summary>
+    internal static bool IsCurrentSession
+    {
+        get
+        {
+            var items = _items;
+            var owner = _owner;
+            if (!_alive || items == null || owner == null) return false;
+            lock (items)
+                return _alive && ReferenceEquals(items, _items) && OwnerMatches(owner);
+        }
+    }
+
+    public static int Count
+    {
+        get
+        {
+            var items = _items;
+            var owner = _owner;
+            if (items == null || owner == null) return 0;
+            lock (items)
             {
-                if (!_writeWarned)
-                {
-                    _writeWarned = true;
-                    A11yLog.Warning($"[Review] 记录写盘失败（后续不再重复提示）: {ex.Message}");
-                }
+                if (!_alive || !ReferenceEquals(items, _items) || !OwnerMatches(owner)) return 0;
+                return items.Count;
             }
         }
-        A11yLog.Debug($"[Review] 记录: {t}");
     }
 
-    /// <summary>清空（原 <c>Ctrl+Shift+L</c>；2026-10-02 起由复查门内 <c>Ctrl+回车</c> 调用，
-    /// 见 <see cref="WkAccess.BM.UI.ReviewMode.ClearAll"/>）：内存清掉 + **文件删掉**。返回清掉的条数。</summary>
-    public static int Clear()
-    {
-        int n;
-        string? path;
-        lock (_lock)
-        {
-            n = _items.Count;
-            _items.Clear();
-            _lastText = null;
-            _lastAt = 0;
-            path = _path;
-        }
-        try { if (path != null && File.Exists(path)) File.Delete(path); }
-        catch (Exception ex) { A11yLog.Warning($"[Review] 记录文件删除失败: {ex.Message}"); }
-        A11yLog.Info($"[Review] 记录已清空（{n} 条）");
-        return n;
-    }
-
-    public static int Count { get { lock (_lock) return _items.Count; } }
-
-    /// <summary>按索引取条目（0 = 最旧，Count-1 = 最新）。越界返回 null。</summary>
+    /// <summary>按索引取条目（0 = 最旧，Count-1 = 最新）。越界或旧程序集返回 null。</summary>
     public static string? GetAt(int index)
     {
-        lock (_lock)
+        var items = _items;
+        var owner = _owner;
+        if (items == null || owner == null) return null;
+        lock (items)
         {
-            if (index < 0 || index >= _items.Count) return null;
-            return _items[index];
+            if (!_alive || !ReferenceEquals(items, _items) || !OwnerMatches(owner)) return null;
+            if (index < 0 || index >= items.Count) return null;
+            return items[index].Item2;
         }
     }
 
-    /// <summary>记录文件路径（诊断用）。</summary>
-    public static string? FilePath { get { lock (_lock) return _path; } }
+    /// <summary>快照按新到旧排列，附带稳定 ID；有效所有者之外返回空数组。</summary>
+    internal static HistoryEntry[] Snapshot()
+    {
+        var items = _items;
+        var owner = _owner;
+        if (items == null || owner == null) return Array.Empty<HistoryEntry>();
+        lock (items)
+        {
+            if (!_alive || !ReferenceEquals(items, _items) || !OwnerMatches(owner)) return Array.Empty<HistoryEntry>();
+            var result = new HistoryEntry[items.Count];
+            for (int i = 0; i < items.Count; i++)
+            {
+                var item = items[items.Count - 1 - i];
+                result[i] = new HistoryEntry(item.Item1, item.Item2);
+            }
+            return result;
+        }
+    }
 
-    /// <summary>热重载/卸载：旧程序集不再记录（防旧回调继续写）。**文件保留**。</summary>
+    /// <summary>
+    /// 热重载/卸载：只让本程序集失效并释放自己的引用，不清共享列表、不接触文件。
+    /// 若所有者已是别的新程序集，本程序集的 Stop 不得改动它的令牌或数据。
+    /// </summary>
     public static void Stop()
     {
-        _alive = false;
-        lock (_lock)
+        // 与 Init 串行交接，不能在新一轮发布引用后再把它们置空。
+        lock (AppDomain.CurrentDomain)
         {
-            _items.Clear();
-            _path = null;
+            _alive = false;
+            var items = _items;
+            var owner = _owner;
+            var slot = _slot;
+            _items = null;
+            _owner = null;
+            _slot = null;
+            if (items == null || owner == null || slot == null) return;
+            lock (items)
+            {
+                if (string.Equals(AppDomain.CurrentDomain.GetData(OwnerSlot(slot)) as string,
+                                  owner, StringComparison.Ordinal))
+                    AppDomain.CurrentDomain.SetData(OwnerSlot(slot), null);
+            }
         }
     }
 }

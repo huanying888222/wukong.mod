@@ -1,0 +1,39 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <LangVersion>latest</LangVersion>
+    <AssemblyName>BindingContextCheck</AssemblyName>
+    <RootNamespace>WkAccess.BindingContextCheck</RootNamespace>
+    <ModRoot Condition="'$(ModRoot)' == ''">$(MSBuildThisFileDirectory)..\..\csharp\WkAccess</ModRoot>
+    <ModRoot>$([System.IO.Path]::GetFullPath('$(ModRoot)'))</ModRoot>
+    <BaseIntermediateOutputPath Condition="'$(BuildRoot)' != ''">$(BuildRoot)\obj\</BaseIntermediateOutputPath>
+    <OutputPath Condition="'$(BuildRoot)' != ''">$(BuildRoot)\bin\</OutputPath>
+    <NoWarn>CS0067;CS0414;CS0649;CS8600;CS8601;CS8602;CS8603;CS8604;CS8618;CS8625</NoWarn>
+    <DefineConstants Condition="'$(Wired)' == 'true'">$(DefineConstants);BINDING_CONTEXT_WIRED</DefineConstants>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Remove="reports\**\*.cs" />
+    <Compile Remove="_work\**\*.cs" />
+    <Compile Include="$(ModRoot)\A11yMod\ModBindingModel.cs" Link="Production\ModBindingModel.cs" />
+    <Compile Include="$(ModRoot)\A11yMod\ModBindingCatalog.cs" Link="Production\ModBindingCatalog.cs" />
+    <Compile Include="$(ModRoot)\A11yMod\ModBindingCore.cs" Link="Production\ModBindingCore.cs" />
+    <Compile Include="$(ModRoot)\A11yMod\ModBindingRuntime.cs" Link="Production\ModBindingRuntime.cs" />
+    <Compile Include="$(ModRoot)\A11yMod\BindingKeyText.cs" Link="Production\BindingKeyText.cs" />
+    <Compile Include="$(ModRoot)\A11yMod\BindingPrompts.cs" Link="Production\BindingPrompts.cs" />
+    <Compile Include="$(ModRoot)\A11yMod\BindingScene.cs" Link="Production\BindingScene.cs" />
+    <Compile Include="$(ModRoot)\A11yMod\PageHelpAction.cs" Link="Production\PageHelpAction.cs" />
+    <Compile Include="$(ModRoot)\A11yMod\PageHelpFixed.cs" Link="Production\PageHelpFixed.cs" />
+    <Compile Include="$(ModRoot)\A11yMod\PageHelpInput.cs" Link="Production\PageHelpInput.cs" />
+    <Compile Include="$(ModRoot)\BM\UI\PageHelpModels.cs" Link="Production\PageHelpModels.cs" />
+    <Compile Include="$(ModRoot)\A11yMod\BindingInput.cs" Link="Production\BindingInput.cs" />
+  </ItemGroup>
+  <ItemGroup>
+    <Compile Include="$(ModRoot)\A11yMod\BindingSceneRules.cs" Link="Joint\BindingSceneRules.cs" />
+    <Compile Include="$(ModRoot)\A11yMod\BindingHold.cs" Link="Joint\BindingHold.cs" />
+    <Compile Include="$(ModRoot)\A11yMod\ModBindingHold.cs" Link="Joint\ModBindingHold.cs" />
+    <Compile Include="$(ModRoot)\A11yMod\BindingPad.cs" Link="Joint\BindingPad.cs" />
+  </ItemGroup>
+</Project>

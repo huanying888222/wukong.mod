@@ -1,0 +1,37 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <LangVersion>latest</LangVersion>
+    <AssemblyName>ReviewSessionCheck</AssemblyName>
+    <RootNamespace>WkAccess.ReviewSessionCheck</RootNamespace>
+    <ModRoot Condition="'$(ModRoot)' == ''">$(MSBuildThisFileDirectory)..\..\csharp\WkAccess</ModRoot>
+    <TreatWarningsAsErrors>false</TreatWarningsAsErrors>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Remove="reports\**\*.cs" />
+    <Compile Remove="r\**\*.cs" />
+    <Compile Remove="variants\**\*.cs" />
+    <Compile Remove="Baseline\**\*.cs" />
+    <Compile Remove="LegacyAppDomainProbe\**\*.cs" />
+  </ItemGroup>
+  <ItemGroup>
+    <Using Include="UnrealEngine.SlateCore" />
+  </ItemGroup>
+  <ItemGroup>
+    <!-- 直接链接本批正式逻辑；只对游戏/引擎/读屏出口做最小替身。 -->
+    <Compile Include="$(ModRoot)\A11y\SpeechHistory.cs" Link="Prod\SpeechHistory.cs" />
+    <Compile Include="$(ModRoot)\A11y\HistoryCursor.cs" Link="Prod\HistoryCursor.cs" />
+    <Compile Include="$(ModRoot)\BM\UI\ReviewMode.cs" Link="Prod\ReviewMode.cs" />
+    <Compile Include="$(ModRoot)\BM\UI\LoadingTipsSpeaker.cs" Link="Prod\LoadingTipsSpeaker.cs" />
+    <Compile Include="$(ModRoot)\BM\UI\AchievementAnnouncer.cs" Link="Prod\AchievementAnnouncer.cs" />
+    <Compile Include="$(ModRoot)\BM\Battle\DefeatBannerSpeaker.cs" Link="Prod\DefeatBannerSpeaker.cs" />
+    <Compile Include="$(ModRoot)\BM\Battle\DefeatSpeaker.cs" Link="Prod\DefeatSpeaker.cs" />
+    <!-- AD659 第三批第 50 项：DefeatSpeaker 新增的窄门转交；只此一个无游戏依赖的依赖，运行时未 Start 即 Handler 为空。 -->
+    <Compile Include="$(ModRoot)\A11yMod\KillCueSignal.cs" Link="Prod\KillCueSignal.cs" />
+    <Compile Include="$(ModRoot)\A11yMod\KeyTable.cs" Link="Prod\KeyTable.cs" />
+    <Compile Include="$(ModRoot)\A11yMod\KeyboardPoller.cs" Link="Prod\KeyboardPoller.cs" />
+  </ItemGroup>
+</Project>
