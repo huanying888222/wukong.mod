@@ -14,6 +14,9 @@
 
   <!-- 直接链接本项真实生产文件；唯一替换的是引擎/音频设备/时间/学生1端点，见 Stubs.*.cs。 -->
   <ItemGroup>
+    <Compile Include="$(ModRoot)\A11y\ResidentAudio.cs" Link="Shared\ResidentAudio.cs" />
+    <Compile Include="$(ModRoot)\A11y\StorySounds.cs" Link="Shared\StorySounds.cs" />
+    <Compile Include="$(ModRoot)\BM\UI\AudioDescriptionDialogue.cs" Link="Shared\AudioDescriptionDialogue.cs" />
     <Compile Include="$(ModRoot)\A11y\NarrationAudio.cs" Link="Prod\NarrationAudio.cs" />
     <Compile Include="$(ModRoot)\A11y\NarrationClock.cs" Link="Prod\NarrationClock.cs" />
     <Compile Include="$(ModRoot)\A11y\NarrationLog.cs" Link="Prod\NarrationLog.cs" />
@@ -62,6 +65,7 @@
     <Compile Include="$(ModRoot)\BM\UI\NarrationFeedbackArchive.cs" Link="Joint\NarrationFeedbackArchive.cs" />
     <Compile Include="$(ModRoot)\A11yMod\NarrationFeedbackBridge.cs" Link="Joint\NarrationFeedbackBridge.cs" />
     <Compile Include="$(ModRoot)\A11yMod\CaptionSettings.cs" Link="Joint\CaptionSettings.cs" />
+    <Compile Include="$(ModRoot)\A11yMod\BindingPrompts.cs" Link="Joint\BindingPrompts.cs" />
     <Compile Include="$(ModRoot)\A11yMod\NarrationFeedbackSettings.cs" Link="Joint\NarrationFeedbackSettings.cs" />
   </ItemGroup>
 </Project>

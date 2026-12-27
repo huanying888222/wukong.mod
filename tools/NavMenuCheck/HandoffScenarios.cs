@@ -157,9 +157,8 @@ public static partial class Scenarios
             ctx.Step("send", "只发出一次传送", () =>
             {
                 H.ResetTeleportObservation();
-                NavMenu.OnLandmarkTeleportRequest();
-                NavMenu.OnTeleportChoiceSet(true);
-                NavMenu.OnTeleportConfirm();
+                // 延迟交接只发生在旧流程。由概览出发，保留同一组在途旧锁和新导航。
+                H.Check(NavMenu.TryTeleportInteractPoint("建筑I", 1000, 0, 0, null, true), "概览传送已发出");
             }, r => H.Check(r.NewTeleportCalls.Count(c => c.Kind == "PreloadArm") == 1 &&
                             NavTestState.ConfirmedCleanupCount == 0, "预载等待中"));
             ctx.Step("switch", "仅开启新导航 N", () =>

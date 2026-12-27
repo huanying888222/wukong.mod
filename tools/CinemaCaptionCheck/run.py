@@ -25,6 +25,7 @@ PROJECT = TOOL / "CinemaCaptionCheck.csproj"
 DLL = TOOL / "bin" / "Release" / "net8.0" / "CinemaCaptionCheck.dll"
 PROD_FILES = [
     "A11y/StorySounds.cs",
+    "A11y/ResidentAudio.cs", "A11y/NarrationAudio.cs", "A11y/NarrationLog.cs", "A11y/Runtime/MonotonicClock.cs",
     "A11yMod/Sounds/StoryCueMenu.cs",
     "A11yMod/Sounds/StoryCuePort.cs",
     "A11yMod/CaptionSettings.cs",

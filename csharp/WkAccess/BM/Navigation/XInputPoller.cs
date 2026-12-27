@@ -347,6 +347,33 @@ public static partial class XInputPoller
         _ltDownAt = 0;
     }
 
+    // 同一次物理按住只认第一次按下。改键、帮助、复查或菜单清手势时仍等真正松手。
+    static readonly HashSet<string> _pressedKeys = new(StringComparer.Ordinal);
+    static long _bindingMenuRevision;
+    readonly struct PressPage
+    {
+        readonly long revision;
+        readonly bool attributes, settings, review;
+        internal PressPage(long revision)
+        {
+            this.revision = revision;
+            attributes = PlayerAttrMenu.IsOpen;
+            settings = SettingsMenu.IsOpen;
+            review = ReviewMode.IsOpen;
+        }
+        internal bool Current => revision == NavMenu.MenuRevision &&
+            attributes == PlayerAttrMenu.IsOpen && settings == SettingsMenu.IsOpen && review == ReviewMode.IsOpen;
+    }
+
+    // 页面可能关掉又重新打开。旧长按、双击和组合半截不能交给新页面。
+    static void SyncBindingPage()
+    {
+        long revision = NavMenu.MenuRevision;
+        if (revision == _bindingMenuRevision) return;
+        _bindingMenuRevision = revision;
+        _leftReleasedAt = _downReleasedAt = _rightReleasedAt = _l3FirstPressAt = _r3ReleasedAt = 0;
+    }
+
     static readonly HashSet<string> _fixedMenuKeys = new(StringComparer.Ordinal);
 
     static bool FixedMenuKey(string control)
@@ -367,7 +394,7 @@ public static partial class XInputPoller
     internal static void ResetBindingInput()
     {
         StopAllWatches();
-        ClearHeldAll();
+        ClearGestureState();
         _ltChordDuringHold = true;
         if (BindingInput.Modal) BindingInput.ClearGestures();
     }
@@ -384,6 +411,12 @@ public static partial class XInputPoller
     /// <summary>把"按着"账全部清空（切窗口丢 KeyUp / 出游戏内 / 手柄掉线时用）。
     /// 宁可让后面那一次系统重复被当成新按下，也不能把脏账留着吞掉用户的下一按。</summary>
     static void ClearHeldAll()
+    {
+        _pressedKeys.Clear();
+        ClearGestureState();
+    }
+
+    static void ClearGestureState()
     {
         _fixedMenuKeys.Clear();
         if (BindingPad.IsInstalled) BindingPad.Reset();
@@ -452,11 +485,20 @@ public static partial class XInputPoller
         Timer? _timer;
         Action? _pending;
 
+        PressPage _page;
+        bool _cancelled;
+        public bool SamePage { get { lock (_gate) return !_cancelled && _page.Current; } }
+
         public void Arm(Func<bool> tryFire, long delayMs)
+            => Schedule(tryFire, delayMs, new PressPage(NavMenu.MenuRevision));
+
+        void Schedule(Func<bool> tryFire, long delayMs, PressPage page)
         {
             lock (_gate)
             {
                 Stop();
+                _page = page;
+                _cancelled = false;
                 Timer? owner = null;
                 _timer = owner = new Timer(_ => OnTick(owner!, tryFire), null, Timeout.Infinite, Timeout.Infinite);
                 owner.Change((int)delayMs, Timeout.Infinite);
@@ -473,16 +515,19 @@ public static partial class XInputPoller
                 Action? action;
                 int binding;
                 int attempt;
+                PressPage page;
                 lock (_gate)
                 {
                     if (!ReferenceEquals(owner, _timer)) return;
                     if (!_running || !IsSlotOwner()) { Stop(); return; }
                     binding = _binding;
                     attempt = ControlLockAttemptToken.Shared.Snapshot;
+                    page = _page;
+                    if (!page.Current) { _cancelled = true; Stop(); return; }
                     if (!tryFire())
                     {
                         bool blockedByUi = EnvironmentScanSpeaker.IsInputPageBlocked();
-                        Arm(tryFire, ControlGestureRules.LongWatchRearmDelay(blockedByUi, LONG_PRESS_MS, LONG_RECHECK_MS));
+                        Schedule(tryFire, ControlGestureRules.LongWatchRearmDelay(blockedByUi, LONG_PRESS_MS, LONG_RECHECK_MS), page);
                         return;
                     }
                     action = _pending;
@@ -492,6 +537,7 @@ public static partial class XInputPoller
                 FThreading.RunOnGameThread(() =>
                 {
                     if (!_running || binding != _binding || !IsSlotOwner() || !GameState.IsInGame) return;
+                    if (!page.Current) return;
                     if ((this == _r3Watch || this == _downWatch) &&
                         attempt != ControlLockAttemptToken.Shared.Snapshot) return;
                     action();
@@ -612,8 +658,17 @@ public static partial class XInputPoller
             }
 
             var key = UGSE_EngineFuncLib.GetInputKey(e);
-            if (!KeyCapture.IsActive && BindingInput.Pad(key, true)) { ResetBindingInput(); return; }
             var name = PadKeyName(key);
+            long now = Environment.TickCount;
+            if (name != null)
+            {
+                if (_lastKeyEventAt != 0 && ControlGestureRules.IsStale(now, _lastKeyEventAt, StaleClearMs))
+                { ClearHeldAll(); StopAllWatches(); }
+                _lastKeyEventAt = now;
+                if (!_pressedKeys.Add(name)) return;
+                SyncBindingPage();
+            }
+            if (!KeyCapture.IsActive && BindingInput.Pad(key, true)) { ResetBindingInput(); return; }
             if (name == null)
             {
                 // AD659-42：键盘等非手柄键只用来阻断棍式手势的跨设备续接，自己的原路径立刻放行。
@@ -630,11 +685,8 @@ public static partial class XInputPoller
                 return;
             }
 
-            long now = Environment.TickCount;
             if (_seenDown.Add(name))
                 A11yLog.Info($"[XInputPoller] ✅ 事件收到(按下): {name}");   // 逐套取证：这一套到底会不会来
-            if (_lastKeyEventAt != 0 && ControlGestureRules.IsStale(now, _lastKeyEventAt, StaleClearMs)) { ClearHeldAll(); StopAllWatches(); }
-            _lastKeyEventAt = now;
 
             // 非游戏内（主菜单/加载）：与旧轮询同款——整段不响应（按键透传给游戏）
             if (!GameState.IsInGame) return;
@@ -761,8 +813,14 @@ public static partial class XInputPoller
             if (!_running) return;
             var key = UGSE_EngineFuncLib.GetInputKey(e);
             if (!IsSlotOwner()) { Unbind(); return; }
-            if (BindingInput.Pad(key, false)) { ResetBindingInput(); return; }
             var name = PadKeyName(key);
+            if (name != null)
+            {
+                _pressedKeys.Remove(name);
+                _lastKeyEventAt = Environment.TickCount;
+                SyncBindingPage();
+            }
+            if (BindingInput.Pad(key, false)) { ResetBindingInput(); return; }
             if (name == null) return;
             if (BindingPad.IsInstalled && PadBindingControl(key) is string control)
             {
@@ -787,6 +845,7 @@ public static partial class XInputPoller
                 if (!_dpUpHeld) return;
                 _dpUpHeld = false;
                 _upWatch.Stop();
+                if (!_upWatch.SamePage) _upLongFired = true;
                 UpUpEdge();
             }
             else if (key.Equals(EKeys.Gamepad_DPad_Down))
@@ -794,6 +853,7 @@ public static partial class XInputPoller
                 if (!_dpDownHeld) return;
                 _dpDownHeld = false;
                 _downWatch.Stop();
+                if (!_downWatch.SamePage) _downLongFired = true;
                 DownUpEdge(now);
             }
             else if (key.Equals(EKeys.Gamepad_DPad_Left))
@@ -801,6 +861,7 @@ public static partial class XInputPoller
                 if (!_dpLeftHeld) return;
                 _dpLeftHeld = false;
                 _leftWatch.Stop();
+                if (!_leftWatch.SamePage) _leftLongFired = true;
                 LeftUpEdge(now);
             }
             else if (key.Equals(EKeys.Gamepad_DPad_Right))
@@ -808,6 +869,7 @@ public static partial class XInputPoller
                 if (!_dpRightHeld) return;
                 _dpRightHeld = false;
                 _rightWatch.Stop();
+                if (!_rightWatch.SamePage) _rightLongFired = true;
                 RightUpEdge(now);
             }
             else if (key.Equals(EKeys.Gamepad_FaceButton_Bottom)) _aHeld = false;
@@ -835,6 +897,7 @@ public static partial class XInputPoller
                 if (!_r3Held) return;
                 _r3Held = false;
                 _r3Watch.Stop();
+                if (!_r3Watch.SamePage) _r3LongFired = true;
                 R3UpEdge(now);   // 2026-11-07：双击=视角回中（长按那一轮不补、按住不放不算单击）
             }
             else if (key.Equals(EKeys.Gamepad_Special_Right)) _startHeld = false;

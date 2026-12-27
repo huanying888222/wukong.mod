@@ -1,4 +1,3 @@
-using NAudio.Wave;
 using WkAccess.A11y;
 using WkAccess.A11yMod.Features.Battle;
 using WkAccess.BM.Battle;
@@ -21,14 +20,14 @@ internal static class KillCueRuntime
     internal static bool Active { get { lock (Gate) return _active; } }
     internal static int PolicySeenCount { get { lock (Gate) return _policy?.SeenCount ?? 0; } }
 
-    /// <summary>ModMain.Init 调用；重复调用先完整停止上一轮。factory 仅供离线检查替换输出设备。</summary>
-    internal static void Start(string modDir, Func<IWavePlayer>? factory = null)
+    /// <summary>ModMain.Init 调用；重复调用先完整停止上一轮。只管理击杀轨。</summary>
+    internal static void Start(string modDir)
     {
         Stop();
         var policy = new KillCuePolicy();
         Action<AActor, AActor, int> handler =
             (victim, killer, registration) => OnSignal(policy, victim, killer, registration);
-        KillCueAudio.Start(modDir, factory);
+        KillCueAudio.Start(modDir);
         lock (Gate)
         {
             _policy = policy;
@@ -40,7 +39,7 @@ internal static class KillCueRuntime
         A11yLog.Info("[KillCue] 已启动（沿用 DefeatSpeaker 的原生击杀事件，独立声道）");
     }
 
-    /// <summary>ModMain.DeInit 调用；先关闸退窄门，再清本场景账、释放设备。重复/未启动时安全。</summary>
+    /// <summary>ModMain.DeInit 调用；先关闸退窄门，再清本场景账、清空击杀轨。重复/未启动时安全。</summary>
     internal static void Stop()
     {
         KillCuePolicy? policy;

@@ -52,6 +52,7 @@ namespace UnrealEngine.Runtime
 
 namespace UnrealEngine.SlateCore
 {
+    public enum EVerticalAlignment { VAlign_Fill, VAlign_Center }
     public enum EUINavigation { Left, Right, Up, Down }
     public enum ESlateVisibility { Visible, Collapsed, HitTestInvisible, SelfHitTestInvisible }
 }
@@ -86,11 +87,16 @@ namespace UnrealEngine.UMG
         public UPanelWidget? Parent;
         public object? Slot;
         public bool Visible = true;
+        public bool IsVisible() => Visible && !Removed;
         public ESlateVisibility Visibility = ESlateVisibility.Visible;
         public bool Removed;
         public UPanelWidget? GetParent() => Parent;
         public void SetVisibility(ESlateVisibility v) { Visibility = v; Visible = v != ESlateVisibility.Collapsed; }
-        public void SetRenderTranslation(FVector2D v) { }
+        public FVector2D Scale = new(1, 1), Pivot = new(0.5, 0.5);
+        public void SetRenderScale(FVector2D v) => Scale = v;
+        public void SetRenderTransformPivot(FVector2D v) => Pivot = v;
+        public FVector2D Translation;
+        public void SetRenderTranslation(FVector2D v) => Translation = v;
         public bool IsValidLowLevel() => !Removed;
         public void RemoveFromParent()
         {
@@ -123,9 +129,18 @@ namespace UnrealEngine.UMG
         public string GetText() => Text;
         public void SetText(FText text) => Text = text.Text;
     }
+    public class UCanvasPanelSlot
+    {
+        public FVector2D GetPosition() => new(0, 0);
+        public FVector2D GetSize() => new(240, 64);
+        public void SetPosition(FVector2D p) { }
+    }
     public class UGridSlot
     {
-        public int Row = -1, Column = -1;
+        public int Row = -1, Column = -1, RowSpan = 1;
+        public EVerticalAlignment Alignment;
+        public void SetVerticalAlignment(EVerticalAlignment value) => Alignment = value;
+        public void SetRowSpan(int value) => RowSpan = value;
         public void SetRow(int row) { Row = row; Probe.Add("slot.row:" + row); }
         public void SetColumn(int col) { Column = col; }
     }
@@ -137,6 +152,13 @@ namespace GSE.GSUI
     {
         public GSUIPage OwnerPage = null!;
         public UUserWidget? Root;
+        public List<GSUIView> ChildViewList = new();
+        public void Init(FName name, GSUIView parent, UUserWidget widget)
+        {
+            OwnerPage = parent.GetOwnerPage();
+            Root = widget;
+            parent.ChildViewList.Add(this);
+        }
         public GSUIPage GetOwnerPage() => OwnerPage;
         public UUserWidget GetRootUserWidget() => Root!;
     }
@@ -339,11 +361,22 @@ namespace B1UI.GSUI
         public BUI_Button GetBUIButton() => MainButton;
         public void SetVisible(bool visible) => MainButton.SetVisibility(visible ? ESlateVisibility.SelfHitTestInvisible : ESlateVisibility.Collapsed);
     }
+    public class VISettingKeyboard : GSUIView
+    {
+        public UUserWidget BIKeyboradEnter;
+        public VISettingKeyboard(UUserWidget root, GSUIView parent)
+        {
+            OwnerPage = parent.GetOwnerPage();
+            BIKeyboradEnter = root;
+        }
+    }
     public class VISettingInput : GSUIView
     {
         private DSSettingInput DataStore = null!;
         private FInputSettingTracker InputSettingTracker = null!;
         private UUserWidget BISettingFixedItem = null!;
+        public VISettingKeyboard Keyboard;
+        public UPanelWidget KeyboardPanel = new();
         private SettingItemPool ItemPool = null!;
         public UPanelWidget Panel = new();
         public readonly List<VISettingFixedItem> NativePool = new();
@@ -361,6 +394,9 @@ namespace B1UI.GSUI
             InputSettingTracker = NextTracker ?? new FInputSettingTracker();
             BISettingFixedItem = Fixtures.Template("template");
             Panel.AddChild(BISettingFixedItem);
+            var original = Fixtures.Template("自定义按键");
+            KeyboardPanel.AddChild(original);
+            Keyboard = new VISettingKeyboard(original, this);
             ItemPool = new SettingItemPool(this);
             ItemPool.Show(DataStore.KeyConfigDataList.Value);
         }

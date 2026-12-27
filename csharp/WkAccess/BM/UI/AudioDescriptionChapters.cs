@@ -176,7 +176,7 @@ internal static partial class AudioDescriptionHandler
         _chapterRequest = _chapterTick = null;
         if (_chapter == null) return;
         if (_chapter.Conditional) EndGap(_chapter);
-        if (!_previewing) ClearVoice();
+        ClearVoice();
         if (reason == "pause") _chapter.Paused = true;
         if (HasFeedback) LogChapter(_chapter, $"event={reason} last={_chapter.Previous}");
     }
@@ -184,6 +184,7 @@ internal static partial class AudioDescriptionHandler
     private static void CloseChapter(string reason)
     {
         if (_chapter is not Chapter c) return;
+        _speakers.Clear();
         SuspendChapter(reason);
         c.Track?.Retire();
         c.Behind?.Track?.Retire();
@@ -206,6 +207,7 @@ internal static partial class AudioDescriptionHandler
     internal static void FilmSeeked(object page)
     {
         if (_chapter?.Film?.TryGetTarget(out var current) != true || !ReferenceEquals(page, current)) return;
+        _speakers.Clear();
         SuspendChapter("sync");
         _chapter.Jumping = true;
         QueueChapter("seek");
@@ -214,6 +216,7 @@ internal static partial class AudioDescriptionHandler
     private static void ChapterJump(bool marked, bool direct = false)
     {
         if (_chapter == null) return;
+        _speakers.Clear();
         SuspendChapter(marked ? "marked" : "skip");
         _chapter.Jumping = true;
         if (marked || direct) QueueChapter("landed");
@@ -396,7 +399,7 @@ internal static partial class AudioDescriptionHandler
             bool first = _chapters?.IsLinked(track.Current.Hash) != true || c.Delivered.Add(track.Current.Hash);
             track.Advance();
             result = !first || _captions.Count != 0 || DialogueActive() || A11yTolk.IsSpeaking() ? "busy" :
-                !Output(line, preview: false, readerText: readerText, position: ms) ? "failed" :
+                !Output(line, readerText) ? "failed" :
                 NarrationEnabled ? "voice" : "reader";
             track.Prepare(ms);
         }
@@ -482,7 +485,7 @@ internal static partial class AudioDescriptionHandler
                 // DoTickForBink corrects frames directly, without OnSeekComplete.
                 // Position already matched the page, movie, player and frame range.
                 if (c.Bink==null) { CloseChapter("changed"); return; }
-                if (!_previewing) ClearVoice();
+                ClearVoice();
                 c.Jumping=true;
             }
             if (c.Jumping)

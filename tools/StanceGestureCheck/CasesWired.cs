@@ -37,14 +37,14 @@ public static partial class Program
                 Eq(NativeGame.Requests.Count,0,"J12.new","菜单外重新计数");
                 Eq(StanceGestureGate.Ledger.Count,1,"J12.count","只算一次");
             }),
-            Wired("J13", "口述试听 A 和提示音 LT 均只试听一次并消耗松开", () => {
+            Wired("J13", "旧口述行不再接管 A，提示音 LT 仍只试听一次并消耗松开", () => {
                 PrepareWired(OtherStance[1]);
-                SettingsMenu.IsOpen = SettingsMenu.IsNarrationPreviewRow = true;
+                SettingsMenu.IsOpen = true;
                 var key = UnrealEngine.InputCore.EKeys.Gamepad_FaceButton_Bottom;
                 RawKeyDown(key,10); RawKeyDown(key,20);
-                SettingsMenu.IsOpen = SettingsMenu.IsNarrationPreviewRow = false;
+                SettingsMenu.IsOpen = false;
                 RawKeyUp(key,30);
-                Eq(SettingsMenu.Enters,1,"J13.A","口述试听仅一次");
+                Eq(SettingsMenu.Enters,0,"J13.A","不接管口述菜单确认键");
                 Check(SoundMenuGamepadInput.ObserveLeftTrigger(true,false,true),"J13.LT","LT按下试听");
                 Check(SoundMenuGamepadInput.ObserveLeftTrigger(true,true,true),"J13.hold","按住不连发");
                 Check(SoundMenuGamepadInput.ObserveLeftTrigger(false,true,false),"J13.end","退出后松开仍由试听消费");

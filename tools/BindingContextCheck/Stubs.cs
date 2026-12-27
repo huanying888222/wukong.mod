@@ -134,6 +134,7 @@ namespace WkAccess.A11yMod
     internal static class SettingsMenu { internal static bool IsOpen; internal static bool CanPreviewSound; }
     internal static class NavMenu
     {
+        public static long MenuRevision => 0;
         internal enum Mode { Idle, Selecting, TeleportConfirm }
         internal static Mode CurrentMode;
     }

@@ -93,8 +93,8 @@ def main(argv=None) -> int:
 
         waypoint = mod_root / "BM" / "Navigation" / "WaypointSonar.cs"
         beep = mod_root / "A11y" / "SpatialBeep.cs"
-        direction = mod_root / "A11y" / "MarkerDirection.cs"
-        for p in (waypoint, beep, direction):
+        output_source = mod_root / "A11y" / "ResidentAudio.cs"
+        for p in (waypoint, beep, output_source):
             if not p.is_file():
                 return fail_tool(f"missing production source: {p}")
         original = waypoint.read_text(encoding="utf-8-sig")
@@ -115,6 +115,10 @@ def main(argv=None) -> int:
         baseline_hash = sha256(baseline_snapshot)
         if baseline_hash != BASELINE_SNAPSHOT_SHA256:
             return fail_tool("original SpatialBeep snapshot hash mismatch")
+        # 旧版只换命名空间，以便同一进程逐样本比较两个版本的真实播放入口。
+        if not args.baseline:
+            old = baseline_snapshot.read_text(encoding="utf-8-sig")
+            write_text(build / "Legacy.cs", old.replace("namespace WkAccess.A11y;", "namespace WkAccess.A11y.V186;", 1))
         baseline_entries = {}
         baseline_file = repo / "baseline.sha256"
         if baseline_file.is_file():
@@ -129,7 +133,7 @@ def main(argv=None) -> int:
                     "sha256": sha256(waypoint), "matchesBaseline": sha256(waypoint) == baseline_entries.get("csharp/WkAccess/BM/Navigation/WaypointSonar.cs"),
                 },
                 "csharp/WkAccess/A11y/SpatialBeep.cs": {"sha256": sha256(beep)},
-                "csharp/WkAccess/A11y/MarkerDirection.cs": {"sha256": sha256(direction)},
+                "csharp/WkAccess/A11y/ResidentAudio.cs": {"sha256": sha256(output_source)},
             },
             "clockSubstitution": {
                 "file": "WaypointSonar.cs", "occurrences": 1, "originalHash": sha256(waypoint),
@@ -137,7 +141,7 @@ def main(argv=None) -> int:
                 "semantics": "only NowMs source becomes TestClock.NowMs; no interval or polling logic changed",
             },
             "linkedProductionFiles": [
-                "SpatialBeep.cs or audio-baseline/SpatialBeep.before.cs", "MarkerDirection.cs",
+                "SpatialBeep.cs or audio-baseline/SpatialBeep.before.cs", "ResidentAudio.cs",
                 "WaypointSonar.cs (clock line only substituted in generated build copy)",
             ],
         }

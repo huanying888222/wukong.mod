@@ -19,7 +19,7 @@ public enum ScanKind
 /// 空间音效引擎（自研 HRTF 卷积，完全独立于系统空间音效）。
 /// 数据：MIT KEMAR 真人头模实测 HRIR（水平面 72 方位 × 左右耳，512 点 44.1kHz）。
 /// 渲染：流式 FIR 卷积（每耳 512 抽头），方位角实时切换 + 交叉淡化 —— 转视角声音跟着动。
-/// 输出：NAudio WaveOutEvent（winmm），立体声。
+/// 输出：所有空间音效交给常驻混音器，按功能分轨。
 /// </summary>
 public static class SpatialBeep
 {
@@ -31,7 +31,6 @@ public static class SpatialBeep
     static float[][][]? _hrirs;       // [azIdx][ear(0=L,1=R)][512]；初始化失败时保持 null
     static float[]? _ping;            // 生成的"叮"（mono，导航/扫描用）
     static float[]? _pingDodge;       // 攻击预警"躲"音（高频短促，命中前 lead 时刻响）
-    static WaveOutEvent? _player;
     static SpatialPingProvider? _provider;
     static readonly object _lock = new object();
 
@@ -46,13 +45,13 @@ public static class SpatialBeep
     static readonly float[]?[] _scanSamples = new float[]?[3];
     static string _soundsDir = "";
 
-    // 三类音量（0~100，默认 100，计划 §5.3）：运行时真值在这里，元数据/持久化在
+    // 三类音量（0~100，默认 50，计划 §5.3）：运行时真值在这里，元数据/持久化在
     // SettingsRegistry（唯一真相源）。乘在**已有的距离衰减之上**，不是取代它。
-    public static int ScanVolumeEnemy = 100;
-    public static int ScanVolumeBuilding = 100;
-    public static int ScanVolumeInteract = 100;
+    public static int ScanVolumeEnemy = 50;
+    public static int ScanVolumeBuilding = 50;
+    public static int ScanVolumeInteract = 50;
 
-    // 声呐信标专用声道（2026-09-03 接入 NavigationBeacon）：独立播放器，不与扫描/攻击预警的共享 _player 抢。
+    // 路线声呐独占 RouteSonar，不会覆盖路标、预警或扫描。
     //
     // 2026-10-27：音色分成两份样本，由设置菜单「声呐音色」自己切（用户需求：老玩家要回以前那个高亢的，
     // 要直播的玩家嫌吵、要现在这个低沉的）。**两路共用同一条声道、同一套音量与响铃间隔**——
@@ -60,16 +59,10 @@ public static class SpatialBeep
     static float[]? _beaconToneLow;               // 低沉（默认）：2026-10-23 换上的「扫建筑」闷咚，见 BuildBeaconTone
     static float[]? _beaconToneHigh;              // 高亢：2026-10-23 之前那版 ypdh.wav，见 TryLoadBeaconHighSample
     static volatile int _beaconToneIndex;         // 0 = 低沉，1 = 高亢（真值只此一份，设置面板读它显示）
-    static WaveOutEvent? _beaconPlayer;
-    static SpatialPingProvider? _beaconProvider;
     static readonly object _beaconLock = new object();
 
     // 试听声道（2026-10-27）：菜单里按回车切音色时"当场响一声"用。
-    // **必须独立于 _beaconPlayer**：菜单页算"非战斗主页面"，信标那一路一进菜单就被
-    // NavigationBeacon.RefreshUiGate 掐掉（StopDedicated），借它播等于按回车什么也听不见。
-    // 所以这条单开、且**不查那道闸**（玩家按回车就是要听，不管此刻是不是在菜单里）。
-    static WaveOutEvent? _previewPlayer;
-    static SpatialPingProvider? _previewProvider;
+    // 设置页的试听不受导航暂停影响；切换试听只替换 Preview。
     static readonly object _previewLock = new object();
 
     /// <summary>声呐导航音量（0~100，默认 100）：乘在距离衰减之上的系数，与三类扫描音、路标声呐同一条曲线。
@@ -111,27 +104,18 @@ public static class SpatialBeep
     /// <summary>这一刻该响哪份样本。高亢样本缺失时回退低沉——保证"选了高亢也不是哑的"。</summary>
     static float[]? CurrentBeaconTone => _beaconToneIndex == 1 ? (_beaconToneHigh ?? _beaconToneLow) : _beaconToneLow;
 
-    // 路标声呐专用声道（2026-10-09 用户需求，计划 docs/路标声呐-实施计划.md §3.4）：**第三路**，
-    // 独立播放器，与共享声道（扫描/攻击预警）、信标声道（路线声呐）三方互不抢占、可同时响。
+    // 路标声呐独占 TargetSonar。
     // 音效是 lubiao.wav（试听第 9 个，用户选定）：**独立字段，绝不跟信标那份 _beaconTone 共用**
     // ——共用的话换音效会连带把路线声呐的音色也改掉，而且两者要能同时响。
     static float[]? _sampleMarker;                // 路标声呐音效（lubiao.wav），null 则回退合成尖嘀 _pingSharp
-    static WaveOutEvent? _markerPlayer;
-    // 2026-12-26 第 51 项：路标声呐改用专职方向渲染（MarkerDirection.cs），不再走共用 SpatialPingProvider。
-    // 滤波器组按当前 _hrirs 引用缓存，每声仍重建一个单发 voice；其它声道和共用 provider 不变。
-    static MarkerDirectionBank? _markerDirectionBank;
+    // 扫描与路标沿用 v1.8.6 的同一套方位算法。各自保留声音实例，只共享最终输出。
     static bool _markerReady; // 仅在本轮初始化成功后允许路标起声，由 _markerLock 保护。
-    static MarkerDirectionVoice? _markerProvider;
+    static SpatialPingProvider? _markerProvider;
     static readonly object _markerLock = new object();
 
     // 攻击预警"躲"音的音色（2026-10-13 用户需求，计划 docs\攻击预警提示音-实施计划.md）：1224.wav
     // （用户给的素材，砍掉拖尾只留 0.5 秒）。**独立样本字段，绝不跟导航/路标声呐的样本共用**。
-    //
-    // ★ **它响在原来那条共享声道上**（<c>_player</c>，与三类扫描音同一条）——**同日返工**，理由见
-    //   <see cref="PlayDodge"/>：中途曾按"战斗中一按扫描，扫描的叮就把正在响的躲音掐掉"这个理由
-    //   开过第四条独立声道（`_dodgePlayer`），当天用户拍板撤掉（原话「算了，直接不要第四条通道了，
-    //   直接就用原来的攻击提示音的通道，也就是和扫描一个通道，但音效换成那个0.5秒的」）。
-    //   所以这一支**没有**专用播放器、专用 provider、专用锁——"和扫描互相掐"是用户接受的行为。
+    // 预警声部与扫描分轨，扫描更新方位时也不会改动预警。
     static float[]? _sampleDodge;                 // 攻击预警音效（1224.wav），null 则回退合成"躲"音 _pingDodge
 
     /// <summary>攻击预警音色下标（2026-12-05 用户需求，设置菜单「攻击预警提示音效」）：
@@ -143,12 +127,13 @@ public static class SpatialBeep
     /// 所以这一条只是"让玩家能选它"，不需要往包里再塞一份 wav。</para>
     /// <para><b>响度</b>：两条音轨的音量条是同一条（<see cref="_dodgeVolume"/>），增益形状各按各的：
     /// 自然走 <see cref="DodgeGain"/>（1224 本身轻，要抬 11.25 倍）；合成保持老行为（压缩系数 1.0、地板 0.2）
-    /// ⇒ <b>音量条 100 档 = 和老版本一模一样响</b>，50 档（默认）= 老版本 −6 dB。</para></summary>
+    /// ⇒ <b>音量条 100 档 = 和老版本一模一样响</b>，50 档= 老版本 −6 dB。</para></summary>
     static volatile int _dodgeToneIndex;
 
-    /// <summary>攻击预警提示音音量（0~100，<b>默认 50</b>，与三类扫描音那几档的 100 不同——为什么见 <see cref="DodgeGain"/>）。
+    /// <summary>攻击预警提示音音量（0~100，默认 80）。
     /// 运行时真值在这里，元数据/持久化在 SettingsRegistry（唯一真相源）。</summary>
-    static int _dodgeVolume = 50;
+    internal const int DefaultDodgeVolume = 80;
+    static int _dodgeVolume = DefaultDodgeVolume;
 
     /// <summary>攻击预警提示音音量（0~100）：面板读它显示（与 <c>WaypointSonar.Volume</c> 同款）。</summary>
     public static int DodgeVolume => _dodgeVolume;
@@ -161,7 +146,7 @@ public static class SpatialBeep
 
     /// <summary>切换攻击预警音色（0 = 自然／1224.wav，1 = 合成／老版本那颗；越界一律夹回 0）。
     /// 由 SettingsRegistry 统一调用（面板/持久化）。
-    /// <para><b>它只改"哪份样本出声"</b>：不动 <see cref="_dodgeVolume"/>、不重建播放器、也不动那条共享声道
+    /// <para><b>它只改"哪份样本出声"</b>：不动 <see cref="_dodgeVolume"/>、不重建播放器、也不动预警轨
     /// ——正在响的那一声照旧响完，下一声起换音色。与 2026-10-27「声呐音色」同一个结构：音量在那份样本之外
     /// （<see cref="PlayDodge"/> 里另读），所以换音色绝不会把音量条弄失效。</para></summary>
     public static void SetDodgeTone(int index)
@@ -226,25 +211,21 @@ public static class SpatialBeep
     /// 收到 4.87 dB，仍是"明显听得出的远近差"，只是比原来浅。</para></summary>
     const double MarkerGainFloor = MarkerGainNear * SpatialPingProvider.MarkerFloorRatio;
 
+    internal static float[][][]? RadarHrirs => _hrirs;
     public static bool IsReady => _hrirs != null;
 
     /// <summary>初始化：加载 HRIR + 生成"叮"。dataDir = mod 目录（含 hrtf/ 子目录）。</summary>
     public static bool TryInit(string dataDir)
     {
-        // 2026-10-11 清理：这里原来有一块热重载守卫（2026-08-22 加）——
-        // `if (IsReady) { EnsureScanTones(); TryLoadScanSamples(); EnsureMarkerChannel(); return true; }`，
-        // 前提是"静态字段跨重载保留"。2026-09-23 日志已实证该前提是错的（16 次 Ctrl+F5 里
-        // "Constructor called" 与 "HRIR 加载完成" 次数完全相等，每次都是全新程序集、静态字段全重置），
-        // 又说"保留只是防御性写法"——即"留着备用"。既然全仓只有 ModMain 一处调用 TryInit
-        // （每次加载只调一次）、这一支从未执行过，整块删掉。
-        // 万一将来加载器改成复用程序集：那时静态字段会带过来，需要重新加守卫防"重复读 144 个 wav +
-        // 重建设备"；下面 lock 里"替换设备前先释放旧设备"的防泄漏处理一直都在。
-        // 同一程序集内再次加载时，先断开上一轮路标。读取方向文件失败也不能让旧声继续跟随。
+        // 每次重载先断开旧声源；即使加载素材失败也不能让旧路标继续跟随。
+        Stop();
+        StopDedicated();
+        StopPreview();
+        ResidentAudio.Clear(AudioLane.Dodge);
         lock (_markerLock)
         {
             _markerReady = false;
             StopMarkerLocked();
-            _markerDirectionBank = null;
         }
         try
         {
@@ -256,29 +237,7 @@ public static class SpatialBeep
             // 三类扫描音色（2026-09-23 M2，计划 §5.1）
             EnsureScanTones();
             TryLoadScanSamples(dataDir);
-            BuildBeaconTone();   // 2026-10-23：音色换成「扫建筑」闷咚 + 一点高频（要在扫描音与 _ping 都建好之后）
-            // 热重载防泄漏：替换设备前先释放旧设备
-            lock (_lock)
-            {
-                try { _player?.Stop(); _player?.Dispose(); } catch { }
-                _player = new WaveOutEvent();
-            }
-            // 声呐信标专用声道初始化（2026-09-03）：独立设备，与共享 _player 互不抢占
-            lock (_beaconLock)
-            {
-                try { _beaconPlayer?.Stop(); _beaconPlayer?.Dispose(); } catch { }
-                _beaconPlayer = new WaveOutEvent();
-            }
-            // 路标声呐专用声道初始化（2026-10-09）：第三路独立设备，与上面两路互不抢占
-            EnsureMarkerChannel();
-            // 试听声道（2026-10-27）也走同一道"换设备前释放旧设备"的防泄漏处理；
-            // 设备本身**懒建**（第一次切音色时才 new），这里只负责把上一份程序集留下的旧设备放掉。
-            lock (_previewLock)
-            {
-                try { _previewPlayer?.Stop(); _previewPlayer?.Dispose(); } catch { }
-                _previewPlayer = null;
-            }
-            // 攻击预警那一声**不另建声道**：它跟三类扫描音共用 _player（2026-10-13 用户拍板，见 PlayDodge）
+            BuildBeaconTone();
             A11yLog.Info($"[SpatialBeep] ✅ HRIR 加载完成（{AZ_COUNT} 方位），引擎就绪");
             lock (_markerLock) _markerReady = true;
             return true;
@@ -303,9 +262,7 @@ public static class SpatialBeep
     /// <b>合成</b> = 2026-10-13 换 1224 之前老版本那颗合成的"躲"音（<see cref="_pingDodge"/>）。
     /// 两条都在，按 <see cref="CurrentDodgeTone"/> 取；1224.wav 缺失时"自然"也回退合成音，
     /// 保证没素材的机器照样能听。</para>
-    /// <para><b>走的是原来那条共享声道</b>（<c>_player</c>，和三类扫描音一条；2026-10-13 用户拍板，
-    /// 口径与返工经过见 <c>docs\攻击预警提示音-实施计划.md</c>）：所以它响的时候会把正在响的扫描"叮"
-    /// 掐掉，反过来也一样——<b>这正是用户要的老样子</b>。中途开过第四条独立声道，当天已撤。</para>
+    /// <para>预警走独立的 Dodge 轨，与扫描同时发声。</para>
     /// <para><b>增益</b>：走 <c>compress</c> 那条口子（见 <see cref="DodgeGain"/>），音量条是 <c>gainScale</c>；
     /// 但<b>只有 1224.wav 那份才抬</b>——合成"躲"音本来就响（实测最差方位已削 4.5 dB），
     /// 再乘 11 倍会削成一片噪声，所以合成那一支 compress = 1.0（老行为，只是换了条声道）。
@@ -315,13 +272,12 @@ public static class SpatialBeep
     /// "扫描叮声跟方位"那条 900 毫秒循环的抓手（<c>EnvironmentScanSpeaker</c> 每 50 毫秒调一次
     /// <see cref="UpdateAzimuth"/>）。写进去的话，按下扫描之后那 0.9 秒里只要响一声预警，
     /// 那一拍就会把这一声的方位和增益按"扫描目标"重算一遍——compress 被打回 1.0，音量当场掉成 1/11。
-    /// 设备还是同一个，所以"一条通道、互相掐"这个口径没有任何改变。</para></summary>
+    /// 因此只让扫描持有跟随用的引用。</para></summary>
     public static void PlayDodge(double azimuthDeg, double distMeters)
     {
         int vol = _dodgeVolume;
         if (vol <= 0) return;                          // 静音：一声不出，也不抢通道
-        var player = _player;
-        if (player == null || _hrirs == null) return;
+        if (_hrirs == null) return;
         var tone = CurrentDodgeTone;                   // 2026-12-05：按设置「攻击预警提示音效」选样本
         if (tone == null) return;
         bool custom = ReferenceEquals(tone, _sampleDodge);   // 只有 1224.wav 那份才用抬高的增益
@@ -329,16 +285,12 @@ public static class SpatialBeep
         {
             try
             {
-                // 局部 provider（不进 _provider）：理由见上面那段注释——防"扫描跟方位"那 0.9 秒
-                // 把这一声的 compress 打回 1.0。设备仍是共享 _player，所以照旧跟扫描互相掐。
                 var provider = new SpatialPingProvider(_hrirs, tone);
                 // 地板同比例抬高（保持"每米 −6%、远端贴地板的距离"与别的路同形）；
                 // 回退合成音那一支 compress = 1.0，地板就是老行为那个 0.2。
                 provider.SetTarget(azimuthDeg, distMeters, custom ? DodgeGainFloor : 0.2,
                                    vol / 100.0, custom ? DodgeGain : 1.0);
-                player.Stop();
-                player.Init(provider);
-                player.Play();
+                ResidentAudio.Submit(AudioLane.Dodge, provider);
             }
             catch (Exception ex)
             {
@@ -518,7 +470,7 @@ public static class SpatialBeep
         }
     }
 
-    /// <summary>声呐信标专用播放：走 _beaconPlayer，不跟共享 _player 抢。
+    /// <summary>路线声呐专用播放，不占扫描或路标声道。
     /// <para>2026-10-23：接上 <see cref="BeaconVolume"/>（此前这一路是写死的 0.14，玩家调不了）；
     /// 音色换成 <see cref="BuildBeaconTone"/> 拼的那一份（扫建筑闷咚 + 一点高频）。
     /// 音量为 0 → 一声不出，而且<b>不占声道</b>（不会去 Stop 正在响的别的音）。</para>
@@ -530,22 +482,20 @@ public static class SpatialBeep
         // 2026-10-27：音色由设置菜单切（低沉/高亢），**这里只是换成对应那份样本**。
         // 下面两行一个字没动——音量读 _beaconVolume、地板仍是 0.14，所以换音色后两条设置照样生效。
         var tone = CurrentBeaconTone ?? _ping;
-        if (_beaconPlayer == null || _hrirs == null || tone == null) return;
+        if (_hrirs == null || tone == null) return;
         int vol = _beaconVolume;
         if (vol <= 0) return;   // 静音：连播放器都不占，也不去掐别的声道
         lock (_beaconLock)
         {
             try
             {
-                _beaconProvider = new SpatialPingProvider(_hrirs, tone);
+                var provider = new SpatialPingProvider(_hrirs, tone);
                 // 不叠"越远越闷"那道额外压低：闷咚是低频，远处再压就听不清了（见上面注释）
-                _beaconProvider.ExtraFade = false;
+                provider.ExtraFade = false;
                 // 4 参重载 = (方位, 距离, 距离地板, 音量倍数)。
                 // **第 4 个位置是音量倍数、不是压缩系数**（路标声呐就是栽在这里，见 _beaconVolume 的注释）
-                _beaconProvider.SetTarget(azimuthDeg, distMeters, 0.14, vol / 100.0);
-                _beaconPlayer.Stop();
-                _beaconPlayer.Init(_beaconProvider);
-                _beaconPlayer.Play();
+                provider.SetTarget(azimuthDeg, distMeters, 0.14, vol / 100.0);
+                ResidentAudio.Submit(AudioLane.RouteSonar, provider);
             }
             catch (Exception ex)
             {
@@ -559,7 +509,7 @@ public static class SpatialBeep
     {
         lock (_beaconLock)
         {
-            try { _beaconPlayer?.Stop(); } catch { }
+            ResidentAudio.Clear(AudioLane.RouteSonar);
         }
     }
 
@@ -585,14 +535,11 @@ public static class SpatialBeep
         {
             try
             {
-                if (_previewPlayer == null) _previewPlayer = new WaveOutEvent();
-                _previewProvider = new SpatialPingProvider(_hrirs, tone);
-                _previewProvider.ExtraFade = false;   // 与信标那一路同口径（贴脸距离下本也无衰减）
+                var provider = new SpatialPingProvider(_hrirs, tone);
+                provider.ExtraFade = false;   // 与信标那一路同口径（贴脸距离下本也无衰减）
                 // 4 参重载 = (方位, 距离, 距离地板, 音量倍数)。第 4 个位置是**音量倍数**，不是压缩系数
-                _previewProvider.SetTarget(0.0, 0.0, 0.14, vol / 100.0);
-                _previewPlayer.Stop();
-                _previewPlayer.Init(_previewProvider);
-                _previewPlayer.Play();
+                provider.SetTarget(0.0, 0.0, 0.14, vol / 100.0);
+                ResidentAudio.Submit(AudioLane.Preview, provider);
             }
             catch (Exception ex)
             {
@@ -604,9 +551,7 @@ public static class SpatialBeep
     /// <summary>试听当前攻击预警音色（2026-12-05）：正前方、贴脸距离响一声。由设置菜单
     /// 「攻击预警提示音效」按回车经 <c>SettingDef.PreviewAction</c> 调，<b>与 TTS 念新音色名同时</b>
     /// （照 2026-10-27「声呐音色」那一版的口径）。
-    /// <para><b>为什么走试听声道、不走共享声道</b>：菜单里按回车时共享声道可能正响着扫描音，
-    /// 借它播会互相掐（那一掐是游戏里的既定行为，但试听不该被别的东西干扰）；而且试听这条线
-    /// 不查"非战斗主页面"那道闸——玩家按回车就是要听。</para>
+    /// <para>试听只占试听轨，不打断实战中的预警或扫描音。</para>
     /// <para><b>增益与游戏里同口径</b>：自然 = <see cref="DodgeGain"/>、合成 = 1.0（见 <see cref="PlayDodge"/>），
     /// 音量照旧读 <see cref="_dodgeVolume"/>（0 档一声不出，免得"菜单里响得比战斗里还大"）。
     /// 距离取 0 米 = 满档，方位 0 = 正前方（试听不该带左右偏向）。</para></summary>
@@ -625,13 +570,10 @@ public static class SpatialBeep
         {
             try
             {
-                if (_previewPlayer == null) _previewPlayer = new WaveOutEvent();
-                _previewProvider = new SpatialPingProvider(_hrirs, tone);
-                _previewProvider.SetTarget(0.0, 0.0, custom ? DodgeGainFloor : 0.2,
+                var provider = new SpatialPingProvider(_hrirs, tone);
+                provider.SetTarget(0.0, 0.0, custom ? DodgeGainFloor : 0.2,
                                            vol / 100.0, custom ? DodgeGain : 1.0);
-                _previewPlayer.Stop();
-                _previewPlayer.Init(_previewProvider);
-                _previewPlayer.Play();
+                ResidentAudio.Submit(AudioLane.Preview, provider);
             }
             catch (Exception ex)
             {
@@ -643,20 +585,9 @@ public static class SpatialBeep
     // ── 路标声呐声道（2026-10-09 用户需求，计划 docs/路标声呐-实施计划.md §3.4）──────────
     //
     // 用途：把"刚扫到的那个目标"挂上声呐，声源朝那个目标持续响（不锁定、不规划路线）。
-    // 三路互不抢占：共享 _player（三类扫描/攻击预警）、_beaconPlayer（路线声呐）、_markerPlayer（本路）。
+    // 音频设备由 ResidentAudio 统一管理。
     // 音效 lubiao.wav 由用户在 12 个候选里选定（第 9 个 xb9.wav，0.800 秒）；文件缺失时回退
     // **合成尖嘀 _pingSharp**（与"扫怪"同音色），保证框架在没素材的机器上照样能听。
-
-    /// <summary>补建路标声呐声道（幂等）。老静态状态经热重载上来时 _markerPlayer 还不存在，
-    /// 不补的话路标声呐会整个哑掉（"按了退格没声音"）。</summary>
-    static void EnsureMarkerChannel()
-    {
-        lock (_markerLock)
-        {
-            if (_markerPlayer != null) return;
-            try { _markerPlayer = new WaveOutEvent(); } catch { }
-        }
-    }
 
     /// <summary>加载路标声呐音效（可选，<c>lubiao.wav</c>，放在 mod 目录根）。失败/不存在 → 返回 false，
     /// 播放时自动回退合成尖嘀。**独立字段**（见上面那段注释，绝不与信标那份 _beaconTone 共用）。</summary>
@@ -675,7 +606,18 @@ public static class SpatialBeep
         _markerVolume = Math.Max(0, Math.Min(100, percent));
     }
 
-    /// <summary>路标声呐专用播放：走 _markerPlayer，不跟共享声道、信标声道抢。
+    static bool ValidMarkerPosition(double azimuth, double distance) =>
+        !double.IsNaN(azimuth) && !double.IsInfinity(azimuth) &&
+        !double.IsNaN(distance) && !double.IsInfinity(distance);
+
+    static SpatialPingProvider MarkerVoice(float[][][] hrirs, float[] tone, double azimuthDeg, double distMeters, int vol)
+    {
+        var voice = new SpatialPingProvider(hrirs, tone) { ExtraFade = false };
+        voice.SetTarget(azimuthDeg, distMeters, MarkerGainFloor, vol / 100.0, MarkerGainNear);
+        return voice;
+    }
+
+    /// <summary>路标声呐专用播放，不占扫描或路线声呐的声道。
     /// 返回"是不是真的响了"（音量为 0 / 引擎没就绪 → false）。
     /// <para><b>响度随距离衰减</b>（与三类扫描音、路线声呐同一条曲线：<b>每米 −6%</b>），但这一路按用户口径
     /// 另做了三处"够到远处"的调整（见 <c>docs\路标声呐-实施计划.md</c> §3.4 与 §10.9）：
@@ -696,27 +638,21 @@ public static class SpatialBeep
     {
         int vol = _markerVolume;
         if (vol <= 0) return false;                                   // 静音：连播放器都不占
-        if (!MarkerDirectionVoice.IsFiniteTarget(azimuthDeg, distMeters)) return false;
+        if (!ValidMarkerPosition(azimuthDeg, distMeters)) return false;
         lock (_markerLock)
         {
             if (!_markerReady) return false;
-            EnsureMarkerChannel();
             var hrirs = _hrirs;
             var tone = _sampleMarker ?? _pingSharp ?? _ping;
-            if (_markerPlayer == null || hrirs == null || tone == null) return false;
+            if (hrirs == null || tone == null) return false;
             try
             {
-                // 2026-10-12：近端压到 MarkerGainNear（0.85）、远端地板抬到 0.485，见 MarkerGainFloor 的账
-                // ExtraFade=false 仍写在公式外：路标声呐不叠"越远越闷"那道额外压低（2026-10-09 用户口径：远处也要听得见）。
-                // 新 voice 自己完成首块直接定角、相邻双耳响应插值、跨零短弧与块间平滑；增益口径逐项沿用上式。
-                var bank = _markerDirectionBank;
-                if (bank == null || !ReferenceEquals(bank.Hrirs, hrirs))
-                    _markerDirectionBank = bank = new MarkerDirectionBank(hrirs);
-                var voice = new MarkerDirectionVoice(bank, tone, azimuthDeg, distMeters,
-                                                      MarkerGainFloor, vol / 100.0, MarkerGainNear);
-                _markerPlayer.Stop();
-                _markerPlayer.Init(voice);
-                _markerPlayer.Play();
+                var voice = MarkerVoice(hrirs, tone, azimuthDeg, distMeters, vol);
+                if (!ResidentAudio.Submit(AudioLane.TargetSonar, voice))
+                {
+                    _markerProvider = null;
+                    return false;
+                }
                 _markerProvider = voice;
                 return true;
             }
@@ -739,6 +675,7 @@ public static class SpatialBeep
     /// 与 <see cref="UpdateAzimuth"/> 同款：跟方位不改"该路该多响"，只跟方位与距离走。</summary>
     public static void UpdateMarkerAzimuth(double azimuthDeg, double distMeters)
     {
+        if (!ValidMarkerPosition(azimuthDeg, distMeters)) return;
         lock (_markerLock)
         {
             _markerProvider?.SetTarget(azimuthDeg, distMeters, MarkerGainFloor, _markerVolume / 100.0, MarkerGainNear);
@@ -751,24 +688,17 @@ public static class SpatialBeep
         lock (_markerLock) StopMarkerLocked();
     }
 
-    // 调用者持有 _markerLock。正常停声仍复用设备，停声失败才释放，下一次播放时重建。
+    // 调用者持有 _markerLock。只清理路标这一轨。
     static void StopMarkerLocked()
     {
         _markerProvider = null;
-        var player = _markerPlayer;
-        try { player?.Stop(); }
-        catch
-        {
-            _markerPlayer = null;
-            try { player?.Dispose(); } catch { }
-        }
+        ResidentAudio.Clear(AudioLane.TargetSonar);
     }
 
     // ── 攻击预警音色（2026-10-13 用户需求，计划 docs\攻击预警提示音-实施计划.md）────────────────
     //
     // 音效 1224.wav 由用户提供（原是 0.99 秒的 ogg，实测"开头就是最响的一下、后面 0.6 秒是几乎听不见的
     // 拖尾"，按"要干脆和明显"砍到 0.5 秒）；文件缺失时回退合成"躲"音，保证框架在没素材的机器上照样能听。
-    // **播放仍是共享 _player 那条声道**（见 PlayDodge），这里只剩"加载音色 + 记音量"两件事。
 
     /// <summary>加载攻击预警音效（可选，<c>1224.wav</c>，放在 mod 目录根）。失败/不存在 → 返回 false，
     /// 播放时自动回退合成"躲"音。<b>独立样本字段</b>（绝不与导航/路标声呐的样本共用）。</summary>
@@ -781,7 +711,7 @@ public static class SpatialBeep
         return true;
     }
 
-    /// <summary>攻击预警提示音音量（0~100，默认 50）。由 SettingsRegistry 统一调用（面板/持久化）。
+    /// <summary>攻击预警提示音音量（0~100，默认 80）。由 SettingsRegistry 统一调用（面板/持久化）。
     /// 播放与增益口径见 <see cref="PlayDodge"/> 与 <see cref="DodgeGain"/>。</summary>
     public static void SetDodgeVolume(int percent)
     {
@@ -792,17 +722,16 @@ public static class SpatialBeep
     /// 返回是否真的开播（引擎未就绪 / 音量为 0 → false）。</summary>
     static bool PlayCore(float[]? ping, double azimuthDeg, double distMeters, double gainMin, double gainScale = 1.0)
     {
-        if (_player == null || _hrirs == null || ping == null || gainScale <= 0) return false;
+        if (_hrirs == null || ping == null || gainScale <= 0) return false;
         lock (_lock)
         {
             try
             {
                 _provider = new SpatialPingProvider(_hrirs, ping);
                 _provider.SetTarget(azimuthDeg, distMeters, gainMin, gainScale);
-                _player.Stop();
-                _player.Init(_provider);
-                _player.Play();
-                return true;
+                if (ResidentAudio.Submit(AudioLane.Scan, _provider)) return true;
+                _provider = null;
+                return false;
             }
             catch (Exception ex)
             {
@@ -827,7 +756,8 @@ public static class SpatialBeep
     {
         lock (_lock)
         {
-            try { _player?.Stop(); } catch { }
+            _provider = null;
+            ResidentAudio.Clear(AudioLane.Scan);
         }
     }
 
@@ -884,7 +814,7 @@ public static class SpatialBeep
     }
 
     // 第41项：其余既有提示音的专用试听声道。
-    // 所有试听只写 _previewPlayer；_player 上正在响的实战预警/扫描、_beaconPlayer、_markerPlayer 均不碰。
+    // 试听只替换 Preview，实战声部继续播放。
     // 它们沿用实战的音源选择、距离地板、音量倍数和原始音频，不查 Enabled（主动试听不改开关）。
     static void PlayPreviewSample(float[]? tone, double gainMin, double gainScale, double compress = 1.0)
     {
@@ -893,12 +823,9 @@ public static class SpatialBeep
         {
             try
             {
-                if (_previewPlayer == null) _previewPlayer = new WaveOutEvent();
-                _previewProvider = new SpatialPingProvider(_hrirs, tone);
-                _previewProvider.SetTarget(0.0, 0.0, gainMin, gainScale, compress);
-                _previewPlayer.Stop();
-                _previewPlayer.Init(_previewProvider);
-                _previewPlayer.Play();
+                var provider = new SpatialPingProvider(_hrirs, tone);
+                provider.SetTarget(0.0, 0.0, gainMin, gainScale, compress);
+                ResidentAudio.Submit(AudioLane.Preview, provider);
             }
             catch (Exception ex)
             {
@@ -938,29 +865,22 @@ public static class SpatialBeep
             if (!_markerReady) return;
             try
             {
-                var bank = _markerDirectionBank;
-                if (bank == null || !ReferenceEquals(bank.Hrirs, hrirs))
-                    _markerDirectionBank = bank = new MarkerDirectionBank(hrirs);
-                var voice = new MarkerDirectionVoice(bank, tone, 0.0, 0.0, MarkerGainFloor, vol / 100.0, MarkerGainNear);
+                var voice = MarkerVoice(hrirs, tone, 0.0, 0.0, vol);
                 lock (_previewLock)
                 {
-                    if (_previewPlayer == null) _previewPlayer = new WaveOutEvent();
-                    _previewPlayer.Stop();
-                    _previewPlayer.Init(voice);
-                    _previewPlayer.Play();
+                    ResidentAudio.Submit(AudioLane.Preview, voice);
                 }
             }
             catch (Exception ex) { A11yLog.Error($"[SpatialBeep] 路标声呐试听异常: {ex.Message}"); }
         }
     }
 
-    /// <summary>第41项退出/切换收尾：只停专用试听设备，不影响任何实战声道或正在循环的路标/信标。</summary>
+    /// <summary>切换设置时只停试听。</summary>
     public static void StopPreview()
     {
         lock (_previewLock)
         {
-            try { _previewPlayer?.Stop(); } catch { }
-            _previewProvider = null;
+            ResidentAudio.Clear(AudioLane.Preview);
         }
     }
 }
@@ -1145,6 +1065,7 @@ internal class FirFilter
         Array.Copy(c, Coeffs, Math.Min(c.Length, Coeffs.Length));
     }
 
+    // 保持 v1.8.6 的逐项乘加顺序。循环下标走到头再回绕，避免每个抽头都做除法。
     /// <summary>处理一个样本，返回当前输出。</summary>
     public float Process(float input)
     {
@@ -1154,7 +1075,7 @@ internal class FirFilter
         for (int j = 0; j < Coeffs.Length; j++)
         {
             acc += _delay[idx] * Coeffs[j];
-            idx = (idx + Coeffs.Length - 1) % Coeffs.Length;
+            if (--idx < 0) idx = _delay.Length - 1;
         }
         _pos = (_pos + 1) % _delay.Length;
         return acc;
@@ -1172,7 +1093,7 @@ internal class FirFilter
         for (int j = 0; j < coeffs.Length; j++)
         {
             acc += _delay[idx] * coeffs[j];
-            idx = (idx + _delay.Length - 1) % _delay.Length;
+            if (--idx < 0) idx = _delay.Length - 1;
         }
         return acc;
     }

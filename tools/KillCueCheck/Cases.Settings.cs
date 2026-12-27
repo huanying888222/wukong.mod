@@ -167,11 +167,11 @@ internal static partial class Program
             KillCueSettings.SetEnabled(false);
             Harness.Emit(offKill);
             Check.Equal(0, KillCueAudio.ActiveVoiceCount, "disabled no voice");
-            Check.Equal(0, d.PlayCount, "device not started");
+            Check.Equal(0, AudioProbe.NonZero(d.Pump(512)), "silent: device not started");
             Check.Equal(1, KillCueRuntime.PolicySeenCount, "disabled-period death still recorded for this scene");
             KillCueSettings.SetEnabled(true);
             Check.Equal(0, KillCueAudio.ActiveVoiceCount, "enabling never replays missed kill");
-            Check.Equal(0, d.PlayCount, "no queued playback after enable");
+            Check.Equal(0, AudioProbe.NonZero(d.Pump(512)), "silent: no queued playback after enable");
             Harness.Emit(offKill);
             Check.Equal(0, KillCueAudio.ActiveVoiceCount, "late duplicate for kill that occurred while off is silent");
             var onKill = Harness.Victim("开后怪", 0, 100);
@@ -198,7 +198,7 @@ internal static partial class Program
             var pcm = d.Pump(Harness.FramesToDrain);
             Check.True(Harness.IsDirectional(pcm, 270), "new left voice is played cleanly");
             Check.Equal(1, d.InitCount, "same dedicated device after toggle");
-            Check.Equal(2, d.PlayCount, "one restart after disabled stream reaches EOF");
+            Check.Equal(1, d.PlayCount, "no device restart after toggle");
         });
 
         Add("C07", "隔离开启状态跨 Runtime Stop/Start 与配置重载：保存关闭后重启两轮仍不响", () =>
@@ -209,14 +209,14 @@ internal static partial class Program
             var d1 = Harness.Start();
             Harness.Emit(Harness.Victim("关一", 100, 0));
             Check.Equal(0, KillCueAudio.ActiveVoiceCount, "first runtime started with saved off is silent");
-            Check.Equal(0, d1.PlayCount, "no output start");
-            KillCueRuntime.Stop(); DefeatSpeaker.Stop();
+            Check.Equal(0, AudioProbe.NonZero(d1.Pump(512)), "silent: no output start");
+            KillCueRuntime.Stop(); ResidentAudio.Stop(); DefeatSpeaker.Stop();
             SettingsRegistry.TestBeginReload();
             Check.True(!KillCueSettings.Enabled, "reload kept off");
             var d2 = Harness.Start();
             Harness.Emit(Harness.Victim("关二", 0, 100));
             Check.Equal(0, KillCueAudio.ActiveVoiceCount, "second runtime still silent");
-            Check.Equal(0, d2.PlayCount, "no output start second round");
+            Check.Equal(0, AudioProbe.NonZero(d2.Pump(512)), "silent: no output start second round");
             Check.Equal(0, SpeechHistory.Count, "nothing queued while off across restarts");
         });
     }

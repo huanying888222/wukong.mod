@@ -242,7 +242,7 @@ public static partial class NavMenu
     /// <summary>锁定点传送执行体（2026-10-03 从 <see cref="OnTeleportConfirm"/> 抽出，供两处调用：
     /// ① 手柄询问后确认（原来的唯一调用点）；② 键盘免询问直传（<see cref="OnCurrentLockTeleportRequest"/>，
     /// 2026-10-03 是 Alt+Shift+I/U/O，2026-10-04 统一成 Shift+回车，见 <see cref="RequestLockTeleport"/>）。
-    /// 校验已在调用方做完（存活/同图），这里只管落点与发动：
+    /// 调用方已检查存活和同图。主动扫描先走直传，下面的偏移和预载说明仅适用于旧流程。
     /// <para>落点偏移（2026-10-20 改）：**一律 2 米**，怪物传送也一样（见 <see cref="LockedTargetOffsetCm"/>）；
     /// 这个值只在拿不到交互锚点时生效，有锚点的目标照旧按游戏配置算。</para>
     /// <para>怪物传送额外走"快通道"（2026-10-20）：不预载、不等 0.8 秒——它就在同一片已加载的战斗区里，
@@ -259,21 +259,17 @@ public static partial class NavMenu
     /// 人落在还没加载好的背甲/地面上就会滑走（21:09~21:15 五次：0.41 秒后到锚点外 4.5~7.6 米，
     /// 补踢后钉在锚点下方 8.3 米，一次提示都没有）。只改"要不要预载/等多久"，
     /// 落空兜底仍按活体算（它的目标原点就是它自己身体，踢过去会卡住）。</para></summary>
-    static void StartLockTeleport(NavPoint pending, bool farLanding, float tx, float ty, float tz)
+    static void StartLockTeleport(NavPoint pending, bool farLanding, float tx, float ty, float tz, bool instant = false)
     {
         A11yLog.Info($"[NavMenu] 锁定点传送执行: {pending.Name} ({(pending.Actor != null ? "实时目标" : "静态坐标")})");
+        // 先按装锁来源分流。普通扫描不计算旧偏移、不启动预载，也不播键盘出发提示。
+        if (pending.ScanOrigin != null &&
+            ScanTeleport.TryStart(pending, tx, ty, tz) != ScanTeleportDisposition.OriginalFlow) return;
+
+        // 仅非扫描锁及两个已核实的背部点沿用旧流程。
+        if (instant) Speak($"传送至{pending.Name}");
         float offsetCm = LockedTargetOffsetCm(pending, farLanding, out bool monster);
-        // 怪物传送（2026-10-20 用户拍板）：不预载、不停顿、落在它 2 米内（见 TeleportHelper 的 monsterTeleport）。
-        // 别的锁（建筑/交互物/NPC/静态坐标）照旧走预载那条老路。
-        // 2026-11-08：带交互数据的（=交互点，蟋蟀击杀点就是）一律按"交互点"走加载路，见上面那段。
         bool mustLoad = HasInteractData(pending.Actor);
-        // AD659-61：只有本次主动扫描装锁留下的身份才进入新分支。身份先核对，两个已核实
-        // 背部例外在这里返回 OriginalFlow，原样落到下面的旧预载/锚点/到达流程；其余新落点。
-        if (pending.ScanOrigin != null)
-        {
-            var scan = ScanTeleport.TryStart(pending, farLanding, tx, ty, tz, !monster || mustLoad);
-            if (scan != ScanTeleportDisposition.OriginalFlow) return;
-        }
         if (monster && mustLoad)
             A11yLog.Info($"[NavMenu] {pending.Name} 带交互数据（是交互点）→ 先加载再搬人，不走怪物秒传");
         TeleportHelper.StartTeleport(pending.Name, tx, ty, tz, offsetCm, pending.Actor,
@@ -485,8 +481,7 @@ public static partial class NavMenu
         if (instant)
         {
             A11yLog.Info($"[NavMenu] 锁定点传送（键盘直传，免询问）: {target.Name} ({(target.Actor != null ? "实时目标" : "静态坐标")})");
-            Speak($"传送至{target.Name}");
-            StartLockTeleport(target, farLanding, tx, ty, tz);
+            StartLockTeleport(target, farLanding, tx, ty, tz, instant: true);
             return;
         }
         _teleportPending = target;

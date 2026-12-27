@@ -12,6 +12,7 @@ namespace WkAccess.RouteFollowCheck
             E_Inputs.Register(list);
             StartupRecoveryCases.Register(list);
             E_Inputs.RegisterReview(list);
+            CaveCases.Register(list);
             return list;
         }
     }

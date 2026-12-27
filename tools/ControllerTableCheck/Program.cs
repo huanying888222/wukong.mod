@@ -52,7 +52,7 @@ internal static class Program
     static readonly string[] SourceNames =
     {
         "A11yMod/NativeKeyText.cs", "A11yMod/NativeGamepadKeyList.cs", "A11yMod/NativeGamepadSettings.cs",
-        "A11yMod/PadTableRuntime.cs", "A11yMod/Patches/PadTablePatch.cs"
+        "A11yMod/BindingMenuEntry.cs", "A11yMod/PadTableRuntime.cs", "A11yMod/Patches/PadTablePatch.cs"
     };
     static Suite S = new();
     static Harmony H = null!;
@@ -105,7 +105,7 @@ internal static class Program
         Teardown();
         H.UnpatchAll(H.Id);
         var hashAfter = HashSources(modRoot);
-        S.Check("G99-source-stable", "执行前后五份链接生产源 SHA-256 逐份一致", Same(hashBefore, hashAfter));
+        S.Check("G99-source-stable", "执行前后全部链接生产源 SHA-256 逐份一致", Same(hashBefore, hashAfter));
         var report = new Dictionary<string, object?>
         {
             ["mode"] = mode,
@@ -278,13 +278,35 @@ internal static class Program
 
     // ── checks ─────────────────────────────────────────────────────────
 
+    // 模拟同高的原生网格。按行跨度、对齐、缩放中心和渲染比例计算实际边界。
+    static bool FitsTwoRows(Device w, int nativeRows, double height)
+    {
+        double bottom = nativeRows * height;
+        if (w.Entries.Count != 3) return false;
+        foreach (var button in w.Entries)
+        {
+            var slot = (UGridSlot)button.Slot!;
+            if (slot.Row < nativeRows || slot.Row + slot.RowSpan > nativeRows + 2 || slot.Column != 0) return false;
+            double cell = slot.RowSpan * height;
+            double size = slot.Alignment == EVerticalAlignment.VAlign_Center ? height : cell;
+            double top = slot.Row * height + (cell - size) / 2 + size * button.Pivot.Y * (1 - button.Scale.Y) + button.Translation.Y;
+            if (top < bottom - 0.001 || button.Scale.Y < 0.6 || button.Scale.X != button.Scale.Y) return false;
+            bottom = top + size * button.Scale.Y;
+        }
+        return bottom <= (nativeRows + 2) * height + 0.001;
+    }
+
     static void StructureChecks()
     {
         var w = SetupWorld();
         S.Check("G01-three", "控制器页恰好新增三个入口", w.Entries.Count == 3, "实际 " + w.Entries.Count);
-        S.Check("G02-rows", "三行排在第5、6、7行（原生4行之后）",
-            w.Entries.Select(e => ((UGridSlot)e.Slot!).Row).SequenceEqual(new[] { 4, 5, 6 }),
+        S.Check("G02-rows", "三个入口排在原生四行之后，完全落在第五和第六行内",
+            FitsTwoRows(w, 4, 80),
             string.Join(",", w.Entries.Select(e => ((UGridSlot?)e.Slot)?.Row)));
+        S.Check("G02b-heights", "不同等高行尺寸下三个入口不重叠，第三项底部不被截断",
+            new double[] { 48, 64, 72, 96, 120 }.All(h => FitsTwoRows(w, 4, h)));
+        S.Check("G02c-native", "原生四行不缩放、不移动",
+            w.NativeButtons.All(b => b.Scale.X == 1 && b.Scale.Y == 1 && b.Translation.Y == 0));
         S.Check("G03-labels", "三行依次为类型一、类型二、WK Access 手柄按键表",
             w.Entries.Select(Fixtures.LabelOf).SequenceEqual(Labels), string.Join(" | ", w.Entries.Select(Fixtures.LabelOf)));
         S.Check("G04-native", "四个原生行与控件仍在，未被改名或挤出",
@@ -309,6 +331,17 @@ internal static class Program
             w.View.Panel.Children.OfType<BUI_Button>().Count(b => Labels.Contains(Fixtures.LabelOf(b))) == 3);
         S.Check("G10-native-template-not-removed", "新建控件未移走原生模板与原生行",
             w.View.Template.Parent == w.View.Panel && w.NativeButtons.All(b => b.Parent == w.View.Panel));
+        w.View.Template.RemoveFromParent();
+        w.View.Rebuild();
+        S.Check("G11-detached-template", "旧固定行模板脱离容器，三项仍在真实手柄末行后",
+            w.View.Template.Parent == null && w.Entries.All(e => e.Parent == w.View.Panel && e.Visible)
+            && ReferenceEquals(w.Anchor.Navigate(EUINavigation.Down), w.Entries[0]));
+        var rows = w.View.Store.KeyConfigDataList.Value;
+        w.View.SetRows(new List<DSConfigData>());
+        S.Check("G12-no-rows", "等待原生行期间旧入口不可见且无法激活", w.Entries.All(e => !e.Visible));
+        w.View.SetRows(rows);
+        S.Check("G13-rows-ready", "原生行重新就绪后三项可达且未重复创建",
+            w.View.ChildViewList.Count == 3 && ReferenceEquals(w.Anchor.Navigate(EUINavigation.Down), w.Entries[0]));
     }
 
     static void FocusAndNavigationChecks()
@@ -685,9 +718,9 @@ internal static class Program
 
         // 原生行控制回收/重建，入口永久独立于原生行池。
         w.View.SetRows(new List<DSConfigData> { w.DeviceRow, w.TypeRow, w.Vibration });
-        S.Check("L01-recycle", "原生行减为3后仍恰好三入口且顺延到3/4/5行",
+        S.Check("L01-recycle", "原生行减为3后，三个入口紧随其后且只占两行",
             w.View.Panel.Children.OfType<BUI_Button>().Count(b => Labels.Contains(Fixtures.LabelOf(b))) == 3
-            && w.Entries.Select(e => ((UGridSlot)e.Slot!).Row).SequenceEqual(new[] { 3, 4, 5 }));
+            && FitsTwoRows(w, 3, 80));
         S.Eq("L02-recycled-anchor", "回收的原生末行（原对换控件复用为振动）向下进入新首入口",
             w.Anchor.Navigate(EUINavigation.Down)?.Address.ToString() ?? "", w.Entries[0].Address.ToString());
         S.Check("L03-recycled-anchor-back", "新末行内首入口向上回新原生末行", ReferenceEquals(w.Entries[0].Navigate(EUINavigation.Up), w.Anchor));
@@ -698,8 +731,8 @@ internal static class Program
 
         var extra = new DSConfigFixedItemData(102, "额外原生行", "甲", "乙");
         w.View.SetRows(new List<DSConfigData> { w.DeviceRow, w.TypeRow, extra, w.Vibration });
-        S.Check("L06-grow", "原生行增到4后入口回到4/5/6行且只三行，锚点换到新末行",
-            w.Entries.Select(e => ((UGridSlot)e.Slot!).Row).SequenceEqual(new[] { 4, 5, 6 })
+        S.Check("L06-grow", "原生行增到4后三个入口仍只占两行，锚点换到新末行",
+            FitsTwoRows(w, 4, 80)
             && w.View.Panel.Children.OfType<BUI_Button>().Count(b => Labels.Contains(Fixtures.LabelOf(b))) == 3
             && ReferenceEquals(w.Entries[0].Navigate(EUINavigation.Up), w.Anchor) && ReferenceEquals(w.Anchor, w.View.NativeRows[3].GetBUIButton()));
         w.View.SetRows(new List<DSConfigData> { w.Vibration, w.Swap, w.DeviceRow, w.TypeRow });

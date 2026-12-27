@@ -1,3 +1,6 @@
+#if !BASELINE_AUDIO
+using WaveOutEvent = WkAccess.A11y.LaneProbe;
+#endif
 using System.Reflection;
 using NAudio.Wave;
 using WkAccess.A11y;

@@ -50,7 +50,10 @@ public static partial class Program
         PlayerAttrMenu.IsOpen=false;
         old();
         Need(NavMenu.Events.Count==0,"旧长按定时器消费了新一轮");
-        Need(LongPress("Up"),"长按没有转交");
+        col.Up!(new(EKeys.Gamepad_DPad_Up));
+        Need(NavMenu.Events.Count==0,"属性菜单中已作废的长按在退出后补发了操作");
+        col.Down!(new(EKeys.Gamepad_DPad_Up));
+        Need(LongPress("Up"),"重新按下后长按没有转交");
         col.Up!(new(EKeys.Gamepad_DPad_Up));
         Press(col,EKeys.Gamepad_DPad_Up);
         Print("上键长按后松开，再短按="+string.Join(",",NavMenu.Events));

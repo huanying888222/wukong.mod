@@ -99,23 +99,6 @@ internal sealed class DescriptionBank
         return (NarrationAudio.Clip.LoadNarration(path), (int)((wav.Length + 47) / 48));
     }
 
-    // A user-initiated sample never joins the automatic scene lookup.
-    internal static Cue? LoadPreview(string folder)
-    {
-        var file = new FileInfo(Path.Combine(folder, "preview.tsv"));
-        if (!file.Exists) return null;
-        if (file.Length > 1024) throw new InvalidDataException("Oversized preview");
-        var lines = File.ReadAllLines(file.FullName);
-        if (lines.Length != 2 || lines[0] != "WKAD-PREVIEW1\t21393610\tzh-Hans")
-            throw new InvalidDataException("Unsupported preview");
-        var row = lines[1].Split('\t');
-        if (row.Length != 2) throw new InvalidDataException("Invalid preview");
-        CheckText(row[1]);
-        long bytes = 0;
-        var audio = ReadAudio(folder, row[0], ref bytes);
-        return new Cue("preview", 0, audio.Duration, audio.Duration, audio.Clip, row[1], row[0]);
-    }
-
     internal static DescriptionBank Load(string folder)
     {
         var bank = new DescriptionBank();

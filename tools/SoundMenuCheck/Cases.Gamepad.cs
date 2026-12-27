@@ -29,9 +29,9 @@ internal static partial class Program
         SettingsRegistry.TestInstall(group);
         SettingsMenu.Toggle(); Press("enter");
         var a = EKeys.Gamepad_FaceButton_Bottom;
-        Check("J03", "A 只试听一次，按住不重复", PadDown(a) && PadDown(a) && previews==1 && SoundMenuGamepadInput.OnKeyUp(a));
+        Check("J03", "旧口述试听行也不接管 A", !PadDown(a) && !PadDown(a) && previews==0 && !SoundMenuGamepadInput.OnKeyUp(a));
         Press("down");
-        Check("J04", "非试听行不接管 A，不触发导出", !PadDown(a) && previews==1 && !SoundMenuGamepadInput.OnKeyUp(a));
+        Check("J04", "非试听行不接管 A，不触发导出", !PadDown(a) && previews==0 && !SoundMenuGamepadInput.OnKeyUp(a));
         SettingsMenu.Stop();
         w = NewWorld();
         bool outsideKey = SoundMenuGamepadInput.OnKeyDown(EKeys.Gamepad_DPad_Down)

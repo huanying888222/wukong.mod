@@ -14,6 +14,10 @@ namespace UnrealEngine.Engine
 
     public class AActor : UObject
     {
+        public FVector Pos;
+        public int Reads;
+        public FVector GetActorLocation() { Reads++; return Pos; }
+        public FRotator GetControlRotation() => default;
         public bool IsDestroyed { get; set; }
         public bool Dead { get; set; }
         public bool IsEnemy { get; set; } = true;
@@ -231,6 +235,7 @@ namespace WkAccess.A11y.UE
         public static UWorld? World { get; set; }
         public static APawn? Pawn { get; set; }
         public static UWorld? GetWorld() => World;
+        public static APawn? GetPlayerController() => Pawn;
         public static APawn? GetControlledPawn() => Pawn;
     }
 }

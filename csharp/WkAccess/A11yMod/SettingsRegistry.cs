@@ -358,20 +358,9 @@ public static class SettingsRegistry
             new[] { "自然", "合成" },
             () => SpatialBeep.DodgeTone, SpatialBeep.SetDodgeTone);
         attackTone.PreviewAction = () => SpatialBeep.PlayDodgePreview();
-        // 攻击预警提示音音量（2026-10-13 用户需求，计划 docs\攻击预警提示音-实施计划.md）：
-        // 换 1224.wav 音色时配的一条 0~100 音量条。**默认 50，不是扫描音那几档的 100**：用户听完
-        // 四档增益对比后定「加15分贝的那个，且在设置菜单里是50的档位」——50 档就是他听着正好的响度
-        // （实得 +15.00 dB），嫌小可以往上拧到 100（+21.02 dB），0 档彻底静音（一声不出，也不占通道）。
-        // 播放走的是**和三类扫描音同一条共享声道**（SpatialBeep.PlayDodge；中途开过第四条独立声道，
-        // 2026-10-13 用户当天拍板撤掉——"扫描与它互相掐"就是他要的老样子）。
-        // ★ **本条是故意插队的**。此前两轮定过"新条目一律加末尾、不许插队，盲人靠第几条记路径"
-        //   （见下面「战斗追踪」与「路标声呐」两处注释里那句一模一样的话）。2026-10-13 用户明确要求
-        //   "紧贴在「攻击预警提示音」下面"，所以**破例一次**，序号整体后移一位。
-        //   【2026-12-05 更新】上一行又插了「攻击预警提示音效」，于是本条从第 9 变成**第 10**
-        //   （伤害播报 11、环境生物扫描 12、战斗追踪 13、跟随锁定 14）；位置仍在音色下面，顺序没变。
-        //   下一个改这个菜单的人：别把这条挪到末尾（那等于又把序号打乱一次），也别拿"不许插队"来纠正它。
+        // 注册时保持在攻击预警音色下方。声音菜单沿用此项，旧配置优先。
         Int(battle, "battle.attackAlertVolume", "攻击预警提示音音量",
-            50, 0, 100, 1, "%",
+            SpatialBeep.DefaultDodgeVolume, 0, 100, 1, "%",
             () => SpatialBeep.DodgeVolume, v => SpatialBeep.SetDodgeVolume(v));
         // 2026-12-13（v1.5.0）：默认值跟着用户实机那套走 —— 他 WkConfig.json 里 `battle.damageSpeech`
         // 是 false（伤害播报太吵，自己关了），这里默认值跟着改成 false。模块字段
@@ -472,13 +461,13 @@ public static class SettingsRegistry
         // 三类扫描音量（2026-09-23 M2，计划 §5.3）：乘在已有的距离衰减之上，三类互不影响；
         // 调到 0 = 该类彻底静音（其余两类照旧）。
         Int(nav, "nav.scanVolEnemy", "扫怪音量",
-            100, 0, 100, 1, "%",
+            50, 0, 100, 1, "%",
             () => SpatialBeep.ScanVolumeEnemy, v => SpatialBeep.SetScanVolume(ScanKind.Enemy, v));
         Int(nav, "nav.scanVolBuilding", "扫建筑音量",
-            100, 0, 100, 1, "%",
+            50, 0, 100, 1, "%",
             () => SpatialBeep.ScanVolumeBuilding, v => SpatialBeep.SetScanVolume(ScanKind.Building, v));
         Int(nav, "nav.scanVolInteract", "扫交互物音量",
-            100, 0, 100, 1, "%",
+            50, 0, 100, 1, "%",
             () => SpatialBeep.ScanVolumeInteract, v => SpatialBeep.SetScanVolume(ScanKind.Interact, v));
 
         // 路标声呐（2026-10-09 用户需求，设计与逐条口径见 docs/路标声呐-实施计划.md）：

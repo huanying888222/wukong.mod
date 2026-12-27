@@ -7,11 +7,11 @@ $tool = $PSScriptRoot
 $root = (Resolve-Path (Join-Path $tool '..\..')).Path
 $pack = Join-Path $root 'assets\wkad-zh-Hans'
 $stage = Join-Path $tool 'out\stage'
-if (!(Test-Path -LiteralPath (Join-Path $stage 'descriptions\preview.tsv'))) { throw 'Run run.bat successfully once first to stage descriptions.' }
+if (!(Test-Path -LiteralPath (Join-Path $stage 'descriptions\chapters.tsv'))) { throw 'Run run.bat successfully once first to stage descriptions.' }
 $runId = [Guid]::NewGuid().ToString('N').Substring(0,8)
 $runs = Join-Path $root "_fault_runs\$runId"
 $evidence = Join-Path $tool "out\faults\$runId" 
-$prodRelative = @('A11y\NarrationAudio.cs','A11y\NarrationClock.cs','A11y\NarrationLog.cs','A11y\DescriptionBank.cs','A11y\ChapterDescriptions.cs','A11y\ChapterGaps.cs','BM\UI\NarrationStory.cs','BM\UI\AudioDescriptionHandler.cs','BM\UI\AudioDescriptionChapters.cs','A11yMod\NarrationSettings.cs','BM\Locale\SubtitleStrings.resx','BM\UI\StoryMediaSignals.cs','BM\UI\NarrationStoryWiring.cs','BM\UI\NarrationFeedback.cs','BM\UI\NarrationFeedbackArchive.cs','A11yMod\NarrationFeedbackBridge.cs','A11yMod\CaptionSettings.cs','A11yMod\NarrationFeedbackSettings.cs')
+$prodRelative = @('A11y\ResidentAudio.cs','A11y\StorySounds.cs','BM\UI\AudioDescriptionDialogue.cs','A11yMod\BindingPrompts.cs','A11y\NarrationAudio.cs','A11y\NarrationClock.cs','A11y\NarrationLog.cs','A11y\DescriptionBank.cs','A11y\ChapterDescriptions.cs','A11y\ChapterGaps.cs','BM\UI\NarrationStory.cs','BM\UI\AudioDescriptionHandler.cs','BM\UI\AudioDescriptionChapters.cs','A11yMod\NarrationSettings.cs','BM\Locale\SubtitleStrings.resx','BM\UI\StoryMediaSignals.cs','BM\UI\NarrationStoryWiring.cs','BM\UI\NarrationFeedback.cs','BM\UI\NarrationFeedbackArchive.cs','A11yMod\NarrationFeedbackBridge.cs','A11yMod\CaptionSettings.cs','A11yMod\NarrationFeedbackSettings.cs')
 function Assert-Inside([string]$path, [string]$parent) {
     $full = [IO.Path]::GetFullPath($path)
     $base = [IO.Path]::GetFullPath($parent).TrimEnd('\') + '\'
@@ -24,6 +24,8 @@ foreach ($rel in $prodRelative) { $before[$rel] = (Get-FileHash -LiteralPath (Jo
 $before.GetEnumerator() | Sort-Object Name | ForEach-Object { "$($_.Value)  $($_.Name)" } | Set-Content -LiteralPath (Join-Path $evidence 'source-hashes-before.txt') -Encoding utf8
 
 $faults = @(
+    [pscustomobject]@{ Id='F08'; Name='跳过残音'; Target='M01'; Kind='source'; File='BM\UI\AudioDescriptionHandler.cs'; Old='if (!shot.Closing) { EndShot(); return; }'; New='if (!shot.Closing) { StopOpening(); return; }'; Detail='普通镜头跳过只停检查，不清正在播放的旁白' },
+    [pscustomobject]@{ Id='F09'; Name='隐去字幕后与角色抢话'; Target='M02'; Kind='source'; File='BM\UI\AudioDescriptionDialogue.cs'; Old='            ClearVoice();'; New='            // omitted'; Detail='有效角色标记不清旁白' },
     [pscustomobject]@{ Id='F01'; Name='删除一份输出'; Target='A07'; Kind='pack-delete'; File='A11y\AudioDescriptionHandler.cs'; Old=''; New=''; Detail='临时素材副本删除一份被引用的 WAV：809d7c2a...wav' },
     [pscustomobject]@{ Id='F02'; Name='篡改录音'; Target='A08'; Kind='pack-tamper'; File='A11y\AudioDescriptionHandler.cs'; Old=''; New=''; Detail='临时素材副本翻转同一份 WAV 最后一个字节，文件名不变' },
     [pscustomobject]@{ Id='F03'; Name='错时补播'; Target='B08'; Kind='source'; File='BM\UI\AudioDescriptionHandler.cs'; Old='int deadline = line.Start + 2 * OpeningInterval;'; New='int deadline = int.MaxValue;'; Detail='去掉开场句的批准时限' },

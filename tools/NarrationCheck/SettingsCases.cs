@@ -12,15 +12,15 @@ internal static class SettingsCases
 
     internal static void Run()
     {
-        Program.Case("D01", "F3本组三条稳定键顺序/名称/默认值/值文本正确，不含反馈或导出", () =>
+        Program.Case("D01", "F3本组两条稳定键顺序/名称/默认值/值文本正确，不含反馈或导出", () =>
         {
             Harness.Apply();
             var g = Register();
-            Check.Sequence(new[] { "audio.description", "audio.description.narration", "audio.description.preview" }, g.Items.Select(i => i.Key), "三条稳定键与相对顺序");
-            Check.Sequence(new[] { "剧情口述影像", "口述影像旁白开关", "试听口述影像，按确认播放" }, g.Items.Select(i => i.Name), "三条中文名");
+            Check.Sequence(new[] { "audio.description", "audio.description.narration" }, g.Items.Select(i => i.Key), "两条稳定键与相对顺序");
+            Check.Sequence(new[] { "剧情口述影像", "口述影像旁白开关" }, g.Items.Select(i => i.Name), "两条中文名");
             Check.Equal(SettingKind.Bool, g.Items[0].Kind, "画面口述是独立开关");
             Check.Equal(SettingKind.Bool, g.Items[1].Kind, "旁白是独立开关");
-            Check.Equal(SettingKind.Action, g.Items[2].Kind, "试听是动作");
+            Check.True(g.Items.All(i => i.RunAction == null), "不注册试听动作");
             Check.Equal(true, g.Items[0].ReadBool!(), "画面口述默认开启");
             Check.Equal(true, g.Items[1].ReadBool!(), "中文旁白默认开启");
             Check.Equal("开启，播放配音", g.Items[1].OnText, "旁白开启值文案");
@@ -53,44 +53,29 @@ internal static class SettingsCases
             Check.Equal(true, rebuilt.Items[0].ReadBool!() && rebuilt.Items[1].ReadBool!(), "缺配置时默认开启");
         });
 
-        Program.Case("D03", "F3试听：按动作走配套样例，不占其他声道；停止后清声部，再试听可重播", () =>
+        Program.Case("D03", "F3 浏览两个开关不播放旁白样本", () =>
         {
             Harness.Apply();
             var g = Register();
-            A11yTolk.Suppressed = true; // F3打开时全局静音闸开启，试听照样应响
-            var preview = DescriptionBank.LoadPreview(Program.Pack)!;
-            g.Items[2].RunAction!();
-            Check.Equal(1, Harness.Devices.Count, "首次试听懒建专用设备");
-            Check.True(NarrationAudio.IsPlaying, "试听活跃");
-            Check.Equal(0, A11yTolk.Spoken.Count, "旁白开启试听不走读屏");
-            var got = Harness.DrainCurrent();
-            Check.True(Math.Abs(got.Peak - preview.Clip.Peak) < 1e-6 && got.Peak > 0, "试听实际输出即配套样例预览录音");
-            int cmp = Math.Min(512, preview.Clip.Samples.Length);
-            for (int i = 0; i < cmp; i++) Check.Equal(preview.Clip.Samples[i], got.Samples[i], "试听样本保真 " + i);
-            AudioDescriptionHandler.StopPreview();
-            Check.True(!NarrationAudio.IsPlaying, "停止试听清声部");
-            Check.Equal(1, Harness.Devices.Count, "停试听不重建/不误占其他设备");
-            g.Items[2].RunAction!();
-            Check.True(NarrationAudio.IsPlaying, "再次回车可重听同一样例");
-            Check.Equal(1, Harness.Devices.Count, "复用本路设备");
-            AudioDescriptionHandler.StopPreview();
-            Check.True(!NarrationAudio.IsPlaying, "再次停止");
+            A11yTolk.Suppressed = true;
+            foreach (var item in g.Items) _ = item.ValueProvider!();
+            Check.Equal(1, Harness.Devices.Count, "仅保留共享设备：浏览菜单不打开旁白音频设备");
+            Check.True(!NarrationAudio.IsPlaying && Harness.LastDevice.PeakOfFrames(512) == 0, "共享设备静音");
+            Check.True(!NarrationAudio.IsPlaying, "没有试听声部");
+            Check.Equal(0, A11yTolk.Spoken.Count, "无额外读屏");
         });
 
-        Program.Case("D04", "关闭旁白时试听改用现有读屏读对应正文；禁用口述时给说明而不播音频", () =>
+        Program.Case("D04", "关闭旁白再切换口述开关不会触发文字试听", () =>
         {
             Harness.Apply();
             var g = Register();
             g.Items[1].ApplyBool!(false);
-            g.Items[2].RunAction!();
-            Check.Equal(0, Harness.Devices.Count, "旁白关试听不启动本地音频设备");
-            Check.Sequence(new[] { DescriptionBank.LoadPreview(Program.Pack)!.Text }, A11yTolk.Spoken.Select(s => s.Text), "试听文本来自preview.tsv的同一行");
-            Check.True(A11yTolk.Spoken[0].Interrupt && A11yTolk.Spoken[0].BypassSuppress && A11yTolk.Spoken[0].BypassBannerHold, "只切试听一句且走临时旁路");
-            A11yTolk.Spoken.Clear();
             g.Items[0].ApplyBool!(false);
-            g.Items[2].RunAction!();
-            Check.Sequence(new[] { "请先开启剧情口述影像" }, A11yTolk.Spoken.Select(s => s.Text), "禁用试听提示");
-            Check.Equal(0, Harness.Devices.Count, "禁用试听不触发音频");
+            g.Items[0].ApplyBool!(true);
+            Check.True(g.Items.All(i => i.Kind == SettingKind.Bool && i.RunAction == null), "只有两个开关");
+            Check.Equal(0, A11yTolk.Spoken.Count, "不附加朗读样本");
+            Check.Equal(1, Harness.Devices.Count, "仅保留共享设备：不创建音频设备");
+            Check.True(!NarrationAudio.IsPlaying && Harness.LastDevice.PeakOfFrames(512) == 0, "共享设备静音");
         });
 
         Program.Case("D05", "录音中切到文字：已播句不重播，后续句改由读屏；关旁白即清当前声部", () =>
@@ -116,39 +101,34 @@ internal static class SettingsCases
             Check.Equal(1, A11yTolk.Spoken.Count, "模式切换后既有句游标保持");
         });
 
-        Program.Case("D06", "未安装素材：五表加载安全返回不可用，菜单明说未安装，试听不抛异常", () =>
+        Program.Case("D06", "未安装素材：菜单明说未安装且不创建设备", () =>
         {
             string lab = Lab("missing");
             Harness.ModRoot = lab;
             Harness.ApplyRaw();
-            Check.True(!AudioDescriptionHandler.Available && !AudioDescriptionHandler.CanPreview && !AudioDescriptionHandler.Failed, "空目录安全判为未安装");
+            Check.True(!AudioDescriptionHandler.Available && !AudioDescriptionHandler.Failed, "空目录安全判为未安装");
             var g = Register();
             Check.Equal("尚未安装口述影像素材", g.Items[0].ValueProvider!(), "状态明说尚未安装");
-            g.Items[2].RunAction!();
-            Check.Sequence(new[] { "尚未安装口述影像素材" }, A11yTolk.Spoken.Select(s => s.Text), "试听缺素材不抛错");
-            Check.Equal(0, Harness.Devices.Count, "缺素材不创建音频设备");
+            Check.Equal("尚未安装口述影像素材", g.Items[0].VetoSetBool!(true), "缺素材不允许假开启");
+            Check.Equal(1, Harness.Devices.Count, "仅保留共享设备：缺素材不创建音频设备");
+            Check.True(!NarrationAudio.IsPlaying && Harness.LastDevice.PeakOfFrames(512) == 0, "共享设备静音");
             Check.Equal(0, GameFrameTick.Entries.Count, "缺素材不登记任务");
         });
 
-        Program.Case("D07", "损坏的试听录音被哈希/格式校验拒绝并标记失败，不拿坏声硬播", () =>
+        Program.Case("D07", "升级残留的损坏试听索引不会触发加载或改变菜单状态", () =>
         {
             string lab = Lab("bad-preview");
             string dir = Path.Combine(lab, "descriptions");
             Directory.CreateDirectory(dir);
-            File.Copy(Path.Combine(Program.Pack, "preview.tsv"), Path.Combine(dir, "preview.tsv"));
-            string hash = CatalogCases.Lines("preview.tsv")[0].Split('\t')[0];
-            byte[] bytes = File.ReadAllBytes(Path.Combine(Program.Pack, hash + ".wav"));
-            bytes[^1] ^= 0x5a;
-            File.WriteAllBytes(Path.Combine(dir, hash + ".wav"), bytes);
+            File.WriteAllText(Path.Combine(dir, "preview.tsv"), "broken");
             Harness.ModRoot = lab;
             Harness.ApplyRaw();
-            Check.True(AudioDescriptionHandler.Failed && !AudioDescriptionHandler.CanPreview, "损坏样本被拒绝并标记Failed");
+            Check.True(!AudioDescriptionHandler.Failed && !AudioDescriptionHandler.Available, "旧试听文件不影响正式素材状态");
             var g = Register();
-            Check.Equal("口述影像加载失败", g.Items[0].ValueProvider!(), "失败状态对玩家可见");
-            g.Items[2].RunAction!();
-            Check.Sequence(new[] { "口述影像加载失败" }, A11yTolk.Spoken.Select(s => s.Text), "试听失败有清晰说明");
-            Check.True(A11yLog.Warnings.Any(w => w.Contains("description:preview", StringComparison.Ordinal)), "只留限频警告不崩");
-            Check.Equal(0, Harness.Devices.Count, "坏样本不进入播放设备");
+            Check.Equal("尚未安装口述影像素材", g.Items[0].ValueProvider!(), "只检查正式素材");
+            Check.True(!A11yLog.Warnings.Any(w => w.Contains("description:preview", StringComparison.Ordinal)), "不解析旧索引");
+            Check.Equal(1, Harness.Devices.Count, "仅保留共享设备：不播放");
+            Check.True(!NarrationAudio.IsPlaying && Harness.LastDevice.PeakOfFrames(512) == 0, "共享设备静音");
         });
 
         Program.Case("D08", "自动句录音被篡改：后台解码失败关闭本轮、记故障、撤销任务，绝不播坏WAV", () =>
@@ -173,7 +153,8 @@ internal static class SettingsCases
             Check.True(AudioDescriptionHandler.Failed, "坏录音触发失败态");
             Check.Equal(0, GameFrameTick.Entries.Count, "失败关闭片段并撤销任务");
             Check.Equal(0, A11yTolk.Spoken.Count, "坏录音既不播放也不假装读一句");
-            Check.Equal(0, Harness.Devices.Count, "坏录音到不了输出设备");
+            Check.Equal(1, Harness.Devices.Count, "仅保留共享设备：坏录音到不了输出设备");
+            Check.True(!NarrationAudio.IsPlaying && Harness.LastDevice.PeakOfFrames(512) == 0, "共享设备静音");
             Check.True(A11yLog.Warnings.Any(w => w.Contains("description:chapter-position", StringComparison.Ordinal)), "记稳定故障");
         });
 
@@ -194,19 +175,25 @@ internal static class SettingsCases
             Harness.Advance(300);
             Check.True(AudioDescriptionHandler.Failed, "缺录音触发失败态");
             Check.Equal(0, GameFrameTick.Entries.Count, "缺失失败后无检查任务");
-            Check.Equal(0, Harness.Devices.Count, "缺录音不建输出设备");
+            Check.Equal(1, Harness.Devices.Count, "仅保留共享设备：缺录音不建输出设备");
+            Check.True(!NarrationAudio.IsPlaying && Harness.LastDevice.PeakOfFrames(512) == 0, "共享设备静音");
             Check.Equal(0, A11yTolk.Spoken.Count, "不拿文件名或猜测文字代替");
         });
 
         Program.Case("D10", "音频设备初始化抛错：只影响本句并替补提示，释放坏设备；下一句可重新打开", () =>
         {
             Harness.Apply();
-            Harness.ConfigureNextDevice = p => p.ThrowInit = true;
+            Harness.Devices.Clear();
+            ResidentAudio.Start(_ => {
+                if (Harness.Devices.Count < 2) Harness.ConfigureNextDevice = p => p.ThrowInit = true;
+                return Harness.CreateDevice();
+            });
             var m = OpeningCases.Opening();
             m.Move(EMoviePlayState.StartSequencePlaying);
             Harness.Advance(0);
             OpeningCases.TickTo(m, 0.3); OpeningCases.TickTo(m, 0.6); OpeningCases.TickTo(m, 0.9);
-            Check.Equal(1, Harness.Devices.Count, "只创建过一个失败设备");
+            Check.Equal(2, Harness.Devices.Count, "主设备和兼容设备均失败，退避期间没有再次尝试");
+            Check.True(Harness.Devices.All(d => d.Events.SequenceEqual(new[] { "init", "stop", "dispose" })), "两次失败均完整释放");
             var bad = Harness.Devices[0];
             Check.True(bad.Events.Contains("init") && bad.Events.Contains("stop") && bad.Events.Contains("dispose") && !bad.Events.Contains("play"), "初始化失败后停止并释放，不假装播放");
             Check.True(!NarrationAudio.IsPlaying, "失败不占声部");
@@ -214,7 +201,7 @@ internal static class SettingsCases
             A11yTolk.Spoken.Clear();
             foreach (int t in new[] { 1200, 1500, 1800, 2100, 2400, 2700, 3000, 3300, 3600, 3900, 4200, 4500 })
                 OpeningCases.TickTo(m, t / 1000.0);
-            Check.True(Harness.Devices.Count == 2, "超过重试窗口下一句重新建输出");
+            Check.True(Harness.Devices.Count == 3, "超过重试窗口下一句重新建输出");
             Check.True(NarrationAudio.IsPlaying, "下一句正常进入新设备");
             Check.Equal(0, A11yTolk.Spoken.Count, "新一句走录音不再重复报错");
         });
@@ -222,7 +209,7 @@ internal static class SettingsCases
         Program.Case("D11", "设备Stop/Dispose自身抛错也被隔离，卸载仍清声部/空引用且可重入Stop", () =>
         {
             Harness.Apply();
-            Harness.ConfigureNextDevice = p => { p.ThrowStop = true; p.ThrowDispose = true; };
+            Harness.LastDevice.ThrowStop = Harness.LastDevice.ThrowDispose = true;
             var m = OpeningCases.Opening();
             m.Move(EMoviePlayState.StartSequencePlaying);
             Harness.Advance(0);
@@ -230,14 +217,16 @@ internal static class SettingsCases
             var d = Harness.LastDevice;
             Check.True(NarrationAudio.IsPlaying, "坏设备先成功发声");
             AudioDescriptionHandler.Stop();
+            ResidentAudio.Stop();
             Check.True(!NarrationAudio.IsPlaying, "Stop抛错也先清本路声部");
             Check.True(d.Events.Contains("stop") && d.Events.Contains("dispose"), "仍尝试停止与释放");
             int events = d.Events.Count;
             AudioDescriptionHandler.Stop();
+            ResidentAudio.Stop();
             Check.Equal(events, d.Events.Count, "重复Stop幂等不再触碰旧设备");
             Check.Equal(0, GameFrameTick.Entries.Count, "无残留任务");
-            Check.True(A11yLog.Warnings.Any(w => w.Contains("narration:stop", StringComparison.Ordinal)) &&
-                A11yLog.Warnings.Any(w => w.Contains("narration:dispose", StringComparison.Ordinal)), "两类释放错误分别限频记录");
+            Check.True(A11yLog.Warnings.Any(w => w.Contains("audio:stop", StringComparison.Ordinal)) &&
+                A11yLog.Warnings.Any(w => w.Contains("audio:dispose", StringComparison.Ordinal)), "两类释放错误分别限频记录");
         });
     }
 

@@ -20,7 +20,7 @@ if variant == "V01":
         if (t == null)
         {
             A11yLog.Info($"[NavMenu] {tk} 传送：一个锁都没有");
-            Speak($"没有锁定的目标，先按{KeyTable.KeyTextOf("kb.world.lock")}锁定");
+            Speak(BindingPrompts.NoLockForTeleport());
             return;
         }
 '''
@@ -46,7 +46,7 @@ if variant == "V01":
         if (t == null)
         {
             A11yLog.Info($"[NavMenu] {tk} 传送：一个锁都没有");
-            Speak($"没有锁定的目标，先按{KeyTable.KeyTextOf("kb.world.lock")}锁定");
+            Speak(BindingPrompts.NoLockForTeleport());
             return;
         }
 '''
@@ -54,7 +54,7 @@ if variant == "V01":
 
 elif variant == "V02":
     # 改用浏览项：身份核对仍通过，但最后算落点/朝向时替换成 EnvironmentScanner 最新浏览目标。
-    old = '''            Func<bool, string?> validate = beforeMove =>
+    old = '''            return TeleportHelper.ExecuteScanTeleport(pending, token, pawn, stand, facing, before)
 '''
     new = '''            // FAULT V02: 改用当前浏览目标作为落点对象，而不是装锁时记下的实体。
             var latestBrowse = EnvironmentScanner.LastSpokenInteract;
@@ -68,7 +68,7 @@ elif variant == "V02":
                 actor = latestBrowse.Actor;
             }
 
-            Func<bool, string?> validate = beforeMove =>
+            return TeleportHelper.ExecuteScanTeleport(pending, token, pawn, stand, facing, before)
 '''
     edit("BM/Navigation/ScanTeleport.cs", old, new)
 
@@ -145,21 +145,10 @@ elif variant == "V06":
 
 elif variant == "V07":
     # 失败自动补传：首次未站稳后，在报失败前无视结果再向目标试搬一次。
-    old = '''            if (!move.Arrived)
-            {
-                CompleteFailure(s, TeleportResult.Failed,
-                    $"移动后未站稳（已回原位={move.RolledBack}）");
-                return;
-            }
+    old = '''            if (ScanTeleportLanding.ClearStanding(pawn, before) && IsCurrent(operation)
 '''
-    new = '''            if (!move.Arrived)
-            {
-                // FAULT V07: 首次未站稳后又向目标自动补传一次（协作版只允许回原位）。
-                DoScanMove(run);
-                CompleteFailure(s, TeleportResult.Failed,
-                    $"移动后未站稳（已回原位={move.RolledBack}）");
-                return;
-            }
+    new = '''            b1.BGUFuncLibActorTransformCS.BGUSetActorLocation(pawn, stand, false, true, false, true);
+            if (ScanTeleportLanding.ClearStanding(pawn, before) && IsCurrent(operation)
 '''
     edit("BM/Navigation/TeleportHelper.Scan.cs", old, new)
 
@@ -176,6 +165,11 @@ elif variant == "V08":
     }
 '''
     edit("BM/Navigation/NavMenu.ScanTeleport.cs", old, new)
+
+elif variant == "V09":
+    old = '        TeleportPreloader.Abort("扫描直传取代旧传送");'
+    new = old + '\n        TeleportPreloader.Arm(token.Name, stand.X, stand.Y, stand.Z);'
+    edit("BM/Navigation/TeleportHelper.Scan.cs", old, new)
 
 else:
     raise SystemExit("unknown variant " + variant)

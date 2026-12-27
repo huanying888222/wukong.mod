@@ -67,6 +67,9 @@ internal static class Program
 #if BASELINE_AUDIO
             TimingCases.RunAll();
 #else
+            if (!WkAccess.A11y.V186.SpatialBeep.TryInit(DataDir) ||
+                !WkAccess.A11y.V186.SpatialBeep.TryLoadMarkerSample(Path.Combine(Root, "csharp", "WkAccess", "lubiao.wav")))
+                throw new InvalidDataException("v1.8.6 参照样本加载失败");
             AudioCases.RunAll();
             TimingCases.RunAll();
             if (Selection == null && Results.All(r => r.Passed)) Artifacts.Generate();
@@ -220,11 +223,16 @@ internal static class Prod
 
     public static float[][][] Hrirs => Field<float[][][]>("_hrirs");
     public static float[] MarkerSample => Field<float[]>("_sampleMarker");
+#if BASELINE_AUDIO
     public static WaveOutEvent MarkerPlayer => Field<WaveOutEvent>("_markerPlayer");
     public static WaveOutEvent BeaconPlayer => Field<WaveOutEvent>("_beaconPlayer");
     public static WaveOutEvent SharedPlayer => Field<WaveOutEvent>("_player");
-    public static MarkerDirectionVoice? CurrentVoice => FieldOrNull<MarkerDirectionVoice>("_markerProvider");
-    public static MarkerDirectionBank? CurrentBank => FieldOrNull<MarkerDirectionBank>("_markerDirectionBank");
+#else
+    public static LaneProbe MarkerPlayer = new(AudioLane.TargetSonar);
+    public static LaneProbe BeaconPlayer = new(AudioLane.RouteSonar);
+    public static LaneProbe SharedPlayer = new(AudioLane.Scan);
+#endif
+    public static SpatialPingProvider? CurrentVoice => FieldOrNull<SpatialPingProvider>("_markerProvider");
 }
 
 internal static class AudioHarness
@@ -237,14 +245,22 @@ internal static class AudioHarness
     {
         SpatialBeep.SetMarkerVolume(100);
         SpatialBeep.StopMarkerDedicated();
+#if BASELINE_AUDIO
         foreach (var device in WaveOutEvent.Instances) device.ResetForTest();
+#else
+        ResidentAudio.Start(_ => new ProbeOutput());
+        Prod.MarkerPlayer = new LaneProbe(AudioLane.TargetSonar);
+#endif
     }
 
-    public static MarkerDirectionVoice Play(double az, double dist, int volume = 100)
+    public static SpatialPingProvider Play(double az, double dist, int volume = 100)
     {
         SpatialBeep.SetMarkerVolume(volume);
         bool started = SpatialBeep.PlayMarkerDedicated(az, dist);
         Program.Require(started, "PLAY_RETURN_TRUE", $"PlayMarkerDedicated({az},{dist}) 返回 false");
+#if !BASELINE_AUDIO
+        Prod.MarkerPlayer.Observe();
+#endif
         var voice = Prod.CurrentVoice;
         Program.Require(voice != null, "PLAYER_VOICE_PRESENT", "_markerProvider 未指向新 voice");
         return voice!;
@@ -342,78 +358,4 @@ internal static class AudioHarness
         return clamped * scale;
     }
 
-    public static double DirectionIndex(double azimuthDeg)
-    {
-        double n = azimuthDeg % 360.0;
-        if (n < 0) n += 360.0;
-        return n / 5.0;
-    }
-
-    public static float[][] InterpolatedHrir(double azimuthDeg)
-    {
-        double d = DirectionIndex(azimuthDeg);
-        int lower = (int)d;
-        double fraction = d - lower;
-        int upper = (lower + 1) % 72;
-        var hrirs = Prod.Hrirs;
-        var result = new float[2][];
-        for (int ear = 0; ear < 2; ear++)
-        {
-            result[ear] = new float[512];
-            for (int k = 0; k < 512; k++)
-                result[ear][k] = (float)(hrirs[lower][ear][k] * (1 - fraction) + hrirs[upper][ear][k] * fraction);
-        }
-        return result;
-    }
-
-    /// <summary>独立时域直接卷积，只在测试里作对照；不使用被测 FFT/overlap-save 代码。</summary>
-    public static float[][] DirectConvolve(float[] mono, double azimuthDeg, double dist, double gainScale, int frames)
-    {
-        var h = InterpolatedHrir(azimuthDeg);
-        double gain = Gain(dist, gainScale);
-        var l = new float[frames * 2];
-        var r = new float[frames * 2];
-        for (int n = 0; n < frames; n++)
-        {
-            double sl = 0, sr = 0;
-            int maxK = Math.Min(511, n);
-            for (int k = 0; k <= maxK; k++)
-            {
-                double x = mono[n - k];
-                sl += x * h[0][k];
-                sr += x * h[1][k];
-            }
-            l[n * 2] = (float)(sl * gain);
-            l[n * 2 + 1] = (float)(sr * gain);
-            r[n * 2] = (float)(sl * gain);
-            r[n * 2 + 1] = (float)(sr * gain);
-        }
-        return new[] { l, r };
-    }
-
-    public static float[] StereoFromDirect(float[][] direct)
-    {
-        int frames = direct[0].Length / 2;
-        var result = new float[frames * 2];
-        for (int i = 0; i < frames; i++)
-        {
-            result[i * 2] = direct[0][i * 2];
-            result[i * 2 + 1] = direct[1][i * 2 + 1];
-        }
-        return result;
-    }
-
-    public static double MaxAbsDiff(float[] a, float[][] direct)
-    {
-        int frames = Math.Min(a.Length / 2, direct[0].Length / 2);
-        double max = 0;
-        for (int i = 0; i < frames; i++)
-        {
-            double dl = Math.Abs(a[i * 2] - direct[0][i * 2]);
-            double dr = Math.Abs(a[i * 2 + 1] - direct[1][i * 2 + 1]);
-            if (dl > max) max = dl;
-            if (dr > max) max = dr;
-        }
-        return max;
-    }
 }

@@ -14,7 +14,7 @@ internal static class JointCases
                 CaptionSettings.Register(g);
                 NarrationSettings.Register(g);
                 NarrationFeedbackSettings.Register(g);
-                Check.Sequence(new[]{"speech.subtitles","audio.description","audio.description.narration","audio.description.preview","audio.description.feedback","audio.description.export"},g.Items.Select(x=>x.Key),"six options");
+                Check.Sequence(new[]{"speech.subtitles","audio.description","audio.description.narration","audio.description.feedback","audio.description.export"},g.Items.Select(x=>x.Key),"five options");
                 g.Items[0].ApplyBool!(false);
                 g.Items[2].ApplyBool!(false);
                 NarrationFeedback.Start(temp);
@@ -25,8 +25,8 @@ internal static class JointCases
                 Harness.Apply();
                 StoryMediaSignals.NotifyStoryBoundary(10101201,1,true);
                 Check.True(!AudioDescriptionHandler.HasFeedback && !Directory.Exists(Path.Combine(temp,"descriptions")),"opt-in only");
-                Check.True(g.Items[4].VetoSetBool!(true)==null,"enable");
-                g.Items[4].ApplyBool!(true);
+                Check.True(g.Items[3].VetoSetBool!(true)==null,"enable");
+                g.Items[3].ApplyBool!(true);
                 Check.True(AudioDescriptionHandler.HasFeedback,"subscribed");
                 var r=ChapterCases.Row("chapters.tsv","start",10101201);
                 var m=ChapterCases.FixedMovie(10101201,r[2],int.Parse(r[3]));
@@ -39,7 +39,7 @@ internal static class JointCases
                 StoryMediaSignals.NotifyClosed(10101201,1);
                 Check.Equal(busy?0:1,A11yTolk.Spoken.Count,"dialogue");
                 Check.True(NarrationFeedback.Enabled,"still enabled: "+string.Join(" ",A11yLog.Warnings));
-                g.Items[4].ApplyBool!(false);
+                g.Items[3].ApplyBool!(false);
                 Check.True(!AudioDescriptionHandler.HasFeedback,"unsubscribe");
                 StoryMediaSignals.NotifyStoryBoundary(10101201,2,true);
                 var folder=Path.Combine(temp,"descriptions");

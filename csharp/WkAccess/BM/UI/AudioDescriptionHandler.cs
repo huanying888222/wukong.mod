@@ -40,8 +40,6 @@ internal static partial class AudioDescriptionHandler
     }
 
     private static DescriptionBank _bank = new();
-    private static DescriptionBank.Cue? _sample;
-    private static bool _previewing;
     private static int _generation;
     private static readonly System.Resources.ResourceManager Strings =
         new("WkAccess.BM.Locale.SubtitleStrings", typeof(AudioDescriptionHandler).Assembly);
@@ -59,7 +57,6 @@ internal static partial class AudioDescriptionHandler
 
     internal static bool Enabled { get; private set; } = true;
     internal static bool NarrationEnabled { get; private set; } = true;
-    internal static bool CanPreview => _sample != null;
     internal static bool MissingText => _bank.VoiceOnly && !NarrationEnabled;
     internal static bool OpeningTrial => _bank.Opening.Count > 0;
     internal static bool TwoShotTrial => _bank.Continuation.Count > 0;
@@ -108,24 +105,6 @@ internal static partial class AudioDescriptionHandler
         Cancel();
     }
 
-    internal static void StopPreview()
-    {
-        if (_previewing) Cancel();
-    }
-
-    internal static void Preview()
-    {
-        if (!GameWindow.IsForeground()) return;
-        if (!Enabled || _sample == null)
-        {
-            string key = !Enabled ? "Disabled" : Failed ? "Failed" : "Missing";
-            A11yTolk.Speak(Strings.GetString(key)!, interrupt: true, bypassSuppress: true);
-            return;
-        }
-        Cancel();
-        Output(_sample, preview: true);
-    }
-
     internal static void Apply(Harmony harmony, string modDir)
     {
         Stop();
@@ -133,32 +112,27 @@ internal static partial class AudioDescriptionHandler
         try
         {
             string folder = Path.Combine(modDir, "descriptions");
-            try { _sample = DescriptionBank.LoadPreview(folder); }
-            catch (Exception ex) { Failed = true; NarrationLog.WarningLimited("description:preview", ex); }
             _bank = DescriptionBank.Load(folder);
             _chapters = ChapterDescriptions.Load(folder, out _gaps, out _edges, (source, ex) =>
             {
                 Failed = true;
                 NarrationLog.WarningLimited("description:" + source, ex);
             });
-            if (!Available && !CanPreview) return;
-            if (Available)
-            {
-                if (!NarrationStory.Observing) throw new InvalidOperationException("Caption hooks unavailable");
-                var transition = AccessTools.DeclaredMethod(typeof(MovieInstance.MovieStateBase), "GotoState",
-                    new[] { typeof(MovieInstance), typeof(EMoviePlayState), typeof(bool) });
-                var jump = AccessTools.DeclaredMethod(typeof(MovieInstance), "SkipToMarkedFrame", new[] { typeof(string) });
-                if (transition == null || jump == null) throw new MissingMethodException("Movie transition");
-                harmony.Patch(transition, postfix: new HarmonyMethod(typeof(AudioDescriptionHandler), nameof(Transition)));
-                harmony.Patch(jump, postfix: new HarmonyMethod(typeof(AudioDescriptionHandler), nameof(Jumped)));
-            }
+            if (!Available) return;
+            if (!NarrationStory.Observing) throw new InvalidOperationException("Caption hooks unavailable");
+            var transition = AccessTools.DeclaredMethod(typeof(MovieInstance.MovieStateBase), "GotoState",
+                new[] { typeof(MovieInstance), typeof(EMoviePlayState), typeof(bool) });
+            var jump = AccessTools.DeclaredMethod(typeof(MovieInstance), "SkipToMarkedFrame", new[] { typeof(string) });
+            if (transition == null || jump == null) throw new MissingMethodException("Movie transition");
+            harmony.Patch(transition, postfix: new HarmonyMethod(typeof(AudioDescriptionHandler), nameof(Transition)));
+            harmony.Patch(jump, postfix: new HarmonyMethod(typeof(AudioDescriptionHandler), nameof(Jumped)));
+            ObserveDialogue(harmony, typeof(MovieInstance), "b1.BUS_AKMgrComp");
+            ObserveDialogue(harmony, typeof(VISubfixItem), "B1UI.GSUI.PrueUISoundPlayHelper");
             _running = true;
         }
         catch (Exception ex)
         {
-            var sample = _sample;
             Stop();
-            _sample = sample;
             Failed = true;
             NarrationLog.WarningLimited("description:init", ex);
         }
@@ -176,8 +150,6 @@ internal static partial class AudioDescriptionHandler
         _gaps = null;
         _edges = null;
         _bank = new DescriptionBank();
-        _sample = null;
-        NarrationAudio.Stop();
         NarrationLog.Reset();
     }
 
@@ -193,6 +165,7 @@ internal static partial class AudioDescriptionHandler
     private static void EndShot()
     {
         StopOpening();
+        if (_shot != null) _speakers.Clear();
         _shot = null;
         Cancel();
     }
@@ -201,7 +174,6 @@ internal static partial class AudioDescriptionHandler
     {
         GameFrameTick.Unregister(_pending);
         _pending = null;
-        _previewing = false;
         ClearVoice();
     }
 
@@ -272,6 +244,7 @@ internal static partial class AudioDescriptionHandler
         if (shot == null || shot.Sequence != owner.SequenceId || shot.Movie != owner.MovieId ||
             !shot.Owner.TryGetTarget(out var current) || !ReferenceEquals(current, owner)) return;
         if (!shot.Closing) { EndShot(); return; }
+        _speakers.Clear();
         StopOpening();
         Cancel();
         shot.AfterSkip = true;
@@ -356,15 +329,17 @@ internal static partial class AudioDescriptionHandler
             int priorEnd = _flightEnd;
             _flightEnd = 0;
             DescriptionBank.Part? part = null;
-            if (OpeningTrial)
+            // 返回标题再开档时 MovieId 继续递增。序章用剧情编号选段、实际资源路径验段，
+            // 流水号只用于识别这一轮播放，防止旧实例的结束或跳过事件打断新实例。
+            if (OpeningTrial && __0.MovieId >= 0)
             {
                 int sequence = __0.SequenceId;
-                if (sequence == DescriptionBank.TrialSequence && __0.MovieId == 0) part = _bank.Intro;
+                if (sequence == DescriptionBank.TrialSequence) part = _bank.Intro;
                 // TRIAL3 checks the exact ranks asset in MatchesTrial, independently of how
                 // the previous movie ended. A skip or input reset must not mute the next shot.
-                else if ((PrologueTrial || _legacyLeadIn) && sequence == DescriptionBank.NextSequence && __0.MovieId == 1)
+                else if ((PrologueTrial || _legacyLeadIn) && sequence == DescriptionBank.NextSequence)
                     part = _bank.Ranks;
-                else if (PrologueTrial && __0.MovieId >= 0)
+                else if (PrologueTrial)
                 {
                     // The movie counter can change after a reload. Check the live owner and asset
                     // independently for each battle interlude, without carrying a combat timer.
@@ -420,7 +395,7 @@ internal static partial class AudioDescriptionHandler
             else if (_shot?.HasDialogue == true)
             {
                 _shot.CaptionCount++;
-                if (!_previewing) ClearVoice();
+                ClearVoice();
             }
             else Cancel();
             _captions.Add((new WeakReference<VISubfixItem>(item), new WeakReference<GSUIPage>(item.GetOwnerPage()), _shot));
@@ -438,14 +413,6 @@ internal static partial class AudioDescriptionHandler
 
     private static bool Visible(GSUIPage page) => page.IsActiveShowing() &&
         page.GetRootUserWidget() is UWidget root && !root.IsDestroyed && root.IsVisible();
-
-    // Dialogue busy is derived only from the subtitle module's live notifications;
-    // this module does not install a second native subtitle/dialogue hook.
-    private static bool DialogueActive()
-    {
-        _captions.RemoveAll(w => !w.Item.TryGetTarget(out _));
-        return _captions.Count != 0;
-    }
 
     internal static void EnteredGame()
     {
@@ -602,7 +569,7 @@ internal static partial class AudioDescriptionHandler
         if (cue == null || !shot.Played.Add(cue)) return;
         // A busy reader vetoes this cue. No timer or delayed catch-up after speech ends.
         if (DialogueActive() || A11yTolk.IsSpeaking()) return;
-        Output(cue, preview: false, position: position);
+        Output(cue);
     }
 
     private static void StopOpening()
@@ -618,9 +585,10 @@ internal static partial class AudioDescriptionHandler
         if (_openingTick == null || !ReferenceEquals(_shot, shot)) return;
         try
         {
-            if (_running == false || !Enabled || shot.Epoch != _generation || !GameWindow.IsForeground())
+            if (!_running || !Enabled || shot.Epoch != _generation || !FThreading.IsInGameThread() ||
+                !GameWindow.IsForeground() || GameState.IsPageOpen((int)EnPageID.Death))
             { EndShot(); return; }
-            if (A11yTolk.Suppressed) return; // F3 owns its preview until the menu closes.
+            if (A11yTolk.Suppressed) return;
             var pause = BGW_PauseGameMgr.Get(GSG.Context);
             if (pause == null || pause.IsDestroyed) { EndShot(); return; }
             if (pause.IsBattlePaused || pause.IsInAnyPauseEvent() ||
@@ -674,28 +642,27 @@ internal static partial class AudioDescriptionHandler
             if (fits && !blocked && NarrationEnabled && VoiceBusy(position)) break;
             shot.NextLine++;
             string outcome = !fits ? "missed" : blocked ? "caption" : A11yTolk.IsSpeaking() ? "busy" :
-                !Output(line, preview: false, position: position) ? "failed" : NarrationEnabled ? "voice" : "reader";
+                !Output(line) ? "failed" : NarrationEnabled ? "voice" : "reader";
         }
         if (shot.NextLine == lines.Count || lines[shot.NextLine].End + shot.Origin > shot.Limit) StopOpening();
     }
 
-    private static bool Output(DescriptionBank.Cue cue, bool preview, string? readerText = null, int position = 0)
+    private static bool Output(DescriptionBank.Cue cue, string? readerText = null)
     {
         if (!NarrationEnabled)
         {
             // Legacy WKAD1 packs have no text. Never substitute an asset name or play audio here.
             if (cue.Text != null)
-                A11yTolk.Speak(readerText ?? cue.Text, interrupt: preview, bypassSuppress: preview, bypassBannerHold: true);
+                A11yTolk.Speak(readerText ?? cue.Text, interrupt: false, bypassSuppress: false, bypassBannerHold: true);
             return cue.Text != null;
         }
         if (!NarrationAudio.Submit(cue.Clip))
         {
             A11yLogWarningAudioUnavailable();
-            A11yTolk.Speak(Strings.GetString("OutputFailed")!, interrupt: preview,
-                bypassSuppress: preview, bypassBannerHold: true);
+            A11yTolk.Speak(Strings.GetString("OutputFailed")!, interrupt: false,
+                bypassSuppress: false, bypassBannerHold: true);
             return false;
         }
-        _previewing = preview;
         return true;
     }
 

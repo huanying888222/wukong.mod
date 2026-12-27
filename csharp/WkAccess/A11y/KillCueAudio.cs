@@ -2,11 +2,7 @@ using NAudio.Wave;
 
 namespace WkAccess.A11y;
 
-/// <summary>
-/// 第 50 项专用的一条击杀提示音输出：独立 WaveOutEvent、独立混音器，只接收事先摘好的
-/// 浮点样本和方位。不调用、不停止 SpatialBeep 的扫描/预警/导航/路标设备，也不接触游戏对象。
-/// 同一次群杀的多个声部同时混入；生命周期由 KillCueRuntime 显式 Start/Stop，无定时器或轮询。
-/// </summary>
+/// <summary>击杀提示只提交到共享输出的 Kill 或 Preview 轨，群杀时保留每个目标的方向。</summary>
 internal static class KillCueAudio
 {
     internal const int SampleRate = 44100;
@@ -14,37 +10,28 @@ internal static class KillCueAudio
     const int AzimuthCount = 72;
     static readonly object Gate = new object();
 
-    static Func<IWavePlayer>? _factory;
-    static IWavePlayer? _output;
-    static KillCueMixer? _mixer;
     static float[]? _monoSample;
     static float[]? _stereoSample;
     static float[][][]? _hrirs;
-    static bool _playing;
     static int _volume = 100;
     static bool _loadFailureLogged;
     static bool _deviceFailureLogged;
     static string _baseDir = "";
 
-    /// <summary>每个方向声道的主声部是否由本类持有。仅用于离线检查和关闭开关时切声。</summary>
-    internal static bool IsPlaying => _playing;
+    static KillCueMixer? Current(AudioLane lane) => ResidentAudio.Output?.Bus.Source(lane) as KillCueMixer;
     internal static bool HasDirectionalBank => _hrirs != null;
-    internal static int ActiveVoiceCount { get { lock (Gate) return _mixer?.Count ?? 0; } }
-    internal static int ActivePreviewVoiceCount { get { lock (Gate) return _mixer?.PreviewCount ?? 0; } }
+    internal static int ActiveVoiceCount => (Current(AudioLane.Kill)?.Count ?? 0) + ActivePreviewVoiceCount;
+    internal static int ActivePreviewVoiceCount => Current(AudioLane.Preview)?.Count ?? 0;
     internal static int Volume { get { lock (Gate) return _volume; } }
     internal static void ResetVolumeForConfigLoad() { lock (Gate) _volume = 100; }
     internal static void SetVolume(int percent) { lock (Gate) _volume = Math.Max(0, Math.Min(100, percent)); }
 
-    /// <summary>
-    /// 重载/重复初始化安全：先释放上一份设备、样本与未播完的声部，再读固定的 death.wav 和 HRTF。
-    /// factory 只给离线检查注入会记录数据的输出设备；正式调用不传。
-    /// </summary>
-    internal static void Start(string modDir, Func<IWavePlayer>? factory = null)
+    /// <summary>只载入样本和方向数据。输出设备由 ResidentAudio 统一管理。</summary>
+    internal static void Start(string modDir)
     {
         lock (Gate)
         {
             StopLocked();
-            _factory = factory ?? (() => new WaveOutEvent { DesiredLatency = 120, NumberOfBuffers = 3 });
             _baseDir = modDir ?? "";
             _loadFailureLogged = false;
             _deviceFailureLogged = false;
@@ -78,24 +65,18 @@ internal static class KillCueAudio
         lock (Gate) return SubmitLocked(azimuth, preview: false);
     }
 
-    /// <summary>
-    /// 第 41 项：在同一个独立混音器里加入一条只供菜单试听的原声音效声部。
-    /// 与实战击杀共用已解码样本、音量与设备，不改变 KillCueSettings.Enabled；
-    /// 只标成试听，退出菜单时可单独摘掉，绝不清理或停掉实战声部。
-    /// </summary>
     internal static bool PlayPreview()
     {
         lock (Gate)
         {
-            _mixer?.ClearPreviews();
+            ClearPreviewVoices();
             return SubmitLocked(azimuth: null, preview: true);
         }
     }
 
-    /// <summary>退出/切换只摘掉标成试听的声部；实战声部原样留在同一个混音器。</summary>
     internal static void ClearPreviewVoices()
     {
-        lock (Gate) _mixer?.ClearPreviews();
+        lock (Gate) ResidentAudio.ClearIf(AudioLane.Preview, Current(AudioLane.Preview));
     }
 
     static bool SubmitLocked(double? azimuth, bool preview)
@@ -105,9 +86,8 @@ internal static class KillCueAudio
         float gain = _volume / 100f;
         try
         {
-            if (_output == null && !EnsureOutputLocked()) return false;
-            var mixer = _mixer;
-            if (mixer == null) return false;
+            var sink = ResidentAudio.Output;
+            if (sink == null || !sink.EnsurePlaying()) return false;
             KillCueVoice? voice = null;
             if (azimuth.HasValue && IsFinite(azimuth.Value) && _hrirs != null && _monoSample.Length > 0)
             {
@@ -123,22 +103,11 @@ internal static class KillCueAudio
                     ReportDeviceFailure("direction", ex);
                 }
             }
-            voice ??= new KillCueClipVoice(_stereoSample, gain, preview);
-            mixer.Add(voice);
-            if (_playing) return true;
-            try
-            {
-                _output!.Play();
-                _playing = true;
-                return true;
-            }
-            catch (Exception ex)
-            {
-                mixer.Clear();
-                DisposeOutputLocked();
-                ReportDeviceFailure("play", ex);
-                return false;
-            }
+            voice ??= new KillCueClipVoice(_stereoSample, gain);
+            // 先确认设备仍有效。断线重开后不能把旧的群杀声部带到新输出。
+            if (!preview && sink.Bus.Source(AudioLane.Kill) is KillCueMixer current &&
+                current.TryAdd(voice)) return true;
+            return sink.Submit(preview ? AudioLane.Preview : AudioLane.Kill, new KillCueMixer(voice));
         }
         catch (Exception ex)
         {
@@ -147,97 +116,27 @@ internal static class KillCueAudio
         }
     }
 
-    /// <summary>关闭击杀提示音时只静掉本路正在响的声部，设备留给下一次开启，不碰任何别的声道。</summary>
     internal static void ClearVoices()
     {
-        lock (Gate) _mixer?.Clear();
+        lock (Gate)
+        {
+            ResidentAudio.Clear(AudioLane.Kill);
+            ClearPreviewVoices();
+        }
     }
 
-    /// <summary>卸载/热重载：停掉并释放专用设备，丢掉样本、HRTF 和未播完声部；可重复调用。</summary>
     internal static void Stop()
     {
         lock (Gate) StopLocked();
     }
 
-    static bool EnsureOutputLocked()
-    {
-        try
-        {
-            var mixer = new KillCueMixer();
-            var pcm = new KillCuePcmProvider(mixer);
-            var output = _factory!.Invoke();
-            if (output == null) { ReportDeviceFailure("factory", null); return false; }
-            try { output.Init(pcm); }
-            catch
-            {
-                try { output.Dispose(); } catch { }
-                throw;
-            }
-            output.PlaybackStopped += OnPlaybackStopped;
-            _mixer = mixer;
-            _output = output;
-            _playing = false;
-            return true;
-        }
-        catch (Exception ex)
-        {
-            ReportDeviceFailure("init", ex);
-            return false;
-        }
-    }
-
-    // 空混音器返回 EOF，设备自行结束本次播放。结束通知到达前若又有击杀，
-    // Submit 已放入声部，此处续播一次，避免在最后一次 Read 与通知之间漏掉。
-    static void OnPlaybackStopped(object? sender, StoppedEventArgs args)
-    {
-        lock (Gate)
-        {
-            var output = _output;
-            if (output == null || !ReferenceEquals(output, sender)) return;
-            _playing = false;
-            if (args.Exception != null)
-            {
-                ReportDeviceFailure("stopped", args.Exception);
-                DisposeOutputLocked();
-                return;
-            }
-            if (_mixer == null || _mixer.Count == 0) return;
-            try { output.Play(); _playing = true; }
-            catch (Exception ex)
-            {
-                ReportDeviceFailure("resume", ex);
-                DisposeOutputLocked();
-            }
-        }
-    }
-
     static void StopLocked()
     {
-        if (_output != null || _playing)
-        {
-            if (_output != null) _output.PlaybackStopped -= OnPlaybackStopped;
-            try { _output?.Stop(); } catch { }
-        }
-        DisposeOutputLocked();
-        _mixer = null;
+        ClearVoices();
         _monoSample = null;
         _stereoSample = null;
         _hrirs = null;
-        _factory = null;
         _baseDir = "";
-    }
-
-    static void DisposeOutputLocked()
-    {
-        var output = _output;
-        _output = null;
-        _playing = false;
-        _mixer?.Clear();
-        if (output != null)
-        {
-            output.PlaybackStopped -= OnPlaybackStopped;
-            try { output.Dispose(); } catch { }
-        }
     }
 
     static void LogLoadFailure(string part, Exception ex)
@@ -328,33 +227,7 @@ internal static class KillCueAudio
     }
 }
 
-/// <summary>把 ISampleProvider 的 float 样本按小端 IEEE float 交给 IWaveProvider，供独立设备读取。
-/// 不用 NAudio 的 WaveBuffer 联合体转换，避免旧版实现依赖重叠引用数组。</summary>
-internal sealed class KillCuePcmProvider : IWaveProvider
-{
-    readonly ISampleProvider _source;
-    readonly WaveFormat _format;
-    float[] _scratch;
-    internal KillCuePcmProvider(ISampleProvider source)
-    {
-        _source = source;
-        _format = source.WaveFormat;
-        _scratch = new float[4096 * _format.Channels];
-    }
-    public WaveFormat WaveFormat => _format;
-    public int Read(byte[] buffer, int offset, int count)
-    {
-        int samples = count / 4;
-        if (samples <= 0) return 0;
-        if (_scratch.Length < samples) _scratch = new float[samples];
-        int got = _source.Read(_scratch, 0, samples);
-        if (got <= 0) return 0;
-        Buffer.BlockCopy(_scratch, 0, buffer, offset, got * 4);
-        return got * 4;
-    }
-}
-
-/// <summary>设备回调只碰预读好的浮点数组；声部在回调线程逐个串行渲染，增删在短锁内完成。</summary>
+/// <summary>同一次群杀混到 Kill 轨，读完后由常驻混音器摘除。</summary>
 internal sealed class KillCueMixer : ISampleProvider
 {
     const float Limit = 0.98f;
@@ -365,33 +238,15 @@ internal sealed class KillCueMixer : ISampleProvider
 
     public WaveFormat WaveFormat => Format;
     internal int Count { get { lock (_gate) return _voices.Count; } }
-    internal int PreviewCount
-    {
-        get
-        {
-            lock (_gate)
-            {
-                int count = 0;
-                for (int i = 0; i < _voices.Count; i++) if (_voices[i].IsPreview) count++;
-                return count;
-            }
-        }
-    }
-    internal void Add(KillCueVoice voice)
-    {
-        if (voice == null) return;
-        lock (_gate) _voices.Add(voice);
-    }
-    internal void Clear()
-    {
-        lock (_gate) _voices.Clear();
-    }
-    internal void ClearPreviews()
+    internal KillCueMixer(KillCueVoice first) => _voices.Add(first);
+    internal bool TryAdd(KillCueVoice voice)
     {
         lock (_gate)
         {
-            for (int i = _voices.Count - 1; i >= 0; i--)
-                if (_voices[i].IsPreview) _voices.RemoveAt(i);
+            // 已读空的旧混音器可能正在被音频线程摘除，新一声需换新实例。
+            if (_voices.Count == 0) return false;
+            _voices.Add(voice);
+            return true;
         }
     }
     public int Read(float[] buffer, int offset, int count)
@@ -425,7 +280,6 @@ internal sealed class KillCueMixer : ISampleProvider
 internal abstract class KillCueVoice
 {
     internal abstract bool Done { get; }
-    internal virtual bool IsPreview => false;
     internal abstract void Render(float[] buffer, int offset, int frames);
 }
 
@@ -434,16 +288,13 @@ internal sealed class KillCueClipVoice : KillCueVoice
 {
     readonly float[] _interleaved;
     readonly float _gain;
-    readonly bool _preview;
     int _frame;
-    internal KillCueClipVoice(float[] interleaved, float gain, bool preview = false)
+    internal KillCueClipVoice(float[] interleaved, float gain)
     {
         _interleaved = interleaved;
         _gain = gain;
-        _preview = preview;
     }
     internal override bool Done => _frame >= _interleaved.Length / 2;
-    internal override bool IsPreview => _preview;
     internal override void Render(float[] buffer, int offset, int frames)
     {
         int total = _interleaved.Length / 2;

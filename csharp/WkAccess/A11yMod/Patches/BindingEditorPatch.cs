@@ -27,8 +27,8 @@ internal static class BindingEditorPatch
             Hook(harmony, AccessTools.Method(keyboard, "UISettingInput_OnGSButtonActived"), nameof(OriginalActivated), prefix: true);
             Hook(harmony, AccessTools.Method(typeof(BUI_Button), "OnCustomWidgetNavigation", new[] { typeof(EUINavigation) }), nameof(Navigation), prefix: true);
             Hook(harmony, AccessTools.Method(page, "DoUIActionBack"), nameof(Back), prefix: true);
-            Hook(harmony, AccessTools.Method(page, "OnUITempHide"), nameof(Hidden));
-            Hook(harmony, AccessTools.Method(page, "OnUIPageDestructImpl"), nameof(Destroyed));
+            Hook(harmony, AccessTools.Method(page, "OnUITempHide"), nameof(Hidden), prefix: true);
+            Hook(harmony, AccessTools.Method(page, "OnUIPageDestructImpl"), nameof(Destroyed), prefix: true);
             BindingEditorHost.Start();
             Mounted = true;
             A11yLog.Info($"[改键表] 原生键鼠独立入口与编辑器宿主 {Installed.Count} 个钩子已挂载");

@@ -14,6 +14,10 @@
   <ItemGroup>
     <Compile Remove="reports\**\*.cs" />
     <Compile Remove="before\**\*.cs" />
+    <Compile Include="$(ModRoot)\A11y\ResidentAudio.cs" Link="Shared\ResidentAudio.cs" />
+    <Compile Include="$(ModRoot)\A11y\NarrationAudio.cs" Link="Shared\NarrationAudio.cs" />
+    <Compile Include="$(ModRoot)\A11y\NarrationLog.cs" Link="Shared\NarrationLog.cs" />
+    <Compile Include="$(ModRoot)\A11y\Runtime\MonotonicClock.cs" Link="Shared\MonotonicClock.cs" />
     <Compile Include="$(ModRoot)\A11y\StorySounds.cs" Link="Formal\StorySounds.cs" />
     <Compile Include="$(ModRoot)\A11yMod\CaptionSettings.cs" Link="Formal\CaptionSettings.cs" />
     <Compile Include="$(ModRoot)\BM\UI\CgSpeaker.cs" Link="Formal\CgSpeaker.cs" />

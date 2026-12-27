@@ -158,7 +158,7 @@ internal static partial class Program
             var v = Harness.Victim();
             Harness.Emit(v); Harness.Emit(v);
             Check.Equal(0, KillCueAudio.ActiveVoiceCount, "no fake audio without clip");
-            Check.Equal(0, d.PlayCount, "device never initialized");
+            Check.Equal(0, AudioProbe.NonZero(d.Pump(512)), "silent: device never initialized");
             Check.Equal(2, SoundHintSpeaker.Kills.Count, "old NoteKill still runs for both raw callbacks");
             Check.Equal(1, KillCueRuntime.PolicySeenCount, "kill was still confirmed and deduped");
             Check.True(A11yLog.Warnings.Any(s => s.Contains("提示音资源不可用")), "one stable resource warning");
@@ -181,7 +181,7 @@ internal static partial class Program
             Harness.Reset(); var d = Harness.Start(Harness.CorruptAudio);
             Harness.Emit(Harness.Victim());
             Check.Equal(0, KillCueAudio.ActiveVoiceCount, "corrupt clip drops cue");
-            Check.Equal(0, d.PlayCount, "no device");
+            Check.Equal(0, AudioProbe.NonZero(d.Pump(512)), "silent: no device");
             Check.Equal(1, SoundHintSpeaker.Kills.Count, "old registration intact");
             Check.True(A11yLog.Warnings.Any(s => s.Contains("提示音资源不可用")), "corrupt logs stable warning");
             Check.Equal(0, SpeechHistory.Count, "no review side effect");
@@ -191,16 +191,17 @@ internal static partial class Program
         {
             Harness.Reset();
             var d = new RecordingWavePlayer { ThrowOnInit = true };
-            KillCueRuntime.Start(Harness.GoodAudio, () => d);
+            Harness.StartOutput(Harness.GoodAudio, () => d);
             DefeatSpeaker.TryInit(Harness.World);
             Harness.Emit(Harness.Victim("一"));
             Check.Equal(0, KillCueAudio.ActiveVoiceCount, "failed init produces no voice");
-            Check.Equal(1, d.InitCount, "factory invoked once");
-            Check.Equal(1, d.DisposeCount, "failed device disposed");
+            Check.Equal(2, d.InitCount, "both backends tried");
+            Check.Equal(2, d.DisposeCount, "both failed attempts disposed");
             Check.Equal(1, SoundHintSpeaker.Kills.Count, "old branch unaffected");
             d.ThrowOnInit = false;
+            MonotonicClock.Now += 2000;
             Harness.Emit(Harness.Victim("二", 0, 100));
-            Check.Equal(2, d.InitCount, "next distinct kill retries output init");
+            Check.Equal(3, d.InitCount, "next distinct kill retries output init");
             Check.Equal(1, KillCueAudio.ActiveVoiceCount, "recovered init contributes one voice");
             Check.Equal(1, d.PlayCount, "recovered output starts once");
             var pcm = d.Pump(Harness.FramesToDrain);
@@ -211,19 +212,20 @@ internal static partial class Program
         {
             Harness.Reset();
             var d = new RecordingWavePlayer { ThrowOnPlay = true };
-            KillCueRuntime.Start(Harness.GoodAudio, () => d);
+            Harness.StartOutput(Harness.GoodAudio, () => d);
             DefeatSpeaker.TryInit(Harness.World);
             Harness.Emit(Harness.Victim("一"));
             Check.Equal(0, KillCueAudio.ActiveVoiceCount, "play failure clears voice");
-            Check.Equal(1, d.PlayCount, "first play attempt failed");
-            Check.Equal(1, d.DisposeCount, "broken device disposed");
+            Check.Equal(2, d.PlayCount, "both attempts failed");
+            Check.Equal(2, d.DisposeCount, "both failed attempts disposed");
             Check.Equal(1, SoundHintSpeaker.Kills.Count, "old branch continues after device error");
-            Check.True(A11yLog.Warnings.Any(s => s.Contains("播放不可用")), "device failure has stable warning");
+            Check.True(A11yLog.Warnings.Any(s => s.Contains("audio:output:")), "device failure has stable warning");
             d.ThrowOnPlay = false;
+            MonotonicClock.Now += 2000;
             Harness.Emit(Harness.Victim("二", 0, 100));
             Check.Equal(1, KillCueAudio.ActiveVoiceCount, "next distinct enemy plays after recovery");
-            Check.Equal(2, d.InitCount, "new output initialized for second event");
-            Check.Equal(2, d.PlayCount, "second play succeeded");
+            Check.Equal(3, d.InitCount, "new output initialized for second event");
+            Check.Equal(3, d.PlayCount, "retry succeeded");
             var pcm = d.Pump(Harness.FramesToDrain);
             Check.True(Harness.IsDirectional(pcm, 90), "recovered device got the real right-direction voice");
         });
@@ -232,12 +234,13 @@ internal static partial class Program
         {
             Harness.Reset();
             RecordingWavePlayer? chosen = null;
-            KillCueRuntime.Start(Harness.GoodAudio, () => chosen!);
+            Harness.StartOutput(Harness.GoodAudio, () => chosen!);
             DefeatSpeaker.TryInit(Harness.World);
             Harness.Emit(Harness.Victim("一"));
             Check.Equal(0, KillCueAudio.ActiveVoiceCount, "null factory yields no voice");
             Check.Equal(1, SoundHintSpeaker.Kills.Count, "old branch survives null device");
             chosen = new RecordingWavePlayer();
+            MonotonicClock.Now += 2000;
             Harness.Emit(Harness.Victim("二", 0, 100));
             Check.Equal(1, chosen.PlayCount, "next distinct kill creates/outputs sound");
             Check.Equal(1, KillCueAudio.ActiveVoiceCount, "one voice queued");

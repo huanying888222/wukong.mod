@@ -15,14 +15,16 @@ from pathlib import Path
 
 TOOL = Path(__file__).resolve().parent
 ROOT = TOOL.parents[1]
-EXPECTED_COUNT = 74
+EXPECTED_COUNT = 88
 PROD = [
     "BM/Battle/NativeLockObserver.cs",
     "BM/Battle/LockedEnemyHealthSubscription.cs",
     "A11yMod/Features/Control/LockHealthPolicy.cs",
     "A11yMod/Patches/NativeLockInputPatch.cs",
+    "BM/Battle/EnemyRadar.cs",
+    "A11y/EnemyHealthAlerts.cs",
 ]
-EXTRA = ["A11yMod/GameTargetLock.cs"]
+EXTRA = ["A11yMod/GameTargetLock.cs", "ModMain.cs"]
 
 
 def sha(path: Path) -> str:

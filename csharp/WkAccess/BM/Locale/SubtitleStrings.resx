@@ -13,7 +13,6 @@
   <data name="VoiceEvents" xml:space="preserve"><value>全部配音使用游戏音频事件</value></data>
   <data name="VoiceUnavailable" xml:space="preserve"><value>游戏事件配音不可用，关闭旁白开关可改用读屏朗读</value></data>
   <data name="NarrationOff" xml:space="preserve"><value>关闭，读屏朗读文字</value></data>
-  <data name="Preview" xml:space="preserve"><value>试听口述影像，按确认播放</value></data>
   <data name="ShrineSubmitted" xml:space="preserve"><value>已请求土地庙试听。请等十一秒听第一句，移动选项可停止。</value></data>
   <data name="ShrineMissing" xml:space="preserve"><value>没有找到匹配的土地庙事件资源。再按确认可听普通样本。</value></data>
   <data name="ShrineFailed" xml:space="preserve"><value>已找到土地庙事件，但未能播放。再按确认可听普通样本。</value></data>
@@ -29,12 +28,10 @@
   <data name="FeedbackUnchanged" xml:space="preserve"><value>没有新增记录，桌面已有口述影像日志压缩包。</value></data>
   <data name="FeedbackSaved" xml:space="preserve"><value>口述影像日志已导出到桌面，共 {0} 段过场。</value></data>
   <data name="FeedbackFailed" xml:space="preserve"><value>导出失败，请检查日志是否完整以及桌面能否写入。原记录已保留。</value></data>
-  <data name="PreviewOnly" xml:space="preserve"><value>，当前仅可试听</value></data>
   <data name="OpeningTrial" xml:space="preserve"><value>，序章开场前九十秒自动试播</value></data>
   <data name="TwoShotTrial" xml:space="preserve"><value>，序章前两段自动试播</value></data>
   <data name="PrologueTrial" xml:space="preserve"><value>，序章过场自动试播至片名</value></data>
   <data name="PrologueAxeCaption" xml:space="preserve"><value>泼猴，吃吾一刃！</value><comment>仅用于比对游戏当前整条字幕，不能代替游戏对白朗读。</comment></data>
-  <data name="Disabled" xml:space="preserve"><value>请先开启剧情口述影像</value></data>
   <data name="Missing" xml:space="preserve"><value>尚未安装口述影像素材</value></data>
   <data name="NoText" xml:space="preserve"><value>当前素材缺少口述文字，请更新素材</value></data>
   <data name="Failed" xml:space="preserve"><value>口述影像加载失败</value></data>

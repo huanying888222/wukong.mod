@@ -21,70 +21,70 @@ MOD_REL = Path("csharp") / "WkAccess"
 
 FAULTS = [
     {
-        "id": "F01", "title": "首声固定从正前滑入，不从目标方向起振",
-        "file": "A11y/MarkerDirection.cs", "case": "A05", "token": "FIRST_BLOCK_TARGET",
-        "old": "            _azimuth = next.Direction;\n            _initialized = true;",
-        "new": "            _azimuth = 0.0;\n            _initialized = true;",
+        "id": "F01", "title": "扫描左右颠倒",
+        "file": "A11y/SpatialBeep.cs", "case": "Scan-Enemy", "token": "SCAN_MATCH",
+        "old": "return PlayCore(tone, azimuthDeg, distMeters, 0.15, vol / 100.0);",
+        "new": "return PlayCore(tone, -azimuthDeg, distMeters, 0.15, vol / 100.0);",
     },
     {
-        "id": "F02", "title": "左右耳 HRIR 交换",
-        "file": "A11y/MarkerDirection.cs", "case": "A02", "token": "RIGHT_DIRECTION_RIGHT_EAR",
-        "old": "                h[i].X = pair[0][i] * FftSize;\n                h[i].Y = pair[1][i] * FftSize;",
-        "new": "                h[i].X = pair[1][i] * FftSize;\n                h[i].Y = pair[0][i] * FftSize;",
+        "id": "F02", "title": "左耳错取右耳系数",
+        "file": "A11y/SpatialBeep.cs", "case": "A02", "token": "DIRECTION_MATCH",
+        "old": "_firL.SetCoeffs(_hrirs[_azIdx][0]);",
+        "new": "_firL.SetCoeffs(_hrirs[_azIdx][1]);",
     },
     {
-        "id": "F03", "title": "跨零不走短弧而绕过整圈",
-        "file": "A11y/MarkerDirection.cs", "case": "A09", "token": "WRAP_SHORT_FORWARD",
-        "old": "        double delta = (next.Direction - _azimuth + 108.0) % 72.0 - 36.0;",
-        "new": "        double delta = next.Direction - _azimuth;",
+        "id": "F03", "title": "负角错取绝对值",
+        "file": "A11y/SpatialBeep.cs", "case": "A03", "token": "DIRECTION_MATCH",
+        "old": "Math.Round(azimuthDeg / 5.0)",
+        "new": "Math.Round(Math.Abs(azimuthDeg) / 5.0)",
     },
     {
-        "id": "F04", "title": "相邻方位四舍五入到 5° 节点",
-        "file": "A11y/MarkerDirection.cs", "case": "A03", "token": "FRACTION_INTERPOLATION",
-        "old": "        return normalized / MarkerDirectionBank.DegreesPerDirection;",
-        "new": "        return Math.Round(normalized / MarkerDirectionBank.DegreesPerDirection);",
+        "id": "F04", "title": "扫描不随转向更新",
+        "file": "A11y/SpatialBeep.cs", "case": "Scan-Interact", "token": "SCAN_TURN",
+        "old": "_provider?.SetTarget(azimuthDeg, distMeters);",
+        "new": "_provider?.SetTarget(0, distMeters);",
     },
     {
-        "id": "F05", "title": "播放中更新把设置音量倍数丢掉",
-        "file": "A11y/MarkerDirection.cs", "case": "A12", "token": "UPDATE_VOLUME_PRESERVED",
-        "old": "        if (!IsFiniteTarget(azimuthDeg, distMeters) || !IsFinite(gainMin) || !IsFinite(gainScale) || !IsFinite(compress))\n            return;\n        var next = MakeTarget(azimuthDeg, distMeters, gainMin, gainScale, compress);",
-        "new": "        if (!IsFiniteTarget(azimuthDeg, distMeters) || !IsFinite(gainMin) || !IsFinite(gainScale) || !IsFinite(compress))\n            return;\n        gainScale = 1.0;\n        var next = MakeTarget(azimuthDeg, distMeters, gainMin, gainScale, compress);",
+        "id": "F05", "title": "播放中更新丢掉音量",
+        "file": "A11y/SpatialBeep.cs", "case": "A12", "token": "UPDATE_GAIN",
+        "old": "MarkerGainFloor, _markerVolume / 100.0, MarkerGainNear);",
+        "new": "MarkerGainFloor, 1.0, MarkerGainNear);",
     },
     {
-        "id": "F06", "title": "改掉距离节拍基准（100ms→140ms）",
+        "id": "F06", "title": "更改路标距离节拍",
         "file": "BM/Navigation/WaypointSonar.cs", "case": "P01", "token": "TIMING_NEAR_MATCH",
-        "old": "        const double NearMs = 100.0, FactorPer3m = 1.06, MetersPerStep = 3.0;",
-        "new": "        const double NearMs = 140.0, FactorPer3m = 1.06, MetersPerStep = 3.0;",
+        "old": "const double NearMs = 100.0, FactorPer3m = 1.06, MetersPerStep = 3.0;",
+        "new": "const double NearMs = 140.0, FactorPer3m = 1.06, MetersPerStep = 3.0;",
     },
     {
-        "id": "F07", "title": "切换目标前不停止旧声音，旧/新同时活动",
+        "id": "F07", "title": "切换目标时保留上一声",
         "file": "A11y/SpatialBeep.cs", "case": "A16", "token": "SWITCH_NO_RESIDUAL",
-        "old": "                _markerPlayer.Stop();\n                _markerPlayer.Init(voice);",
-        "new": "                _markerPlayer.Init(voice);",
+        "old": "ResidentAudio.Submit(AudioLane.TargetSonar, voice)",
+        "new": "ResidentAudio.Submit(AudioLane.TargetSonar, _markerProvider ?? voice)",
     },
     {
-        "id": "F08", "title": "方向更新一步跳到目标，不做块间平滑",
-        "file": "A11y/MarkerDirection.cs", "case": "A08", "token": "ADJACENT_SMOOTH_STEP",
-        "old": "            : (_azimuth + delta * 0.45 + 72.0) % 72.0;",
-        "new": "            : (_azimuth + delta * 1.0 + 72.0) % 72.0;",
+        "id": "F08", "title": "方向更新被忽略",
+        "file": "A11y/SpatialBeep.cs", "case": "A08", "token": "TURN_MATCH",
+        "old": "_markerProvider?.SetTarget(azimuthDeg, distMeters,",
+        "new": "_markerProvider?.SetTarget(90, distMeters,",
     },
     {
-        "id": "F09", "title": "单发尾部截短到不足 512 抽头",
-        "file": "A11y/MarkerDirection.cs", "case": "A04", "token": "TAIL_COMPLETE",
-        "old": "        _remaining = sample.Length + MarkerDirectionBank.FilterLength;",
-        "new": "        _remaining = sample.Length + MarkerDirectionBank.BlockFrames;",
+        "id": "F09", "title": "截短单发尾部",
+        "file": "A11y/SpatialBeep.cs", "case": "A04", "token": "TAIL_COMPLETE",
+        "old": "_sampleIdx >= _ping.Length + 512",
+        "new": "_sampleIdx >= _ping.Length + 256",
     },
     {
         "id": "F10", "title": "重新初始化时遗漏旧路标清理",
         "file": "A11y/SpatialBeep.cs", "case": "A24", "token": "RELOAD_ACTIVE",
-        "old": "            StopMarkerLocked();\n            _markerDirectionBank = null;",
-        "new": "            _markerDirectionBank = null;",
+        "old": "_markerReady = false;\n            StopMarkerLocked();",
+        "new": "_markerReady = false;",
     },
     {
-        "id": "F11", "title": "主动停声异常时遗漏设备释放",
+        "id": "F11", "title": "主动停止时遗漏路标轨清理",
         "file": "A11y/SpatialBeep.cs", "case": "A25", "token": "STOP_ACTIVE",
-        "old": "            _markerPlayer = null;\n            try { player?.Dispose(); } catch { }",
-        "new": "            _markerPlayer = null;",
+        "old": "ResidentAudio.Clear(AudioLane.TargetSonar);",
+        "new": "// fault: leave TargetSonar active",
     },
 ]
 
@@ -131,8 +131,8 @@ def main(argv=None) -> int:
             mutated = original.replace(old, new, 1)
             encoded = (b"\xef\xbb\xbf" if has_bom else b"") + mutated.encode("utf-8")
             target.write_bytes(encoded)
-            # 临时镜像还须有 WaypointSonar.cs 和 MarkerDirection.cs 供 run.py 链接。
-            for rel in ("A11y/SpatialBeep.cs", "A11y/MarkerDirection.cs", "BM/Navigation/WaypointSonar.cs"):
+            # 临时镜像补全生产依赖。
+            for rel in ("A11y/SoundCueState.cs", "A11y/ResidentAudio.cs", "A11y/SpatialBeep.cs", "BM/Navigation/WaypointSonar.cs"):
                 dest = mirror / rel
                 if dest.exists():
                     continue

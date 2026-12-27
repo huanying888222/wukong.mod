@@ -136,7 +136,7 @@ internal static partial class Program
             Harness.NewWorld("new-map", 303);
             Harness.Emit(stale);
             Check.Equal(0, KillCueAudio.ActiveVoiceCount, "stale old-world victim rejected");
-            Check.Equal(0, d.PlayCount, "device not started for stale object");
+            Check.Equal(0, AudioProbe.NonZero(d.Pump(512)), "silent: device not started for stale object");
             stale.World = Harness.World;
             Harness.Emit(stale);
             Check.Equal(1, KillCueAudio.ActiveVoiceCount, "current-world object now accepted");
@@ -155,7 +155,7 @@ internal static partial class Program
             }
             Check.Equal(5, KillCueRuntime.PolicySeenCount, "five distinct entities");
             Check.Equal(1, d.InitCount, "reuse one output device");
-            Check.Equal(5, d.PlayCount, "five separated kills restart after EOF");
+            Check.Equal(1, d.PlayCount, "five separated kills use one resident output");
         });
     }
 }

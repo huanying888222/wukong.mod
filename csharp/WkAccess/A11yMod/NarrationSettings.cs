@@ -3,14 +3,13 @@ using WkAccess.BM.UI;
 namespace WkAccess.A11yMod;
 
 /// <summary>
-/// 第38/39项在共用“字幕朗读/口述”组里的三条最小设置。
+/// 第38/39项在共用“字幕朗读/口述”组里的两个开关。
 /// 只追加自己的稳定键；不建第二个声音菜单，不改全局音量/抢断，也不处理反馈或导出。
 /// </summary>
 internal static class NarrationSettings
 {
     internal const string EnabledKey = "audio.description";
     internal const string NarrationKey = "audio.description.narration";
-    internal const string PreviewKey = "audio.description.preview";
 
     private static readonly System.Resources.ResourceManager Strings =
         new("WkAccess.BM.Locale.SubtitleStrings", typeof(NarrationSettings).Assembly);
@@ -37,7 +36,7 @@ internal static class NarrationSettings
             ReadBool = () => AudioDescriptionHandler.Enabled,
             ApplyBool = AudioDescriptionHandler.SetEnabled,
         };
-        string? Unavailable() => AudioDescriptionHandler.Available || AudioDescriptionHandler.CanPreview
+        string? Unavailable() => AudioDescriptionHandler.Available
             ? null
             : Strings.GetString(AudioDescriptionHandler.Failed ? "Failed" : "Missing");
         description.ValueProvider = () =>
@@ -50,9 +49,9 @@ internal static class NarrationSettings
                 : AudioDescriptionHandler.OpeningTrial && AudioDescriptionHandler.Enabled
                     ? Strings.GetString(AudioDescriptionHandler.PrologueTrial ? "PrologueTrial" :
                         AudioDescriptionHandler.TwoShotTrial ? "TwoShotTrial" : "OpeningTrial")!
-                    : AudioDescriptionHandler.Available ? "" : "，" + Strings.GetString("PreviewOnly"));
+                    : "");
         };
-        // 素材没装好时不能假装已开启；试听样本仍在时仍允许试听。
+        // 素材没装好时不能假装已开启。
         description.VetoSetBool = _ => Unavailable();
         group.Items.Add(description);
 
@@ -75,13 +74,5 @@ internal static class NarrationSettings
                 : value;
         };
         group.Items.Add(narration);
-
-        group.Items.Add(new SettingDef
-        {
-            Key = PreviewKey,
-            Name = Strings.GetString("Preview")!,
-            Kind = SettingKind.Action,
-            RunAction = AudioDescriptionHandler.Preview,
-        });
     }
 }

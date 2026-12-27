@@ -73,8 +73,7 @@ public sealed class WkAccess : ICSharpMod
             AppDomain.CurrentDomain.BaseDirectory ?? ".", Common.ModDir, BuildInfo.ModName),
             fileMinLevel: A11yLog.LogType.Info);
 
-        // 输出游戏版本信息
-        DebugCommands.PrintGameBuildInfo();
+        // 构造期间只初始化日志，避免在引擎就绪前访问游戏版本对象。
         A11yLog.Info($"{ModNameFull} Constructor called @ {DateTime.Now}");
     }
 
@@ -108,7 +107,6 @@ public sealed class WkAccess : ICSharpMod
         NarrationFeedback.Start(Path.Combine(AppDomain.CurrentDomain.BaseDirectory ?? ".", Common.ModDir, BuildInfo.ModName));
         NarrationFeedbackBridge.Start();
         StatusOnset.Start(() => new StatusOnsetPolicy());          // 第43/45项：四灾/特殊状态只订游戏通知；世界晚到时由 SceneMonitor.TryInit 对账
-        NativeLockObserver.Start(new global::WkAccess.A11yMod.Features.Control.LockHealthPolicy()); // AD659-48/49：原生锁敌名字与当前敌人血量；只订事件，无轮询
 #if !WKA_STABLE
         InvisibleMonitor.TryInit();   // 无限隐身轮询兜底（开关在 F3 设置菜单 → 战斗辅助，2026-08-16）
                                       // 正式版 v1.0.0 起不编译（整份 InvisibleMonitor.cs 进同一道闸）
@@ -149,6 +147,8 @@ public sealed class WkAccess : ICSharpMod
         KillCueRuntime.Start(modDir);
         // AD659 第四批 36：读入两份独立剧情音；此时设置已从 WkConfig 贴回。
         StorySounds.Init(modDir);
+        EnemyHealthAlerts.Init(modDir);
+        ResidentAudio.Start();
         // 复查记录（AD659 第21项）：只在本次进程内存留最近200条、同进程热重载沿用、退出即空；
         // 不读写旧 复查记录.txt 或清空。必须早于下面各处播报，否则开局那几句会记不上。
         SpeechHistory.Init(modDir);
@@ -359,6 +359,9 @@ public sealed class WkAccess : ICSharpMod
         }
         catch (Exception ex) { A11yLog.Warning($"[生命周期] 清理热重载残留补丁失败（不影响启动）: {ex.Message}"); }
         _harmony.PatchAll();
+        // 必须在热重载清理之后挂位置回调，先接好雷达再接收原生锁定初值。
+        EnemyRadar.Start(modDir, _harmony);
+        NativeLockObserver.Start(new global::WkAccess.A11yMod.Features.Control.LockHealthPolicy()); // AD659-48/49：原生锁敌名字与当前敌人血量；只订事件，无轮询
         // 棍式切换闸门（左/上/右 十字键的切棍式）：2026-09-20 首版按用户要求**整体删除**，
         // 2026-10-04 照筋斗云闸门重做了一版（非战斗连按三下才切），**同日按用户要求再撤掉**——
         // 实机反馈：闸门按住了棍式，却把"非战斗双击问传送"的手感改坏了（询问被压后 0.4 秒、
@@ -590,7 +593,7 @@ public sealed class WkAccess : ICSharpMod
 #endif
 
         // AD659 第38/39项：在学生1已提供同签名剧情/字幕通知之后接单向只读端口，
-        // 再由本组处理器仅挂影片状态/跳转两个口述专用时序钩子。不重复挂剧情/字幕钩子。
+        // 同步影片状态、跳转和角色对白标记（即使关闭字幕也能让出旁白）。
         NarrationStoryWiring.Install();
         AudioDescriptionHandler.Apply(_harmony, modDir);
 
@@ -742,9 +745,11 @@ public sealed class WkAccess : ICSharpMod
         BindingInput.Stop();
         QuickSlotUsePatch.Stop();
         PadTableRuntime.Stop();     // AD659-05 第27项：关表、释放页面屏蔽、撤三行入口和编辑器委托；随后才拆补丁
+        EnemyRadar.Stop();
         NativeLockObserver.Stop();   // AD659-48/49：先关轮次/活门，退目标属性、玩家目标通知与换角通知；无延时任务
         QuickItemResultPatch.Stop();
-        KillCueRuntime.Stop();   // AD659 第50项：先关窄门并释放独立声道，后面的旧回调/未完成事件不再响
+        KillCueRuntime.Stop();
+        ResidentAudio.Stop();    // 一次停止所有音轨并释放共享设备。
         StatusOnset.Stop();   // 第43/45项：先作废旧轮并逐项退订角色/换角/场景通知，重复调用安全
 
         // 拆线全部事件订阅（热重载防重复播报；发布模式下程序集复用，必须 -=）
@@ -915,8 +920,6 @@ public sealed class WkAccess : ICSharpMod
         KeyboardPoller.Stop();   // 键盘键位退订停（2026-10-10 §四.7·7.1 起是事件驱动；这一路只认按下沿，不需要补松开）
         MenuGate.Stop();         // 门自动退出的一次性确认延时放掉（2026-10-10 改事件触发后新增）
         SpatialBeep.Stop();
-        // 攻击预警那一声不另停：它和扫描共用同一个 _player，上面那一行已经把它停掉了（2026-10-13 同日返工，
-        // 原来的第四条声道已撤——见 SpatialBeep.PlayDodge）
         EnvironmentScanSpeaker.Stop();   // 扫描后台任务（叮声循环/延迟播报）存活标志关闭（2026-08-11）
         TalentOverviewSpeaker.Stop();    // 灵光点修正任务存活标志关闭（2026-08-11）
         EditionAwardSpeaker.Stop();

@@ -47,7 +47,7 @@ internal sealed class ScanLockIdentity
     }
 
     /// <summary>装锁时取本地事实。读取失败保存为缺失，不回查、不猜来源，也不拿之后的事件补写。</summary>
-    internal static ScanLockIdentity? Capture(ScanLockOrigin origin, string name, AActor? actor)
+    internal static ScanLockIdentity Capture(ScanLockOrigin origin, string name, AActor? actor)
     {
         bool hasData = false;
         bool hasId = false;
@@ -66,9 +66,7 @@ internal sealed class ScanLockIdentity
         try { mapId = AreasData.MapIdFromMapName(map); } catch { }
         try { world = WkUtils.GetWorld(); } catch { }
         try { pawn = WkUtils.GetControlledPawn(); } catch { }
-        // 纯坐标点沿用旧流程。实体锁即使暂时读不到世界或角色，也要保留扫描来源，
-        // 由传送前的 Validate 拒绝这把无法核对的锁，不能当作概览锁放行。
-        if (actor == null) return null;
+        // 来源取决于装锁入口。扫描到的登记坐标也要直传，概览和剧情站点不调用 Capture。
         var token = new ScanLockIdentity(origin, name, actor, hasData, hasId, id, world, pawn, map, level, mapId);
         // 每个主动扫描锁只在这里读一次游戏事实并留一行，不新增轮询；实机可据它核对传送前能否读到编号。
         try

@@ -834,8 +834,9 @@ namespace WkAccess.BM.Navigation
     public static class NavMenu
     {
         public enum Mode { Idle, Selecting, TeleportConfirm }
-        public static long MenuRevision => 0;
-        public static Mode CurrentMode = Mode.Idle;
+        public static long MenuRevision { get; private set; }
+        static Mode _mode = Mode.Idle;
+        public static Mode CurrentMode { get => _mode; set { _mode = value; MenuRevision++; } }
 
         public static bool ForceLockResult = true;
         public static AActor? ForcedLockActor;

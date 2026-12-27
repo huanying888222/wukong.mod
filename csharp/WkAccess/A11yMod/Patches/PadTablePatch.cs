@@ -34,8 +34,8 @@ internal static class PadTablePatch
             Hook(harmony, AccessTools.Method(typeof(BUI_Button), "OnCustomWidgetNavigation", new[] { typeof(EUINavigation) }), nameof(Navigation), prefix: true);
             Hook(harmony, AccessTools.Method(pageType, "DoUIActionBack"), nameof(Back), prefix: true);
             Hook(harmony, AccessTools.Method(pageType, "DoUIAsTopingImpl"), nameof(Shown));
-            Hook(harmony, AccessTools.Method(pageType, "OnUITempHide"), nameof(Hidden));
-            Hook(harmony, AccessTools.Method(pageType, "OnUIPageDestructImpl"), nameof(Destroyed));
+            Hook(harmony, AccessTools.Method(pageType, "OnUITempHide"), nameof(Hidden), prefix: true);
+            Hook(harmony, AccessTools.Method(pageType, "OnUIPageDestructImpl"), nameof(Destroyed), prefix: true);
             Mounted = true;
             A11yLog.Info("[PadTable] 原生控制器页只读表/编辑器交接钩子已挂载；不修改游戏手柄绑定");
         }

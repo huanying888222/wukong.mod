@@ -25,6 +25,7 @@
     <Compile Include="$(ModRoot)\A11yMod\NativeKeyText.cs" Link="Production\NativeKeyText.cs" />
     <Compile Include="$(ModRoot)\A11yMod\NativeGamepadKeyList.cs" Link="Production\NativeGamepadKeyList.cs" />
     <Compile Include="$(ModRoot)\A11yMod\NativeGamepadSettings.cs" Link="Production\NativeGamepadSettings.cs" />
+    <Compile Include="$(ModRoot)\A11yMod\BindingMenuEntry.cs" Link="Production\BindingMenuEntry.cs" />
     <Compile Include="$(ModRoot)\A11yMod\PadTableRuntime.cs" Link="Production\PadTableRuntime.cs" />
     <Compile Include="$(ModRoot)\A11yMod\Patches\PadTablePatch.cs" Link="Production\PadTablePatch.cs" />
   </ItemGroup>

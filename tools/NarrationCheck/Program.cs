@@ -28,6 +28,7 @@ internal static class Program
 
             CatalogCases.RunAll();
             PlaybackCases.RunAll();
+            SharedAudioCases.Run();
             JointCases.Run();
             WiringCases.Run();
 
@@ -56,6 +57,7 @@ internal static class Program
             {
                 // 每个场景都走生产的完整卸载，包括异常路径。
                 AudioDescriptionHandler.Stop();
+                ResidentAudio.Stop();
                 Harness.Patcher?.UnpatchAll("WkAccess.NarrationCheck");
                 Harness.Patcher = null;
                 Check.Equal(0, GameFrameTick.Entries.Count, "场景收尾后登记任务为0");

@@ -13,6 +13,8 @@ internal static partial class Program
         "audio.nav.near" => SoundCueState.NearEnabled,
         "nav.marker" => WaypointSonar.Enabled,
         "battle.attackAlert" => AttackAlertMonitor.Enabled,
+        "audio.combat.enemyHealth" => EnemyHealthAlerts.Enabled,
+        "audio.combat.radar" => EnemyRadarAudio.Enabled,
         "audio.combat.kill" => KillCueSettings.Enabled,
         "audio.story.start" => Story.Enabled[0],
         "audio.story.end" => Story.Enabled[1],
@@ -22,12 +24,22 @@ internal static partial class Program
     static void SettingsAndPersistence()
     {
         var w = NewWorld();
-        Check("S01a", "缺键初始：声呐导航开、音色低沉、音量100、间隔500、三扫描100", NavigationBeacon.IsEnabled && NavigationBeacon.BeaconTone == 0 && NavigationBeacon.BeaconVolume == 100 && NavigationBeacon.BeaconIntervalMs == 500 && SpatialBeep.ScanVolumeEnemy == 100 && SpatialBeep.ScanVolumeBuilding == 100 && SpatialBeep.ScanVolumeInteract == 100);
-        Check("S01b", "缺键初始：三类新开关开、近距开且100、路标开且100", SoundCueState.IsScanEnabled(ScanKind.Enemy) && SoundCueState.IsScanEnabled(ScanKind.Building) && SoundCueState.IsScanEnabled(ScanKind.Interact) && SoundCueState.NearEnabled && SoundCueState.NearVolume == 100 && WaypointSonar.Enabled && WaypointSonar.Volume == 100);
-        Check("S01c", "缺键初始：攻击预警开/自然/50，击杀开/100", AttackAlertMonitor.Enabled && SpatialBeep.DodgeTone == 0 && SpatialBeep.DodgeVolume == 50 && KillCueSettings.Enabled && KillCueAudio.Volume == 100);
+        Check("S01a", "缺键初始：声呐导航开、音色低沉、音量100、间隔500、三扫描50", NavigationBeacon.IsEnabled && NavigationBeacon.BeaconTone == 0 && NavigationBeacon.BeaconVolume == 100 && NavigationBeacon.BeaconIntervalMs == 500 && SpatialBeep.ScanVolumeEnemy == 50 && SpatialBeep.ScanVolumeBuilding == 50 && SpatialBeep.ScanVolumeInteract == 50);
+        Check("S01b", "缺键初始：三类新开关开、近距开且50、路标开且100", SoundCueState.IsScanEnabled(ScanKind.Enemy) && SoundCueState.IsScanEnabled(ScanKind.Building) && SoundCueState.IsScanEnabled(ScanKind.Interact) && SoundCueState.NearEnabled && SoundCueState.NearVolume == 50 && WaypointSonar.Enabled && WaypointSonar.Volume == 100);
+        Check("S01c", "缺键初始：攻击预警开/自然/80，击杀开/100", AttackAlertMonitor.Enabled && SpatialBeep.DodgeTone == 0 && SpatialBeep.DodgeVolume == 80 && KillCueSettings.Enabled && KillCueAudio.Volume == 100);
         Check("S01d", "缺键初始：两项剧情由端口默认开、100，尚未调用任何剧情播放", Story.Enabled[0] && Story.Enabled[1] && Story.Volumes[0] == 100 && Story.Volumes[1] == 100 && Story.PreviewCalls.Count == 0);
         Check("S01e", "真实 WkConfig 初始未写配置；全部 Default 与读值相符", !File.Exists(WkConfig.FilePath) && w.All.All(d => d.Kind == SettingKind.Bool ? SettingsRegistry.ReadBool(d) == d.DefaultBool : d.Kind == SettingKind.Int ? SettingsRegistry.ReadInt(d) == d.DefaultInt : SettingsRegistry.ReadCycle(d) == d.DefaultInt));
 
+        var speech = w.Battle.Items.Single(x => x.Key == "battle.enemyHealthSpeech");
+        Check("HP-Default", "新配置双关，音量50", !speech.DefaultBool && !EnemyHealthAlerts.SpeechEnabled &&
+            !EnemyHealthAlerts.Enabled && EnemyHealthAlerts.Volume == 50);
+        SettingsRegistry.SetBool(speech, true);
+        w = RestartKeepingConfig();
+        Check("HP-Speech", "单开播报重启后音效仍关", EnemyHealthAlerts.SpeechEnabled && !EnemyHealthAlerts.Enabled);
+        SettingsRegistry.SetBool(w.Battle.Items.Single(x => x.Key == speech.Key), false);
+        SettingsRegistry.SetBool(w.Def("audio.combat.enemyHealth"), true);
+        w = RestartKeepingConfig();
+        Check("HP-Sound", "单开音效重启后播报仍关", !EnemyHealthAlerts.SpeechEnabled && EnemyHealthAlerts.Enabled);
         bool togglesIndependent = true;
         foreach (var key in BoolKeys)
         {
@@ -39,9 +51,9 @@ internal static partial class Program
             SettingsRegistry.SetBool(d, true);
             if (!ActualBool(key) || !SettingsRegistry.ReadBool(d)) togglesIndependent = false;
         }
-        Check("S02", "逐项关闭再打开：10个独立开关都只改本路真值且立即恢复，不串其他九项或音量", togglesIndependent);
+        Check("S02", "逐项关闭再打开：12个独立开关都只改本路真值且立即恢复，不串其他十一项或音量", togglesIndependent);
 
-        var expected = VolumeKeys.ToDictionary(k => k, k => k == "battle.attackAlertVolume" ? 50 : 100);
+        var expected = VolumeKeys.ToDictionary(k => k, k => w.Def(k).DefaultInt);
         bool volumeIndependent = true;
         for (int i = 0; i < VolumeKeys.Length; i++)
         {
@@ -55,10 +67,10 @@ internal static partial class Program
             expected[key] = target;
             if (!File.Exists(WkConfig.FilePath) || !File.ReadAllText(WkConfig.FilePath).Contains($"\"{key}\": {target}")) volumeIndependent = false;
         }
-        Check("S03", "10个音量写入真实WkConfig且模块读回一致；每次只改本路，其他九路保持原值", volumeIndependent);
+        Check("S03", "12个音量写入真实WkConfig且模块读回一致；每次只改本路，其他十一路保持原值", volumeIndependent);
 
         var w2 = RestartKeepingConfig();
-        Check("S04a", "同进程重建注册表并重读真实文件：10个音量非默认值全部保留", VolumeKeys.All(k => SettingsRegistry.ReadInt(w2.Def(k)) == expected[k] && ActualVolume(k) == expected[k]));
+        Check("S04a", "同进程重建注册表并重读真实文件：12个音量非默认值全部保留", VolumeKeys.All(k => SettingsRegistry.ReadInt(w2.Def(k)) == expected[k] && ActualVolume(k) == expected[k]));
         Check("S04b", "磁盘确为实际文件，非工具内置字典", File.Exists(WkConfig.FilePath) && File.ReadAllText(WkConfig.FilePath).Contains("\"audio.nav.nearVolume\": ") && File.ReadAllText(WkConfig.FilePath).Contains("\"audio.story.endVolume\": "));
 
         // 旧键、旧默认和旧音色同样不能因为新增管理页丢掉。
@@ -78,8 +90,8 @@ internal static partial class Program
         // 清掉所有本组键后重建，应回到出厂默认（不是残留上轮运行时字段）。
         foreach (var d in w3.All.ToList()) WkConfig.Remove(d.Key);
         var w4 = RestartKeepingConfig();
-        Check("S06a", "删掉全部声音键后重建：旧音量/间隔及新音量全部回默认（含攻击预警50）", VolumeKeys.All(k => SettingsRegistry.ReadInt(w4.Def(k)) == (k == "battle.attackAlertVolume" ? 50 : 100) && ActualVolume(k) == (k == "battle.attackAlertVolume" ? 50 : 100)) && NavigationBeacon.BeaconIntervalMs == 500);
-        Check("S06b", "删键后重建：10个开关全开，音色均回第0项，故事端口新实例为默认", BoolKeys.All(k => SettingsRegistry.ReadBool(w4.Def(k)) && ActualBool(k)) && SpatialBeep.BeaconTone == 0 && SpatialBeep.DodgeTone == 0);
+        Check("S06a", "删掉全部声音键后重建：旧音量/间隔及新音量全部回默认（含攻击预警80）", VolumeKeys.All(k => SettingsRegistry.ReadInt(w4.Def(k)) == w4.Def(k).DefaultInt && ActualVolume(k) == w4.Def(k).DefaultInt) && NavigationBeacon.BeaconIntervalMs == 500);
+        Check("S06b", "删键后重建：敌人血量音关，其余11个开关全开，音色均回第0项，故事端口新实例为默认", BoolKeys.All(k => SettingsRegistry.ReadBool(w4.Def(k)) == w4.Def(k).DefaultBool && ActualBool(k) == w4.Def(k).DefaultBool) && SpatialBeep.BeaconTone == 0 && SpatialBeep.DodgeTone == 0);
 
         // 坏类型/坏 JSON/未知键都不许抛到菜单；已识别的坏值回默认，保持原文件不被自动覆盖。
         WkConfig.SetString("audio.combat.kill", "not-a-bool");
@@ -88,7 +100,7 @@ internal static partial class Program
         string before = File.ReadAllText(WkConfig.FilePath);
         bool noThrow = true; World w5 = w4;
         try { w5 = RestartKeepingConfig(); } catch { noThrow = false; }
-        Check("S07a", "错误旧值不抛到菜单：开关坏值回默认开启，音量坏值回默认100", noThrow && KillCueSettings.Enabled && SettingsRegistry.ReadBool(w5.Def("audio.combat.kill")) && SpatialBeep.ScanVolumeEnemy == 100 && SettingsRegistry.ReadInt(w5.Def("nav.scanVolEnemy")) == 100);
+        Check("S07a", "错误旧值不抛到菜单：开关坏值回默认开启，音量坏值回默认50", noThrow && KillCueSettings.Enabled && SettingsRegistry.ReadBool(w5.Def("audio.combat.kill")) && SpatialBeep.ScanVolumeEnemy == 50 && SettingsRegistry.ReadInt(w5.Def("nav.scanVolEnemy")) == 50);
         Check("S07b", "识别之外的旧键仍保留、坏配置文件不被重写", WkConfig.Has("audio.unrelated.old") && File.ReadAllText(WkConfig.FilePath) == before);
 
         var w6 = NewWorld();
@@ -103,7 +115,7 @@ internal static partial class Program
             SettingsRegistry.SetInt(d, 33);
             if (SettingsRegistry.ReadInt(d) != 33 || ActualVolume(key) != 33) clamps = false;
         }
-        Check("S08", "10个音量上下界均夹在0/100，不绕圈；边界值写入模块/WkConfig后读回正确", clamps);
+        Check("S08", "12个音量上下界均夹在0/100，不绕圈；边界值写入模块/WkConfig后读回正确", clamps);
 
         var w7 = NewWorld();
         WkConfig.SetInt("nav.scanRadiusBuilding", 6); // 0自动,1=100 ... 6=500

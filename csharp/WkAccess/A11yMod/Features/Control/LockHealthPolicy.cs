@@ -5,7 +5,7 @@ using WkAccess.BM.Battle;
 namespace WkAccess.A11yMod.Features.Control;
 
 /// <summary>
-/// AD659 48/49 的提示规则：只格式化并说出已确认的事实，不读游戏对象、不订阅、不计时。
+/// AD659 48/49 的提示规则：只处理已确认的血量变化与锁敌提示，不读游戏对象、不订阅、不计时。
 /// 48 只在玩家原生动作确实换了有效敌人后调用 <see cref="AnnounceLocked"/>。
 /// 49 按活体对象引用（弱键）保留已达的最深档位；Invalid 不建基线、不占档，Dead 只返回退订。
 /// </summary>
@@ -30,6 +30,20 @@ internal sealed class LockHealthPolicy : ILockHealthRules
     {
         internal bool HasBaseline;
         internal HealthStage Deepest;
+        internal bool CriticalReached;
+
+        // 语音的 25% 和 10% 之间还有一档 20% 的音效。关着时也记进度，打开后不补报。
+        internal void Advance(HealthStage stage, bool critical, string? name = null)
+        {
+            bool announce = HasBaseline && stage > Deepest;
+            bool cue = HasBaseline && (critical ? !CriticalReached : Deepest == HealthStage.None && stage >= HealthStage.Half);
+            HasBaseline = true;
+            if (stage > Deepest) Deepest = stage;
+            CriticalReached |= critical;
+            if (cue) EnemyHealthAlerts.Play(critical);
+            if (announce && EnemyHealthAlerts.SpeechEnabled)
+                SpeakHealth(DisplayName(name) + StageText(stage) + "。");
+        }
     }
 
     // 弱键不会把已失锁、已销毁的敌人留在策略层。切换目标只移动监听，不删除这张历史表。
@@ -65,13 +79,9 @@ internal sealed class LockHealthPolicy : ILockHealthRules
     {
         var kind = Classify(hp, max, out HealthStage stage);
         if (kind != SampleKind.Live) return;
-        if (!_reached.TryGetValue(target, out Reached? record))
-        {
-            record = new Reached();
-            _reached.Add(target, record);
-        }
-        record.HasBaseline = true;
-        if (stage > record.Deepest) record.Deepest = stage;
+        var record = _reached.GetOrCreateValue(target);
+        record.HasBaseline = false;
+        record.Advance(stage, (double)hp / max <= 0.20);
     }
 
     /// <summary>每次真实血量属性通知只调用一次；返回 true 时调用方立即退订并忘掉这条命。</summary>
@@ -84,21 +94,7 @@ internal sealed class LockHealthPolicy : ILockHealthRules
             _reached.Remove(target);
             return true;
         }
-        if (!_reached.TryGetValue(target, out Reached? record))
-        {
-            record = new Reached { HasBaseline = true, Deepest = stage };
-            _reached.Add(target, record);
-            return false;
-        }
-        if (!record.HasBaseline)
-        {
-            record.HasBaseline = true;
-            if (stage > record.Deepest) record.Deepest = stage;
-            return false;
-        }
-        if (stage <= record.Deepest) return false;
-        record.Deepest = stage; // 跨档直接占最深档；被跳过的浅档以后不会补。
-        SpeakHealth(DisplayName(name) + StageText(stage) + "。");
+        _reached.GetOrCreateValue(target).Advance(stage, (double)hp / max <= 0.20, name);
         return false;
     }
 

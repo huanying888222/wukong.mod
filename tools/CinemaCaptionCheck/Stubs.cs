@@ -174,6 +174,7 @@ namespace WkAccess.A11y.UE
 
 namespace WkAccess.A11y
 {
+    static class SpatialBeep { internal const int SR = 44100; }
     static class A11yLog
     {
         public static readonly List<string> Warnings = new();

@@ -77,6 +77,7 @@ internal static class GameFrameTick
 
 public static class EnvironmentScanSpeaker
 {
+    public static bool IsInputPageBlocked() => false;
     public static volatile int SpeechGen;
 
     public static void OnBuildingScanKey(bool fromKeyboard = false)

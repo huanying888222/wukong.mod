@@ -17,84 +17,41 @@ namespace WkAccess.A11yMod;
 internal static class BindingEditorHost
 {
     const string Label = "WK Access";
-    sealed class EntryView : GSUIView
+    sealed class EntryView : BindingMenuEntry
     {
         internal readonly VISettingKeyboard Parent;
-        internal readonly BUI_Button Original, Button;
-        internal readonly BUI_Button? Inner;
-        internal readonly UTextBlock Text;
+        internal readonly BUI_Button Original;
         internal readonly UUserWidget Template;
-        internal readonly FInputSettingTracker? Tracker;
-        internal bool Attached = true;
-        internal EntryView(VISettingKeyboard parent, UUserWidget template, BUI_Button original, FInputSettingTracker? tracker)
+        internal readonly FInputSettingTracker Tracker;
+        internal bool ReturnToWk;
+        internal BUI_Button? FocusedOriginal;
+        internal EntryView(VISettingKeyboard parent, UUserWidget template, BUI_Button original, FInputSettingTracker tracker)
+            : base(parent, "WkAccessKeyEntryKeyboard", BindingEditorHost.Label, template, original, template, 1)
         {
-            Parent = parent; Template = template; Original = original; Button = null!; Tracker = tracker;
-            var widget = UGSE_UMGFuncLib.CreateUserWidgetWithClass(template, new TSubclassOf<UObject>(template.GetClass()))
-                ?? throw new InvalidOperationException("WK Access 控件创建失败");
+            Parent = parent; Template = template; Original = original; Tracker = tracker;
+        }
+
+        internal bool IsOriginal(BUI_Button widget)
+            => widget.Address == Original.Address || widget.Address == Template.Address;
+
+        internal string OriginalLabel()
+        {
             try
             {
-                Button = widget as BUI_Button ?? throw new InvalidOperationException("WK Access 入口不是按钮");
-                Inner = GSUIUtil.FindChildWidget(widget, "BI_Btn") as BUI_Button;
-                Text = GSUIUtil.FindChildWidget(Inner ?? widget, "TxtName") as UTextBlock
-                    ?? throw new InvalidOperationException("WK Access 入口标签缺失");
-                var oldInner = GSUIUtil.FindChildWidget(template, "BI_Btn") as UUserWidget;
-                var oldText = GSUIUtil.FindChildWidget(oldInner ?? template, "TxtName");
-                if (Button.Address == template.Address || Button.Address == original.Address
-                    || (Inner != null && (Inner.Address == original.Address || Inner.Address == Button.Address))
-                    || Text.Address == oldText?.Address || Text.Address == Button.Address || Text.Address == Inner?.Address)
-                    throw new InvalidOperationException("WK Access 与原生入口共享控件，拒绝写入");
-                Init(new FName("WkAccessBindingEditorKeyboard"), parent, widget);
-                var panel = template.GetParent() ?? throw new InvalidOperationException("原生自定义按键入口容器缺失");
-                panel.AddChild(widget);
-                GSUIPanelSlotHelper.WidgetSlotCopy(template, widget);
-                widget.SetVisibility(ESlateVisibility.SelfHitTestInvisible);
-                if (Inner != null) Button.InitBindSetBtnState(Inner);
-                BindButton(Button);
-                if (Inner != null && Inner.Address != Button.Address) BindButton(Inner);
-                Text.SetText(FText.FromString(Label));
-                A11yLog.Info($"[改键表] 独立入口：原生={original.Address}，模组={Button.Address}，内按钮={Inner?.Address}");
+                var text = (GSUIUtil.FindChildWidget(Original, "TxtName") as UTextBlock)?.GetText().ToString();
+                if (!string.IsNullOrWhiteSpace(text)) return text!.Trim();
             }
-            catch
-            {
-                if (widget.Address != template.Address && widget.Address != original.Address)
-                    try { widget.RemoveFromParent(); } catch { }
-                try { if (AccessTools.Field(parent.GetType(), "ChildViewList")?.GetValue(parent) is System.Collections.IList list) list.Remove(this); } catch { }
-                throw;
-            }
+            catch (Exception ex) { Warn("native-label", ex); }
+            return "自定义键位设置";
         }
 
-        void BindButton(BUI_Button button)
-        {
-            button.OnGSButtonActived += OnActivated;
-            button.InitCustomWidgetNavigationDelegate();
-            button.SetCustomWidgetNavigation(EUINavigation.Up);
-            button.SetCustomWidgetNavigation(EUINavigation.Down);
-        }
-
-        void OnActivated(int _) => BindingEditorHost.Activate(this);
-
-        internal bool Owns(UUserWidget widget)
-            => widget.Address == Button.Address || (Inner != null && widget.Address == Inner.Address);
-
-        internal void Detach()
-        {
-            Attached = false;
-            try { Button.OnGSButtonActived -= OnActivated; } catch { }
-            try { if (Inner != null && Inner.Address != Button.Address) Inner.OnGSButtonActived -= OnActivated; } catch { }
-            try { Button.RemoveFromParent(); } catch { }
-            try
-            {
-                if (AccessTools.Field(Parent.GetType(), "ChildViewList")?.GetValue(Parent) is System.Collections.IList list)
-                    list.Remove(this);
-            }
-            catch { }
-        }
+        protected override void Open() => BindingEditorHost.Activate(this);
     }
 
     static readonly Dictionary<VISettingKeyboard, EntryView> Views = new();
     static readonly Dictionary<IntPtr, EntryView> Widgets = new();
     static readonly HashSet<string> Warned = new(StringComparer.Ordinal);
-    static bool _armed, _padOpened, _keyboardOpened, _blockOwned, _returnToEntry;
+    static bool _armed, _padOpened, _keyboardOpened, _blockOwned;
     static GSUIPage? _blockPage;
     static EntryView? _returnEntry;
     static IntPtr _lastFocusAddress;
@@ -140,6 +97,9 @@ internal static class BindingEditorHost
         _armed = true;
         BindingEditor.KeyboardSaved = NativeKeyboardSaved;
         PadTableEditor.Bind(OpenFromGamepad);
+        PadTableEditor.PageChanged = SyncDevice;
+        PadTableEditor.CurrentRow = EditorRow;
+        PadTableEditor.EditorDetached = () => { if (_padOpened) CloseActive(false); };
     }
 
     internal static void Stop()
@@ -170,9 +130,28 @@ internal static class BindingEditorHost
         A11yLog.Info("[改键表] WK Access 入口已加入原生键盘与鼠标页面");
     }
 
+    static void SyncDevice(VISettingKeyboard? keyboard, ESettingInputStat device)
+    {
+        if (keyboard == null || !Views.TryGetValue(keyboard, out var entry)) return;
+        bool show = device == ESettingInputStat.Keyboard;
+        if (!show && _returnEntry == entry) CloseActive(false);
+        entry.Button.SetVisibility(show ? ESlateVisibility.SelfHitTestInvisible : ESlateVisibility.Collapsed);
+        if (!show) entry.ReturnToWk = false;
+    }
+
+    static string EditorRow() => !BindingEditor.IsOpen ? "" :
+        BindingEditor.ConfirmingRestore ? "恢复默认？" + (BindingEditor.RestoreChoiceYes ? "确认" : "取消")
+        : BindingEditor.DescribeCurrent();
+
+    static void Present()
+    {
+        if (_keyboardOpened) _returnEntry?.ShowRow(EditorRow());
+        if (_padOpened) PadTableRuntime.PresentEditor();
+    }
+
     static bool NativeOpenFromKeyboard(EntryView entry)
     {
-        if (!entry.Attached || BindingEditor.IsOpen) return false;
+        if (!entry.Visible || BindingEditor.IsOpen) return false;
         var page = entry.Parent.GetOwnerPage();
         if (page == null || page.GetIsBlockInput()) return false;
         try
@@ -192,7 +171,8 @@ internal static class BindingEditorHost
             ReleaseKeyboardBlock();
             return false;
         }
-        _keyboardOpened = true; _returnEntry = entry; _returnToEntry = true;
+        _keyboardOpened = true; _returnEntry = entry; entry.ReturnToWk = true;
+        Present();
         ResetAnnouncement();
         return true;
     }
@@ -210,7 +190,7 @@ internal static class BindingEditorHost
 
     static void Activate(EntryView entry)
     {
-        if (!_armed || !entry.Attached || BindingEditor.IsOpen) return;
+        if (!_armed || !entry.Visible || BindingEditor.IsOpen) return;
         if (NativeOpenFromKeyboard(entry)) return;
         if (!BindingEditor.IsOpen)
         {
@@ -231,7 +211,7 @@ internal static class BindingEditorHost
 
     static void RestoreEntryFocus(EntryView? entry)
     {
-        if (entry == null || !entry.Attached) return;
+        if (entry == null || !entry.Visible) return;
         ResetAnnouncement();
         try { entry.Button.SetFocusOn(EFocusReason.ManualSet); }
         catch (Exception ex) { Warn("refocus", ex); }
@@ -243,10 +223,11 @@ internal static class BindingEditorHost
     {
         bool pad = _padOpened, keyboard = _keyboardOpened;
         var entry = _returnEntry;
+        entry?.ShowRow("");
         _padOpened = _keyboardOpened = false;
         _returnEntry = null;
         ReleaseKeyboardBlock();
-        if (keyboard) { _returnToEntry = true; RestoreEntryFocus(entry); }
+        if (keyboard) RestoreEntryFocus(entry);
         if (pad)
         {
             try { PadTableEditor.Return(); }
@@ -257,6 +238,7 @@ internal static class BindingEditorHost
     static void CloseActive(bool restoreFocus)
     {
         bool wasOpen = BindingEditor.IsOpen;
+        _returnEntry?.ShowRow("");
         _padOpened = _keyboardOpened = false;
         _returnEntry = null;
         if (wasOpen) BindingEditor.Close();
@@ -271,13 +253,12 @@ internal static class BindingEditorHost
     internal static void OnSettingHidden()
     {
         CloseActive(false);
-        _returnToEntry = false;
+        foreach (var entry in Views.Values) entry.ReturnToWk = false;
     }
 
     internal static void OnSettingDestroyed()
     {
         CloseActive(false);
-        _returnToEntry = false;
         foreach (var entry in Views.Values.ToArray()) entry.Detach();
         Views.Clear(); Widgets.Clear();
     }
@@ -289,20 +270,20 @@ internal static class BindingEditorHost
         if (BindingEditor.IsOpen) return true;
         if (Widgets.TryGetValue(widget.Address, out var entry))
         {
-            if (!entry.Attached) return false;
-            _returnToEntry = true;
-            ResetAnnouncement();
-            AnnounceFocus(widget.Address, Label);
+            if (!entry.Visible) return false;
+            entry.ReturnToWk = true;
+            A11yLog.Info("[改键表] 焦点：WK Access");
+            AnnounceFocus(entry.Button.Address, Label);
             return true;
         }
         foreach (var candidate in Views.Values)
         {
-            if (!candidate.Attached) continue;
-            if (widget.Address == candidate.Original.Address || widget.Address == candidate.Parent.GetRootUserWidget().Address)
-            {
-                _returnToEntry = false;
-                break;
-            }
+            if (!candidate.IsOriginal(widget) || !candidate.Visible) continue;
+            candidate.FocusedOriginal = widget;
+            candidate.ReturnToWk = false;
+            // 外层与 BI_Btn 会先后收到同一次焦点。用同一个地址去重，换到 WK 再回来仍立即读。
+            AnnounceFocus(candidate.Template.Address, candidate.OriginalLabel());
+            return true;
         }
         return false;
     }
@@ -314,14 +295,15 @@ internal static class BindingEditorHost
         if (BindingEditor.IsOpen) return true;
         foreach (var entry in Views.Values)
         {
-            if (!entry.Attached) continue;
-            if (source.Address == entry.Original.Address && direction == EUINavigation.Down)
+            if ((!entry.IsOriginal(source) && !entry.Owns(source)) || !entry.Visible) continue;
+            if (entry.IsOriginal(source) && direction == EUINavigation.Down)
             {
+                entry.FocusedOriginal = source;
                 target = entry.Button; return true;
             }
             if (entry.Owns(source) && direction == EUINavigation.Up)
             {
-                target = entry.Original; return true;
+                target = entry.FocusedOriginal ?? entry.Original; return true;
             }
             if (entry.Owns(source) && direction == EUINavigation.Down)
             {
@@ -333,8 +315,9 @@ internal static class BindingEditorHost
 
     internal static bool OriginalActivated(VISettingKeyboard parent)
     {
-        if (!Views.TryGetValue(parent, out var entry) || !entry.Attached) return true;
-        _returnToEntry = false;
+        if (!Views.TryGetValue(parent, out var entry)) return true;
+        if (!entry.Visible) return false;
+        entry.ReturnToWk = false;
         return true;
     }
 
@@ -342,7 +325,7 @@ internal static class BindingEditorHost
     internal static bool RestoreFocus(VISettingKeyboard parent)
     {
         if (BindingEditor.IsOpen) return false;
-        if (!_returnToEntry || !Views.TryGetValue(parent, out var entry) || !entry.Attached) return true;
+        if (!Views.TryGetValue(parent, out var entry) || !entry.ReturnToWk || !entry.Visible) return true;
         RestoreEntryFocus(entry);
         return false;
     }
@@ -352,6 +335,7 @@ internal static class BindingEditorHost
         var before = BindingEditor.IsOpen;
         var result = BindingEditor.NativeBack(now);
         if (result == BindingEditorBackResult.Closed && before) RestoreAfterUserClose();
+        else if (before) Present();
         return result != BindingEditorBackResult.PassThrough;
     }
 
@@ -377,6 +361,7 @@ internal static class BindingEditorHost
         bool before = BindingEditor.IsOpen;
         bool consumed = BindingEditor.Handle(control, pad, down, shift, ctrl, alt, now);
         if (before && !BindingEditor.IsOpen) RestoreAfterUserClose();
+        else if (before && consumed) Present();
         return consumed;
     }
 

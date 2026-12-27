@@ -159,7 +159,14 @@ public static partial class NavMenu
 
     // ── 四个独立锁定槽（互不冲突：长按哪里锁定，就长按哪里解锁）──
     static NavPoint? _landmarkLock;   // 左键：坐标（土地庙/打坐等）
-    static NavPoint? _enemyLock;      // 下键：怪物/Boss（2026-08-17 起锁定即导航，同建筑/交互槽）
+    internal static event Action<AActor?>? EnemyLockChanged;
+    static NavPoint? _enemyLock;
+    static void SetEnemyLock(NavPoint? value)
+    {
+        if (ReferenceEquals(_enemyLock, value)) return;
+        _enemyLock = value;
+        EnemyLockChanged?.Invoke(value?.Actor);
+    }
     static NavPoint? _interactLock;   // 右键：交互物（原 LT，2026-08-21 迁移）
     static NavPoint? _storyLock;      // 上键：剧情菜单 A 确认的剧情站（2026-08-10 独立槽，不再复用建筑槽）
 
@@ -576,21 +583,22 @@ public static partial class NavMenu
             if (speak) Speak("目标已消失");
             return false;
         }
-        _enemyLock = new NavPoint
+        var point = new NavPoint
         {
             Name = t.Name,
             X = t.Position.X, Y = t.Position.Y, Z = t.Position.Z,
             Actor = actor,
             ScanOrigin = ScanLockIdentity.Capture(ScanLockOrigin.Enemy, t.Name, actor),
         };
-        _lastLockSlot = _enemyLock;
+        SetEnemyLock(point);
+        _lastLockSlot = point;
         NoteLockAttached();   // 锁定挂上时刻（路标声呐"后挂优先"比较用，2026-10-09）
-        A11yLog.Debug($"[NavMenu] 锁定怪物: {_enemyLock.Name}");
+        A11yLog.Debug($"[NavMenu] 锁定怪物: {point.Name}");
         if (speak) Speak("已锁定");
         // 2026-08-17 用户要求：怪物锁改为锁定即导航（原仅追踪播报）。
         // 锁定即启动 AI 完整跟随（弯道/进度/偏离/到达，起步播全长），owner=怪物锁（只有下键长按能停）
-        StealNavigation(_enemyLock);   // 导航归别人 → 撕旧票（锁与导航一一对应）
-        RouteFollower.StartFollowTo(t.Name, t.Position.X, t.Position.Y, t.Position.Z, _enemyLock);
+        StealNavigation(point);   // 导航归别人 → 撕旧票（锁与导航一一对应）
+        RouteFollower.StartFollowTo(t.Name, t.Position.X, t.Position.Y, t.Position.Z, point);
         return true;
     }
 
@@ -615,7 +623,7 @@ public static partial class NavMenu
     {
         if (_enemyLock == null) return false;
         RouteFollower.StopIfOwner(_enemyLock);
-        _enemyLock = null;
+        SetEnemyLock(null);
         return true;
     }
 
@@ -1223,6 +1231,7 @@ public static partial class NavMenu
             // 换壳：锁还是那把锁（导航 owner 引用不变，RouteFollower 不用重启），只换 Actor 和坐标
             var p = found.GetActorLocation();
             t.Actor = found;
+            if (ReferenceEquals(t, _enemyLock)) EnemyLockChanged?.Invoke(found);
             t.X = p.X; t.Y = p.Y; t.Z = p.Z;
             t.ReacquireCount++;
             t.LostCount++;
@@ -1243,7 +1252,7 @@ public static partial class NavMenu
     {
         if (t == null) return;
         if (_landmarkLock == t) _landmarkLock = null;
-        if (_enemyLock == t) _enemyLock = null;
+        if (_enemyLock == t) SetEnemyLock(null);
         if (_interactLock == t) _interactLock = null;
         if (_storyLock == t) _storyLock = null;
         if (ReferenceEquals(_lastLockSlot, t)) _lastLockSlot = null;
@@ -1278,7 +1287,7 @@ public static partial class NavMenu
                 n++;
             }
             _storyLock = null;
-            _enemyLock = null;
+            SetEnemyLock(null);
             _landmarkLock = null;
             _interactLock = null;
             _lastLockSlot = null;

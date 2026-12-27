@@ -733,6 +733,8 @@ internal static partial class RouteFollower
         /// 典型是"一路往下跳"的落差路——反向（To→From）照常会命中端点，但落差是跳下来的、爬不上去，
         /// 命中后只会把人往崖上引，所以反向匹配直接跳过（回程靠传送）。默认 false = 双向复用（其他内置路线照旧）。</summary>
         public bool OneWay;
+        // 仅经确认的实录允许首次导航从途中接入。其余路线继续按原端点规则匹配。
+        public bool AllowMidJoin;
         /// <summary>折线平面全长（cm，与日志里的"全长"同口径：各段平面距离累加）。加载时算一次，
         /// 给端点闸门（<see cref="CacheGateRatio"/>）和"命中多条按贴合度挑"用——以前是每次匹配现算。</summary>
         public float LenCm;
@@ -1297,6 +1299,7 @@ internal static partial class RouteFollower
         bool usedCache = false;
         bool rejoinSpoke = false;   // ⓪b 续接且已播过"带你回到路线上最近的点"（下面别叠"沿内置路线行走"）
         bool usedRelay = false;
+        bool joinedMidway = false;
 
 
         // ⓪ 接力点链优先（2026-09-20 用户方案）：命中就把"一次问 1413m"拆成"一段几十米"，
@@ -1333,7 +1336,8 @@ internal static partial class RouteFollower
         // ① 内置路线优先（2026-09-07）：实测路线端点命中（50m 内、方向不限）
         // 即直接用——NavMesh 可能给出"网格连通、实际被挡墙/断崖卡死"的错误路线（小雷音寺-寺门
         // 方向实测：正向撞墙、反向可走），实测路线是真实走通的，永远可走（广谋→白雾泽同款）。
-        else if (TryCacheRoute(origin, goal, out var cachePath))
+        else if ((joinedMidway = TryJoinRecording(origin, goal, out var cachePath))
+                 || TryCacheRoute(origin, goal, out cachePath))
         {
             newPath = cachePath;
             usedCache = true;
@@ -1350,7 +1354,8 @@ internal static partial class RouteFollower
                 _cachePath = new List<FVector>(cachePath);
                 _cacheGoal = goal;
             }
-            A11yLog.Warning("[路线跟随] 用内置路线（端点命中优先）");
+            A11yLog.Warning(joinedMidway ? "[路线跟随] 用内置路线（实录途中接入）"
+                                         : "[路线跟随] 用内置路线（端点命中优先）");
         }
         // ①b 路线网规划（2026-10-24 用户要求）：没有"一条线直达"时，看能不能"接驳 + 换乘"走网内。
         //    只对第一~五章生效（<see cref="RoutePlanner.AppliesHere"/>；2026-12-03 扩到第三、四章，

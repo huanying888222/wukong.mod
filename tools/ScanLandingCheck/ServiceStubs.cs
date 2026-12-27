@@ -104,10 +104,12 @@ namespace WkAccess.BM.Navigation
 
     public static class TeleportPreloader
     {
+        public static Task? Pending;
+        public static void Abort(string why) => TestState.PreloadAborts++;
         public static Task? Arm(string name, float x, float y, float z)
         {
             TestState.NotePreloadArm(name, new FVector(x, y, z));
-            return Task.CompletedTask;
+            return Pending ?? Task.CompletedTask;
         }
         public static void ReleaseAfterArrival() => TestState.NotePreloadRelease();
     }

@@ -22,6 +22,8 @@ internal static partial class Program
         "BM/Battle/LockedEnemyHealthSubscription.cs",
         "A11yMod/Features/Control/LockHealthPolicy.cs",
         "A11yMod/Patches/NativeLockInputPatch.cs",
+        "BM/Battle/EnemyRadar.cs",
+        "A11y/EnemyHealthAlerts.cs",
     };
 
     static int Main(string[] args)
@@ -64,7 +66,7 @@ internal static partial class Program
             var text = new StringBuilder();
             text.AppendLine("AD659-48/49 原生锁敌与血量提醒 专项回放");
             text.AppendLine("总用例=" + Records.Count + " 通过=" + passed + " 失败=" + failed + " 来源审计=" + (audit.Passed ? "PASS" : "FAIL"));
-            text.AppendLine("离线替身：引擎 Actor/Attribute/TargetInfo、输入路由、读屏；被链接的四个生产文件均直接编译执行。");
+            text.AppendLine("离线替身：引擎 Actor/Attribute/TargetInfo、输入路由、读屏；被链接的六个生产文件均直接编译执行。");
             text.AppendLine();
             foreach (var c in Records)
             {
@@ -94,9 +96,14 @@ internal static partial class Program
 
     static void RunAll()
     {
+        EnemyHealthAlerts.Init("fixture");
+        AddAlertCases();
+        EnemyHealthAlerts.SpeechEnabled = true;
+        EnemyHealthAlerts.SetEnabled(false);
         AddThresholdCases();
         AddNativeLockSourceCases();
         AddLifecycleCases();
+        AddRadarCases();
     }
 
     static void Case(string id, string name, Action body)
@@ -104,6 +111,8 @@ internal static partial class Program
         var rec = new CaseRecord { Id = id, Name = name };
         try
         {
+            ResidentAudio.Clips.Clear();
+            if (id.StartsWith("HP")) { EnemyHealthAlerts.SpeechEnabled = false; EnemyHealthAlerts.SetEnabled(false); }
             body();
             rec.Passed = true;
         }
@@ -118,6 +127,7 @@ internal static partial class Program
             if (sim != null) rec.Timeline = sim.Timeline.ToList();
             rec.Speech = A11yTolk.Spoken.Select(s => s.ToString()).ToList();
             rec.Diagnostics = A11yLog.Lines.ToList();
+            EnemyRadar.Stop();
             NativeLockObserver.Stop();
             Sim.Active = null;
         }
@@ -192,6 +202,14 @@ internal static partial class Program
                 }
             }
         }
+        string main = File.ReadAllText(Path.Combine(modRoot, "ModMain.cs"));
+        int cleanup = main.IndexOf("_harmony.UnpatchAll(HarmonyId)", StringComparison.Ordinal);
+        int radar = main.IndexOf("EnemyRadar.Start(modDir, _harmony)", StringComparison.Ordinal);
+        int observe = main.IndexOf("NativeLockObserver.Start(", StringComparison.Ordinal);
+        bool wired = cleanup >= 0 && radar > cleanup && observe > radar &&
+            main.IndexOf("EnemyRadar.Stop()", StringComparison.Ordinal) > observe;
+        a.Lines.Add("  EnemyRadar lifecycle=" + wired);
+        if (!wired) a.Passed = false;
         string patch = File.ReadAllText(Path.Combine(modRoot, ProdFiles[3].Replace('/', Path.DirectorySeparatorChar)));
         foreach (string required in new[] { "b1.BUIACameraLock", "b1.BUIAAxisCameraLockSwitchTarget", "OnTriggerInputAction", "NativeLockObserver.BeginPlayerLockAction", "NativeLockObserver.CompletePlayerLockAction", "NativeLockObserver.CancelPlayerLockAction" })
         {
@@ -212,6 +230,66 @@ internal static partial class Program
         }
         else { a.Passed = false; a.Lines.Add("  GameTargetLock missing for source-tag audit"); }
         return a;
+    }
+
+    static void AddAlertCases()
+    {
+        void Sounds(params string[] expected)
+        {
+            True(ResidentAudio.Clips.Select(x => x.File).SequenceEqual(expected), "出声文件或次数不符");
+            True(ResidentAudio.Clips.All(x => x.Gain == 0.5f), "默认增益必须为50%");
+        }
+        Case("HP01", "默认双关，锁敌名称照报", () =>
+        {
+            var s = new Sim(); var e = s.AddEnemy("黑熊精");
+            s.PressLock(Device.Gamepad, e);
+            SetHp(s, e, 50, "半血"); SetHp(s, e, 10, "濒死");
+            Expect(0, "黑熊精已锁定。"); Sounds();
+        });
+        Case("HP02", "仅音效，半血与危急含等号，回血不重复", () =>
+        {
+            EnemyHealthAlerts.SetEnabled(true);
+            var s = new Sim(false); var e = s.AddEnemy("黑熊精", 10000, 10000);
+            s.AutoWriteManual(e); s.StartSession();
+            SetHp(s, e, 5001, "略高"); Sounds();
+            SetHp(s, e, 5000, "半血"); SetHp(s, e, 2500, "重伤");
+            SetHp(s, e, 2001, "略高"); Sounds("health50.wav");
+            SetHp(s, e, 2000, "危急"); Sounds("health50.wav", "health20.wav");
+            SetHp(s, e, 8000, "恢复"); SetHp(s, e, 900, "濒死");
+            Sounds("health50.wav", "health20.wav"); Expect(0);
+        });
+        Case("HP03", "双开，跨档只给最深档", () =>
+        {
+            EnemyHealthAlerts.SpeechEnabled = true; EnemyHealthAlerts.SetEnabled(true);
+            var s = new Sim(false); var e = s.AddEnemy("黑熊精");
+            s.AutoWriteManual(e); s.StartSession();
+            SetHp(s, e, 9, "跨档"); Expect(0, "黑熊精濒死。"); Sounds("health20.wav");
+        });
+        Case("HP04", "首次残血与直接击杀均不提醒", () =>
+        {
+            EnemyHealthAlerts.SpeechEnabled = true; EnemyHealthAlerts.SetEnabled(true);
+            var s = new Sim(false); var e = s.AddEnemy("黑熊精", 16);
+            s.AutoWriteManual(e); s.StartSession();
+            SetHp(s, e, 14, "仍危急"); SetHp(s, e, 0, "击杀"); Expect(0); Sounds();
+        });
+        Case("HP05", "关闭期间过档再开不补报，仍能听下一档", () =>
+        {
+            var s = new Sim(false); var e = s.AddEnemy("黑熊精");
+            s.AutoWriteManual(e); s.StartSession();
+            SetHp(s, e, 45, "静默过档");
+            EnemyHealthAlerts.SpeechEnabled = true; EnemyHealthAlerts.SetEnabled(true);
+            SetHp(s, e, 43, "不补报"); Expect(0); Sounds();
+            SetHp(s, e, 25, "只念重伤"); Expect(0, "黑熊精重伤。"); Sounds();
+            SetHp(s, e, 20, "只响危急"); Expect(0, "黑熊精重伤。"); Sounds("health20.wav");
+        });
+        Case("HP06", "只开语音，三档保持原样", () =>
+        {
+            EnemyHealthAlerts.SpeechEnabled = true;
+            var s = new Sim(false); var e = s.AddEnemy("黑熊精");
+            s.AutoWriteManual(e); s.StartSession();
+            foreach (var hp in new[] { 50, 25, 20, 10 }) SetHp(s, e, hp, "降血");
+            Expect(0, "黑熊精半血。", "黑熊精重伤。", "黑熊精濒死。"); Sounds();
+        });
     }
 
     static void AddThresholdCases()

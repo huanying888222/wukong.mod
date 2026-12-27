@@ -8,7 +8,7 @@ import time
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[3]
-OUT = REPO / ".work" / "reverse"
+OUT = (Path(sys.argv[1]) if len(sys.argv) > 1 else REPO / ".work" / "reverse") / f"run-{time.time_ns()}"
 SRC = REPO / "csharp" / "WkAccess"
 TOOL = REPO / "tools" / "ScanLandingCheck" / "run.bat"
 INJECT = Path(__file__).resolve().parent / "inject.py"
@@ -21,16 +21,11 @@ CASES = [
     ("V06", "T16", "扩大例外：98号图怪物/交互物整类不再核对编号", "BM/Navigation/ScanTeleportIdentity.cs"),
     ("V07", "T31", "失败自动补传：首次未站稳后又向目标补搬一次", "BM/Navigation/TeleportHelper.Scan.cs"),
     ("V08", "T23", "旧确认作用到新目标：删掉同一把活锁的引用核对", "BM/Navigation/NavMenu.ScanTeleport.cs"),
+    ("V09", "T04", "扫描交互物误启动旧预载", "BM/Navigation/TeleportHelper.Scan.cs"),
 ]
 
-if OUT.exists():
-    # The resolved target is checked to be strictly inside this workspace before removal.
-    resolved = OUT.resolve()
-    expected = (REPO / ".work" / "reverse").resolve()
-    if resolved != expected:
-        raise SystemExit("refuse to clear unexpected reverse directory")
-    shutil.rmtree(resolved)
 OUT.mkdir(parents=True)
+print(f"OUTPUT {OUT}")
 
 summary = []
 for vid, case, error, changed in CASES:

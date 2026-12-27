@@ -293,6 +293,7 @@ $descFiles = @{}
 $edition = Get-Content -LiteralPath (Join-Path $repo 'tools\audio_description\approved_edition.tsv') -Encoding UTF8
 foreach ($line in $edition) {
     $table, $count, $hash = $line -split '\t'
+    if ($table -eq 'preview.tsv') { continue } # 试听入口已移除，录音由序章正文引用。
     if ($table -eq 'wwise-events.tsv') { $voiceCount = [int]$count; continue }
     if ($table -notmatch '^[a-z-]+\.tsv$') { throw "无法识别的口述表名 $table" }
     $descFiles[$table] = $hash
@@ -301,7 +302,7 @@ foreach ($line in $edition) {
         $descFiles[$hit.Value + '.wav'] = $hit.Value
     }
 }
-if (!$voiceCount -or $descFiles.Count -ne (5 + $voiceCount)) { throw "口述表或录音引用数量与批准清单不符" }
+if (!$voiceCount -or $descFiles.Count -ne (4 + $voiceCount)) { throw "口述表或录音引用数量与批准清单不符" }
 New-Item -ItemType Directory -Force -Path $descDst | Out-Null
 foreach ($name in $descFiles.Keys) {
     $src = Join-Path $descSrc $name

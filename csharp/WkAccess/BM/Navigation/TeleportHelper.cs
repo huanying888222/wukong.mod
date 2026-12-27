@@ -389,7 +389,6 @@ public static partial class TeleportHelper
         public int Attempts;
         public bool Decided;
         /// <summary>AD659-61：主动扫描直传规划的朝向点；null=旧入口仍由 InteractTarget 决定。</summary>
-        public FVector? ScanFacing = null; // 普通传送沿用原朝向，仅扫描传送填入目标位置。
         public bool LiveEnemy => MonsterTeleport || LiveTarget || OffsetCm >= 400f;
     }
 
@@ -665,9 +664,7 @@ public static partial class TeleportHelper
             // 只转向、不播报交互范围状态（2026-09-19 用户要求：只要精准传送，不要一堆播报）。
             try
             {
-                if (s.ScanFacing.HasValue)
-                    FaceScanTarget(pos, s.ScanFacing.Value);
-                else if (s.InteractTarget != null && !s.InteractTarget.IsDestroyed)
+                if (s.InteractTarget != null && !s.InteractTarget.IsDestroyed)
                     FaceInteractTarget(s.InteractTarget);
             }
             catch (Exception ex) { A11yLog.Warning($"[传送] 到达转向异常: {ex.Message}"); }
@@ -737,30 +734,6 @@ public static partial class TeleportHelper
     /// 依据：游戏挑交互目标时要求"玩家正面与目标夹角 ≤90°"（BPS_PlayerInteractComp.GetBestInteractiveActor，
     /// 除非该交互物设了 IgnorePlayerOrientation）；站在它旁边但背对它 → 游戏压根不选它 → 没有交互提示。
     /// 只改 yaw，俯仰角保持玩家原样；拿不到控制器/锚点就静默跳过（不影响落点与到达播报）。</summary>
-    /// <summary>AD659-61：按扫描落点规划出的朝向点转角色与镜头；只用于新的已锁扫描直传。</summary>
-    static bool FaceScanTarget(FVector from, FVector target)
-    {
-        try
-        {
-            var pawn = WkUtils.GetControlledPawn();
-            var ctrl = WkUtils.GetPlayerController();
-            if (pawn == null || pawn.IsDestroyed || ctrl == null) return false;
-            double dx = target.X - from.X, dy = target.Y - from.Y;
-            if (dx * dx + dy * dy < 1) return false;
-            float yaw = (float)(Math.Atan2(dy, dx) * 180 / Math.PI);
-            pawn.SetActorRotation(new FRotator(0, yaw, 0), true);
-            var cur = ctrl.GetControlRotation();
-            ctrl.SetControlRotation(new FRotator(cur.Pitch, yaw, 0f));
-            A11yLog.Info($"[传送] 已按扫描落点转向（yaw={yaw:F1}）");
-            return true;
-        }
-        catch (Exception ex)
-        {
-            A11yLog.Warning($"[传送] 扫描落点转向异常: {ex.Message}");
-            return false;
-        }
-    }
-
     static bool FaceInteractTarget(AActor target)
     {
         try

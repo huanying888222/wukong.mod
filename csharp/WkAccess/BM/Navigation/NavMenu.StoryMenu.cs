@@ -93,6 +93,7 @@ public static partial class NavMenu
             if (_inStations)
             {
                 _inStations = false;
+                System.Threading.Interlocked.Increment(ref _menuRevision);
                 _sel = _lineSel;
                 _menuCount = _lines?.Count ?? 0;
                 Speak("返回线路列表，" + SpeakCurrentText());
@@ -158,6 +159,7 @@ public static partial class NavMenu
             // 先按站点层记下当前位置，再切回线路层；_sel 的身份在这里换了，不能再写站点表。
             RememberCurrentBrowsePosition();
             _inStations = false;
+            System.Threading.Interlocked.Increment(ref _menuRevision);
             _sel = _lineSel;
             _menuCount = _lines?.Count ?? 0;
             RememberCurrentBrowsePosition();
@@ -206,7 +208,7 @@ public static partial class NavMenu
             CurrentMode = Mode.Selecting;
             // 默认首次也归一化写入首项；旧下标越界时写回安全回落值。只写本章。
             RememberCurrentBrowsePosition();
-            A11yLog.Info($"[NavMenu] 剧情菜单: 第{chapter}章 {_menuChapter.Name} 共{_lines.Count}条线路");
+            A11yLog.Info($"[NavMenu] 剧情菜单: 第{chapter}章 {_menuChapter.Name} 共{_lines.Count}条线路，恢复到{_lines[_sel].Name}");
             // 合并成一句播报：两次打断式连发第二句会掐掉第一句（2026-08-10 修复）
             var first = SpeakCurrentText();
             var msg = $"剧情菜单，{_menuChapter.Name}，共{_lines.Count}条线路";
@@ -340,7 +342,9 @@ public static partial class NavMenu
                 return;
             }
 
+            // 线路与站点共用 Selecting。切层时旧手柄按住也必须失效。
             _inStations = true;
+            System.Threading.Interlocked.Increment(ref _menuRevision);
             _menuCount = line.Route.Count;
             _sel = RestoreStationIndex(_menuChapter.ChapterId, lineIndex, _menuCount);
             RememberCurrentBrowsePosition();
@@ -397,7 +401,8 @@ public static partial class NavMenu
         _lastLockSlot = _storyLock;
         NoteLockAttached();   // 锁定挂上时刻（路标声呐"后挂优先"比较用，2026-10-09）
 
-        A11yLog.Info($"[NavMenu] 锁定剧情第{chapter?.ChapterId ?? 0}章站点: {st.Name} ({(res.Actor != null ? "实时目标" : "静态坐标兜底")})");
+        A11yLog.Info($"[NavMenu] 锁定剧情第{chapter?.ChapterId ?? 0}章站点: {st.Name} ({(res.Actor != null ? "实时目标" : "静态坐标兜底")})"
+                     + $" 人=({playerPos.Value.X:F0},{playerPos.Value.Y:F0},{playerPos.Value.Z:F0}) 目标=({res.Pos.X:F0},{res.Pos.Y:F0},{res.Pos.Z:F0})");
 
         double dx = res.Pos.X - playerPos.Value.X;
         double dy = res.Pos.Y - playerPos.Value.Y;

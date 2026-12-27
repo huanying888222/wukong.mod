@@ -97,6 +97,7 @@ FAULTS = [
 ]
 
 PROD_FILES = [
+    "A11y/ResidentAudio.cs", "A11yMod/Sounds/SoundMenuRuntime.cs", "A11yMod/BindingPrompts.cs",
     "A11y/KillCueAudio.cs", "A11yMod/KillCueSignal.cs", "A11yMod/KillCueSettings.cs",
     "A11yMod/KillCueRuntime.cs", "A11yMod/Features/Battle/KillCuePolicy.cs",
     "BM/Battle/KillCueFacts.cs", "BM/Battle/DefeatSpeaker.cs", "A11yMod/WkConfig.cs",

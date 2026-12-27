@@ -89,8 +89,6 @@ public static class SettingsMenu
     static bool _soundHintSaid;
 
     public static bool IsOpen => _open;
-    internal static bool IsNarrationPreviewRow => _open && _level == 1
-        && CurrentItem?.Key == NarrationSettings.PreviewKey;
     /// <summary>第41项：已进入「无障碍提示音」根的子组（导航/战斗/剧情）内；手柄接线只在此时接管导航键。</summary>
     public static bool IsSoundMenuActive => _open && _groupTrail.Count > 0
         && SoundMenuRuntime.IsSoundRoot(_groupTrail[_groupTrail.Count - 1]);
@@ -157,7 +155,6 @@ public static class SettingsMenu
         if (!_open) return;
         StopSoundPreview();
         _open = false;
-        AudioDescriptionHandler.StopPreview();
         KeyCapture.Cancel();   // 关菜单顺手退出改键态（改键态不属于任何一扇门，别让它悬着）
         _entries = null;
         _entryIdx = 0;
@@ -173,7 +170,6 @@ public static class SettingsMenu
     {
         StopSoundPreview();
         _open = false;
-        AudioDescriptionHandler.StopPreview();
         _groupTrail.Clear();
         _trailIndex.Clear();
         A11yTolk.Suppressed = false;
@@ -187,7 +183,6 @@ public static class SettingsMenu
     {
         StopSoundPreview();
         _open = false;
-        AudioDescriptionHandler.StopPreview();
         _groupTrail.Clear();
         _trailIndex.Clear();
         A11yTolk.Suppressed = false;
@@ -630,7 +625,6 @@ public static class SettingsMenu
     /// <summary>导航后播报当前选中项。**改选中一律调这个**（不是 CurrentText）。</summary>
     static void AnnounceCurrent()
     {
-        AudioDescriptionHandler.StopPreview();
         var text = CurrentText();
         var what = _level == 0 ? "组" : _level == 1 ? "项" : _level == 2 ? "明细"
                  : _level == LEVEL_ENTRY ? "条" : "动作";

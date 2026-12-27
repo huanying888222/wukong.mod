@@ -343,6 +343,7 @@ public static partial class Program
                 OnNativeRun?.Invoke(id);
                 return true;
             },
+            MenuRevision = () => NavMenu.MenuRevision,
             NativeReset = () => { NativeResetCalls++; Calls.Add("native-reset"); },
             NativeUsesOriginalGesture = NativeOriginal,
         };

@@ -95,17 +95,13 @@ internal static class CatalogCases
             Check.Sequence(new[] { 76, 148, 307, 128, 1 }, new[] { "prologue-trial.tsv", "chapters.tsv", "chapter-edges.tsv", "chapter-gaps.tsv", "preview.tsv" }.Select(n => expected[n]), "五表正文合计660引用");
         });
 
-        Program.Case("A02", "试听一行正文与本地样本", () =>
+        Program.Case("A02", "安装目录不含试听索引，序章共用录音仍在", () =>
         {
+            string folder = Path.Combine(Program.ModRoot, "descriptions");
+            Check.True(!File.Exists(Path.Combine(folder, "preview.tsv")), "不分发试听索引");
             var row = Lines("preview.tsv").Single().Split('\t');
-            var cue = DescriptionBank.LoadPreview(Program.Pack) ?? throw new CheckFailed("LoadPreview null");
-            Check.Equal("preview", cue.Event, "试听事件");
-            Check.Equal(row[0], cue.Digest, "试听录音Hash");
-            Check.Equal(row[1], cue.Text, "试听正文");
-            Check.Equal(0, cue.Start, "试听起始");
-            Check.Equal(cue.Duration, cue.End, "试听窗长");
-            Check.True(cue.Clip.Peak > 0 && cue.Clip.Peak <= 0.9201f, "试听样本响度输出有限且非静音");
-            Check.True(cue.Text!.Length <= 60 && cue.Duration > 1000, "试听正文长度和录音时长");
+            Check.True(Lines("prologue-trial.tsv").Any(line => line.Split('\t')[2] == row[0]), "录音仍由序章引用");
+            Check.True(File.Exists(Path.Combine(folder, row[0] + ".wav")), "序章录音完整");
         });
 
         Program.Case("A03", "序章七个片段关系与76行正文/时间/录音逐一吻合", () =>
@@ -220,7 +216,7 @@ internal static class CatalogCases
             Check.True(edges.Begin(int.MaxValue, "/Game/X.X", 1, 0) == null, "未知片段不产生头段");
         });
 
-        Program.Case("A07", "659个唯一WAV文件名等于内容SHA256且四表加试听无一遗漏", () =>
+        Program.Case("A07", "659个唯一WAV文件名等于内容SHA256且四表无一遗漏", () =>
         {
             EnsureAudit();
             Check.Equal(659, Cached.Facts.Count, "WAV唯一文件数");
@@ -231,10 +227,9 @@ internal static class CatalogCases
             foreach (var r in Lines("chapters.tsv")) refs.Add(r.Split('\t')[7]);
             foreach (var r in Lines("chapter-gaps.tsv")) refs.Add(r.Split('\t')[7]);
             foreach (var r in Lines("chapter-edges.tsv")) refs.Add(r.Split('\t')[7]);
-            refs.Add(Lines("preview.tsv")[0].Split('\t')[0]);
-            Check.Equal(659, refs.Count, "正文加试听的唯一录音引用数");
+            Check.Equal(659, refs.Count, "正文的唯一录音引用数");
             Check.True(refs.SetEquals(Cached.Facts.Select(f => f.Hash)), "引用集合与659文件集合双向一致");
-            Check.Equal(660, Lines("prologue-trial.tsv").Length + Lines("chapters.tsv").Length + Lines("chapter-gaps.tsv").Length + Lines("chapter-edges.tsv").Length + Lines("preview.tsv").Length, "正文/试听总引用行");
+            Check.Equal(659, Lines("prologue-trial.tsv").Length + Lines("chapters.tsv").Length + Lines("chapter-gaps.tsv").Length + Lines("chapter-edges.tsv").Length, "正文总引用行");
         });
 
         Program.Case("A08", "659份录音PCM16单声道24kHz、文件名哈希校验及表内时长逐一吻合", () =>

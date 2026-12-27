@@ -10,7 +10,8 @@ internal static class SoundCueState
     static bool _scanBuilding = true;
     static bool _scanInteract = true;
     static bool _nearEnabled = true;
-    static int _nearVolume = 100;
+    internal const int DefaultNearVolume = 50;
+    static int _nearVolume = DefaultNearVolume;
 
     internal static bool IsScanEnabled(ScanKind kind) => kind switch
     {
@@ -40,6 +41,6 @@ internal static class SoundCueState
     {
         _scanEnemy = _scanBuilding = _scanInteract = true;
         _nearEnabled = true;
-        _nearVolume = 100;
+        _nearVolume = DefaultNearVolume;
     }
 }

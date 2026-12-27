@@ -57,7 +57,9 @@ $assets = Join-Path $repo 'csharp\WkAccess'
 foreach ($name in 'ypdh.wav','lubiao.wav','1224.wav') {
     Copy-Item -LiteralPath (Join-Path $assets $name) -Destination (Join-Path $fixtures $name)
 }
-Copy-Item -LiteralPath (Join-Path $assets 'sounds\death.wav') -Destination (Join-Path $sounds 'death.wav')
+foreach ($name in 'health50.wav','health20.wav','enemy_aura.wav','death.wav','cine_start.wav','cine_end.wav') {
+    Copy-Item -LiteralPath (Join-Path $assets "sounds\$name") -Destination (Join-Path $sounds $name)
+}
 $env:SOUNDMENU_FIXTURES = $fixtures
 $env:SOUNDMENU_SOURCE_ROOT = $ModRoot
 $report = Join-Path $OutDir 'SoundMenuCheck.json'

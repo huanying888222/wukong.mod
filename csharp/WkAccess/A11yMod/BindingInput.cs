@@ -67,6 +67,7 @@ internal static class BindingInput
             NativeUsesOriginalGesture = BindingNative.UsesOriginalGesture,
             NativeCanRun = BindingNative.CanRun,
             NativeTryRun = BindingNative.TryRun,
+            MenuRevision = () => NavMenu.MenuRevision,
             NativeReset = BindingNative.Reset,
         });
         _active = true;

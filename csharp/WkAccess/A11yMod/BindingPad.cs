@@ -25,6 +25,7 @@ internal sealed class BindingPadEndpoints
     // 学生 5：默认或改绑后的原生动作。UsesOriginalGesture=true 时仍由旧路径计数/捕获。
     internal Func<string, bool, BindingContext, bool>? NativeCanRun { get; set; }
     internal Func<string, bool, bool>? NativeTryRun { get; set; }
+    internal Func<long>? MenuRevision { get; set; }
     internal Action? NativeReset { get; set; }
     internal Func<string, bool>? NativeUsesOriginalGesture { get; set; }
 }
@@ -115,6 +116,7 @@ internal static class BindingPad
 
     static string _fingerprint = "";
     static BindingContext _context;
+    static long _menuRevision;
     static bool _hasContext;
 
     internal static bool IsInstalled { get { lock (Gate) return _installed; } }
@@ -359,6 +361,9 @@ internal static class BindingPad
         lock (Gate)
         {
             if (!_installed || !ReferenceEquals(_endpoints, ep)) return false;
+            long revision = ep.MenuRevision?.Invoke() ?? 0;
+            bool crossedPage = _hasContext && revision != _menuRevision;
+            _menuRevision = revision;
             string fp = Fingerprint(snapshot);
             if (_fingerprint.Length == 0) _fingerprint = fp;
             else if (!string.Equals(_fingerprint, fp, StringComparison.Ordinal))
@@ -367,7 +372,7 @@ internal static class BindingPad
                 return true;
             }
             if (!_hasContext) { _context = context; _hasContext = true; }
-            else if (_context != context)
+            else if (crossedPage || _context != context)
             {
                 ClearRuntimeUnsafe(); _fingerprint = fp; _context = context; _hasContext = true;
                 return true;

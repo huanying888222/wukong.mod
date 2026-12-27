@@ -27,7 +27,16 @@ internal static class PadTableEditor
     /// <summary>编辑器关闭并释放自己的输入后调用；恢复原控制器入口焦点并释放临时输入屏蔽。</summary>
     public static bool Return() => PadTableRuntime.EditorReturned();
 
-    internal static void ClearWithoutCallback() => _openForEdit = null;
+    internal static Action<VISettingKeyboard?, ESettingInputStat>? PageChanged;
+    internal static Action? EditorDetached;
+    internal static Func<string>? CurrentRow;
+    internal static void ClearWithoutCallback()
+    {
+        _openForEdit = null;
+        PageChanged = null;
+        EditorDetached = null;
+        CurrentRow = null;
+    }
 }
 
 /// <summary>
@@ -44,19 +53,18 @@ internal static class PadTableRuntime
     const string LabelEditor = "WK Access 手柄按键表";
     const string ReadHelp = "出厂默认，只读。左右切换分类，上下逐条浏览，Esc 或 B 返回。";
 
-    sealed class Entry
+    sealed class Entry : BindingMenuEntry
     {
-        public PageHost Host = null!;
-        public TableKind Kind;
-        public int Order;
-        public string Label = "";
-        public BUI_Button Button = null!;
-        public BUI_Button? Inner;
-        public UTextBlock Text = null!;
-        public UUserWidget Widget = null!;
-        public bool Attached;
-        public bool Visible;
-        public void Activated(int _) => TryActivate(this);
+        internal readonly PageHost Host;
+        internal readonly TableKind Kind;
+        internal readonly int Order;
+        internal Entry(PageHost host, TableKind kind, int order, UUserWidget placement, int count)
+            : base(host.View, "WkAccessKeyEntry" + kind, LabelOf(kind), host.Template,
+                host.Anchor, placement, order + 1, count)
+        {
+            Host = host; Kind = kind; Order = order;
+        }
+        protected override void Open() => TryActivate(this);
     }
 
     sealed class PageHost
@@ -66,7 +74,7 @@ internal static class PadTableRuntime
         public UPanelWidget Panel = null!;
         public UUserWidget Template = null!;
         public readonly List<Entry> Entries = new();
-        public BUI_Button? Anchor;
+        public BUI_Button Anchor = null!;
         public bool PageHidden;
         public bool Detached;
     }
@@ -100,13 +108,13 @@ internal static class PadTableRuntime
     {
         string key = where + ":" + ex.GetType().Name;
         if (!Warned.Add(key)) return;
-        try { A11yLog.Warning($"[PadTable] {where} 异常：{ex.GetType().Name}"); } catch { }
+        try { A11yLog.Warning($"[PadTable] {where} 异常：{ex.GetType().Name} {ex.Message}"); } catch { }
     }
 
     static void Say(string text)
     {
         if (string.IsNullOrEmpty(text)) return;
-        try { A11yTolk.Speak(text, interrupt: true); }
+        try { A11yTolk.Speak(text, interrupt: true, bypassSuppress: true); }
         catch (Exception ex) { Warn("speak", ex); }
     }
 
@@ -117,21 +125,45 @@ internal static class PadTableRuntime
         if (view == null) return;
         try
         {
-            var template = Field<UUserWidget>(view, "BISettingFixedItem");
-            var panel = template?.GetParent() as UPanelWidget;
-            if (template == null || panel == null)
+            var device = Field<DSSettingInput>(view, "DataStore")?.SettingInputStat.Value ?? ESettingInputStat.None;
+            var keyboard = Field<VISettingKeyboard>(view, "Keyboard");
+            PadTableEditor.PageChanged?.Invoke(keyboard, device);
+            Hosts.TryGetValue(view, out var host);
+            if (device != ESettingInputStat.Gamepad || host?.PageHidden == true)
             {
-                if (Hosts.TryGetValue(view, out var old)) RemoveHost(view);
-                Warn("template", new MissingMemberException("BI_SettingFixedItem 或容器缺失"));
+                if (host != null) SuspendHost(host);
                 return;
             }
-            if (!Hosts.TryGetValue(view, out var host) || !ReferenceEquals(host.Template, template) || !ReferenceEquals(host.Panel, panel))
+
+            // AD659 RefreshGamepad：BISettingFixedItem 可能是脱离页面的模板。
+            // 用键鼠页的按钮蓝图创建独立实例，挂到手柄页当前最后一行所在的容器。
+            var template = Field<UUserWidget>(keyboard, "BIKeyboradEnter");
+            var last = NativeGamepadSettings.CurrentRows(view).LastOrDefault();
+            var placement = last?.GetRootUserWidget();
+            var original = last?.GetBUIButton();
+            var panel = placement?.GetParent();
+            if (template == null || placement == null || original == null || panel == null)
+            {
+                if (host != null) SuspendHost(host);
+                A11yLog.Info($"[PadTable] 等待手柄设置行：键鼠模板={template != null}，末行={original != null}，容器={panel != null}");
+                return;
+            }
+
+            int count = NativeGamepadSettings.CurrentRowCount(view);
+            if (host == null || host.Template.Address != template.Address || host.Panel.Address != panel.Address)
             {
                 if (host != null) RemoveHost(view);
-                host = CreateHost(view, template, panel);
+                host = CreateHost(view, template, panel, original, placement, count);
                 Hosts.Add(view, host);
+                A11yLog.Info($"[PadTable] 原生 {count} 行，三项按键表共用两行，布局={host.Entries[0].Button.Slot?.GetType().Name}");
+                return;
             }
-            RefreshHost(host);
+            host.Anchor = original;
+            foreach (var entry in host.Entries)
+            {
+                entry.Position(placement, entry.Order + 1, count);
+                entry.Button.SetVisibility(ESlateVisibility.SelfHitTestInvisible);
+            }
         }
         catch (Exception ex)
         {
@@ -140,16 +172,19 @@ internal static class PadTableRuntime
         }
     }
 
-    static PageHost CreateHost(VISettingInput view, UUserWidget template, UPanelWidget panel)
+    static PageHost CreateHost(VISettingInput view, UUserWidget template, UPanelWidget panel,
+        BUI_Button original, UUserWidget placement, int count)
     {
         var page = view.GetOwnerPage() ?? throw new InvalidOperationException("设置页缺失");
-        var host = new PageHost { View = view, Page = page, Panel = panel, Template = template };
+        var host = new PageHost { View = view, Page = page, Panel = panel, Template = template, Anchor = original };
         try
         {
             for (int i = 0; i < 3; i++)
             {
-                var entry = CreateEntry(host, (TableKind)i, i);
+                var entry = new Entry(host, (TableKind)i, i, placement, count);
                 host.Entries.Add(entry);
+                EntryWidgets.Add(entry.Button.Address, entry);
+                if (entry.Inner != null) EntryWidgets.Add(entry.Inner.Address, entry);
             }
             return host;
         }
@@ -161,111 +196,20 @@ internal static class PadTableRuntime
         }
     }
 
-    static Entry CreateEntry(PageHost host, TableKind kind, int order)
+    static void SuspendHost(PageHost host)
     {
-        var widget = UGSE_UMGFuncLib.CreateUserWidgetWithClass(host.Template, new TSubclassOf<UObject>(host.Template.GetClass()))
-            ?? throw new InvalidOperationException("入口控件创建失败");
-        if (ReferenceEquals(widget, host.Template))
-            throw new InvalidOperationException("拒绝复用活模板");
-        try
-        {
-            var button = widget as BUI_Button ?? throw new InvalidOperationException("入口不是按钮");
-            var inner = GSUIUtil.FindChildWidget(widget, "BI_Btn") as BUI_Button;
-            var text = GSUIUtil.FindChildWidget(inner ?? widget, "TxtName") as UTextBlock
-                ?? throw new InvalidOperationException("入口标签缺失");
-            if (button.Address == host.Template.Address || EntryWidgets.ContainsKey(button.Address)
-                || (inner != null && (EntryWidgets.ContainsKey(inner.Address) || inner.Address == host.Template.Address || inner.Address == button.Address)))
-                throw new InvalidOperationException("入口与已有控件共享地址");
-            var entry = new Entry
-            {
-                Host = host, Kind = kind, Order = order, Label = LabelOf(kind),
-                Button = button, Inner = inner, Text = text, Widget = widget, Attached = true, Visible = true
-            };
-            host.Panel.AddChild(widget);
-            GSUIPanelSlotHelper.WidgetSlotCopy(host.Template, widget);
-            widget.SetVisibility(ESlateVisibility.SelfHitTestInvisible);
-            if (inner != null) button.InitBindSetBtnState(inner);
-            BindNavigation(button);
-            if (inner != null && inner.Address != button.Address) BindNavigation(inner);
-            button.OnGSButtonActived += entry.Activated;
-            if (inner != null && inner.Address != button.Address) inner.OnGSButtonActived += entry.Activated;
-            text.SetText(FText.FromString(entry.Label));
-            EntryWidgets[button.Address] = entry;
-            if (inner != null && inner.Address != button.Address) EntryWidgets[inner.Address] = entry;
-            A11yLog.Info($"[PadTable] 已加入只读/交接入口：{entry.Label}");
-            return entry;
-        }
-        catch
-        {
-            try { widget.RemoveFromParent(); } catch { }
-            throw;
-        }
-    }
-
-    static void BindNavigation(BUI_Button button)
-    {
-        button.InitCustomWidgetNavigationDelegate();
-        button.SetCustomWidgetNavigation(EUINavigation.Up);
-        button.SetCustomWidgetNavigation(EUINavigation.Down);
-    }
-
-    static void RefreshHost(PageHost host)
-    {
-        if (host.Detached) return;
-        var data = Field<DSSettingInput>(host.View, "DataStore");
-        bool show = !host.PageHidden && data?.SettingInputStat.Value == ESettingInputStat.Gamepad;
-        try { host.Anchor = NativeGamepadSettings.CurrentRows(host.View).LastOrDefault()?.GetBUIButton(); }
-        catch (Exception ex) { Warn("anchor", ex); host.Anchor = null; }
-        int count = NativeGamepadSettings.CurrentRowCount(host.View);
+        if (_activeHost == host) CancelActive(false);
         foreach (var entry in host.Entries)
-        {
-            if (!entry.Attached) continue;
-            if (!show) { HideEntry(entry); continue; }
-            entry.Visible = true;
-            try { entry.Widget.SetVisibility(ESlateVisibility.SelfHitTestInvisible); }
-            catch (Exception ex) { Warn("show", ex); }
-            position(entry, count);
-        }
-    }
-
-    static void position(Entry entry, int nativeCount)
-    {
-        int row = nativeCount + entry.Order;
-        try
-        {
-            if (entry.Widget.Slot is UGridSlot grid)
-            {
-                grid.SetRow(row);
-                grid.SetColumn(0);
-            }
-            else
-            {
-                // 当前原生控制器页是网格布局；其它宿主保留复制来的槽，只做可预期的纵向错开。
-                entry.Widget.SetRenderTranslation(new FVector2D(0, 80 * (entry.Order + 1)));
-                Warn("slot", new InvalidOperationException("非网格槽"));
-            }
-        }
-        catch (Exception ex) { Warn("position", ex); }
-    }
-
-    static void HideEntry(Entry entry)
-    {
-        entry.Visible = false;
-        try { entry.Widget.SetVisibility(ESlateVisibility.Collapsed); }
-        catch (Exception ex) { Warn("hide", ex); }
+            entry.Button.SetVisibility(ESlateVisibility.Collapsed);
     }
 
     static void DetachEntry(Entry entry)
     {
-        entry.Attached = false;
-        entry.Visible = false;
-        if (EntryWidgets.TryGetValue(entry.Button.Address, out var mapped) && ReferenceEquals(mapped, entry)) EntryWidgets.Remove(entry.Button.Address);
-        if (entry.Inner != null && entry.Inner.Address != entry.Button.Address
-            && EntryWidgets.TryGetValue(entry.Inner.Address, out var mappedInner) && ReferenceEquals(mappedInner, entry)) EntryWidgets.Remove(entry.Inner.Address);
-        try { entry.Button.OnGSButtonActived -= entry.Activated; } catch { }
-        if (entry.Inner != null && entry.Inner.Address != entry.Button.Address)
-            try { entry.Inner.OnGSButtonActived -= entry.Activated; } catch { }
-        try { entry.Widget.RemoveFromParent(); } catch { }
+        if (EntryWidgets.TryGetValue(entry.Button.Address, out var mapped) && ReferenceEquals(mapped, entry))
+            EntryWidgets.Remove(entry.Button.Address);
+        if (entry.Inner != null && EntryWidgets.TryGetValue(entry.Inner.Address, out mapped) && ReferenceEquals(mapped, entry))
+            EntryWidgets.Remove(entry.Inner.Address);
+        entry.Detach();
     }
 
     static void RemoveHost(VISettingInput view)
@@ -285,7 +229,7 @@ internal static class PadTableRuntime
         foreach (var host in Hosts.Values.ToArray())
         {
             host.PageHidden = true;
-            foreach (var entry in host.Entries) HideEntry(entry);
+            SuspendHost(host);
         }
     }
 
@@ -323,7 +267,7 @@ internal static class PadTableRuntime
         if (!EntryWidgets.TryGetValue(widget.Address, out var entry) || !entry.Attached || !entry.Visible
             || entry.Host.Detached || entry.Host.PageHidden) return false;
         if (_mode != Mode.None) return true;   // 表内或已交接时焦点回调不再重复读入口名称
-        ResetAnnouncement();
+        A11yLog.Info($"[PadTable] 焦点：{entry.Label}");
         AnnounceEntry(entry);
         return true;
     }
@@ -405,7 +349,7 @@ internal static class PadTableRuntime
     static void TryActivate(Entry entry)
     {
         if (!entry.Attached || !entry.Visible || entry.Host.Detached || entry.Host.PageHidden) return;
-        if (_mode != Mode.None) return;
+        if (_mode != Mode.None || entry.Host.Page.GetIsBlockInput()) return;
         try
         {
             if (entry.Kind == TableKind.WkGamepad) OpenEditor(entry);
@@ -429,6 +373,7 @@ internal static class PadTableRuntime
         Held.Clear();
         unchecked { ++_generation; }
         ResetAnnouncement();
+        entry.ShowRow(_table.Current);
         Say(entry.Label + "。" + ReadHelp + _table.Current);
         A11yLog.Info($"[PadTable] 打开只读表：{entry.Label}，{_table.Count}项");
     }
@@ -465,7 +410,14 @@ internal static class PadTableRuntime
         _table = null;
         _mode = Mode.Editor;
         Held.Clear();
+        PresentEditor();
         A11yLog.Info("[PadTable] 第三入口已交给 MOD 手柄按键表编辑器");
+    }
+
+    internal static void PresentEditor()
+    {
+        if (_mode == Mode.Editor && PadTableEditor.CurrentRow != null)
+            _returnEntry?.ShowRow(PadTableEditor.CurrentRow());
     }
 
     static void KeepOriginalFocus(Entry entry)
@@ -524,6 +476,7 @@ internal static class PadTableRuntime
 
     static void ClearActiveState()
     {
+        _returnEntry?.ShowRow("");
         _mode = Mode.None;
         _activeHost = null;
         _returnEntry = null;
@@ -535,6 +488,7 @@ internal static class PadTableRuntime
 
     static void CancelActive(bool restoreFocus)
     {
+        if (_mode == Mode.Editor) PadTableEditor.EditorDetached?.Invoke();
         var entry = _returnEntry;
         ClearActiveState();
         Held.Clear();
@@ -558,6 +512,7 @@ internal static class PadTableRuntime
     {
         if (_mode != Mode.Reading) return;
         var entry = _returnEntry;
+        entry?.ShowRow("");
         _mode = Mode.Closing;
         _closingKey = raw;
         _closingAt = MonotonicClock.Now;
@@ -605,7 +560,11 @@ internal static class PadTableRuntime
         if (command == "Escape") { BeginClose(raw); return true; }
         if (_table == null) return true;
         if (command == "Up" || command == "Down" || command == "Left" || command == "Right")
-            Say(_table.Browse(command));
+        {
+            string row = _table.Browse(command);
+            _returnEntry?.ShowRow(_table.Current);
+            Say(row);
+        }
         else if (command == "Enter")
             Say("只读。" + _table.Current);
         return true;

@@ -17,6 +17,10 @@
     <NaudioCache Condition="'$(NaudioCache)' == ''">$(USERPROFILE)\.nuget\packages</NaudioCache>
   </PropertyGroup>
   <ItemGroup>
+    <Compile Include="$(ModRoot)\A11y\ResidentAudio.cs" Link="Production\ResidentAudio.cs" />
+    <PackageReference Include="NAudio.Wasapi" Version="2.2.1" />
+  </ItemGroup>
+  <ItemGroup>
     <Reference Include="NAudio.Core">
       <HintPath>$(NaudioCache)\naudio.core\2.2.1\lib\netstandard2.0\NAudio.Core.dll</HintPath>
       <Private>true</Private>

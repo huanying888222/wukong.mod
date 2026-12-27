@@ -27,7 +27,7 @@ internal static class SoundMenuGamepadInput
     {
         string name = NameOf(key);
         if (Held.Contains(name)) return true;
-        if (!SettingsMenu.IsSoundMenuActive && !(name == "enter" && SettingsMenu.IsNarrationPreviewRow)) return false;
+        if (!SettingsMenu.IsSoundMenuActive) return false;
         if (name.Length == 0) return false;
         if (!Held.Add(name)) return true;      // 系统重复按只处理一个沿，不连翻/连开关
         switch (name)

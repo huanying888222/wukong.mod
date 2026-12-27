@@ -27,6 +27,8 @@ internal interface ILockHealthRules
 /// </summary>
 internal static class NativeLockObserver
 {
+    internal static event Action<AActor?, AActor?>? LockChanged;
+    internal static event Action<AActor, float, float>? HealthChanged;
     static Session? _current;
     static int _generation;
     static long _programmaticEpoch;
@@ -225,6 +227,7 @@ internal static class NativeLockObserver
             _observedTarget = null;
             UnsubscribeTargetInfo();
             _player = pawn;
+            LockChanged?.Invoke(pawn, null);
             if (pawn == null) return;
             SubscribeTargetInfo();
             SynchronizeTarget(true);
@@ -351,6 +354,7 @@ internal static class NativeLockObserver
                 if (old != null && !IsAliveEnemy(old)) _rules.Forget(old);
                 DetachHealth();
                 _observedTarget = wanted;
+                LockChanged?.Invoke(_player, wanted);
                 if (wanted != null) BindHealth(wanted);
             }
             else if (wanted != null && _health == null && allowBind)
@@ -377,7 +381,11 @@ internal static class NativeLockObserver
             _rules.BeginBinding(target);
             if (!subscription.TryRead(out float hp, out float max))
                 A11yLog.Warning("[锁敌血量] 绑定时读数失败，不猜满血/零血，等首个可靠通知");
-            else _rules.Baseline(target, hp, max);
+            else
+            {
+                _rules.Baseline(target, hp, max);
+                HealthChanged?.Invoke(target, hp, max);
+            }
         }
 
         void OnHealthSample(LockedEnemyHealthSubscription source, AActor target, float hp, float max)
@@ -388,13 +396,16 @@ internal static class NativeLockObserver
                 if (target.IsDestroyed) _rules.Forget(target);
                 DetachHealth();
                 _observedTarget = null;
+                LockChanged?.Invoke(_player, null);
                 return;
             }
             bool detach = _rules.Observe(target, ResolveName(target), hp, max);
+            HealthChanged?.Invoke(target, hp, max);
             if (!detach) return;
             // 策略已在死亡时 Forget；这里只撤监听，不把旧回调留给下一只敌人。
             DetachHealth();
             _observedTarget = null;
+            LockChanged?.Invoke(_player, null);
         }
 
         void DetachHealth()

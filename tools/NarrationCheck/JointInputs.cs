@@ -20,8 +20,9 @@ static class SubtitleSpeaker
     public static void RaiseDestroyed(GSUIPage page) => StoryPageDestroyed?.Invoke(page);
     public static void Raise(VISubfixItem item,bool show)=>StoryCaption?.Invoke(item,show);
 }
-static class KeyTable
+static class BindingKeyText
 {
-    internal static object? Get(string key)=>null;
-    internal static string Describe(object entry)=>"F8";
+    internal static string? Label(string key, bool pad) =>
+        !pad && key == "kb.menu.descriptionExport" ? "F8键" : null;
+    internal static string? Short(string key, bool pad) => Label(key, pad);
 }

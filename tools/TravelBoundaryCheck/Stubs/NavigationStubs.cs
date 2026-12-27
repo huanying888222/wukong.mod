@@ -291,6 +291,7 @@ public static class InteractLanding
 
 public static class TeleportPreloader
 {
+    public static void Abort(string why) { }
     public static Task? Pending;
     public static Task? Arm(string name, float x, float y, float z)
     {

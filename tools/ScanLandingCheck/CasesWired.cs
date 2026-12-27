@@ -41,8 +41,8 @@ public static partial class Program
         Add("T29", "新落点无站立位置：明确失败、不自动旧兜底", T29);
         Add("T30", "首选环被障碍占据：改选下一合法朝向并成功", T30);
         Add("T31", "移动后未到预期：只回原位一次，不向目标补传", T31);
-        Add("T32", "到达延时后滑落：不报成功、不清导航锁", T32);
-        Add("T33", "预载等待中目标移动：移动前复核拒绝且不移动", T33);
+        Add("T32", "即时核验通过后不再延迟重判或追传", T32);
+        Add("T33", "按键返回时已完成，之后目标移动不会追传", T33);
         Add("T34", "目标位移超20cm：只重算落点一次并成功", T34);
         Add("T35", "重算后目标又移动：拒绝，不再追算或移动", T35);
         Add("T36", "对象概览普通传送保留原算法成功", c => OverviewFlow(c, false));
@@ -54,6 +54,13 @@ public static partial class Program
         Add("T42", "反例：25号图交互2888同号但缺号读取不例外", c => NewSuccess(c, ScanLockOrigin.Interact, false, mapId: 25, uid: null, name: "独角仙", forceInteractData: true));
         Add("T44", "装锁时世界缺失不能绕回旧流程", c => MissingIdentity(c, true));
         Add("T45", "装锁时角色缺失不能绕回旧流程", c => MissingIdentity(c, false));
+        Add("T46", "键盘：登记坐标建筑也走直传", c => StaticScan(c, false));
+        Add("T47", "手柄：登记坐标交互物也走直传", c => StaticScan(c, true));
+        Add("T48", "同一个宝箱，主动扫描与概览走各自流程", SameChest);
+        Add("T49", "移动瞬间换世界，禁止旧角色回滚及到达播报", WorldChanged);
+        Add("T50", "移动回调再次按传送，不重入", Reentry);
+        Add("T51", "站立检查失败，不触发旧传送", UnsafeFloor);
+        Add("T52", "概览仍在预载时扫描直传，旧传送迟到也不能拉走玩家", SupersedePreload);
         Add("T43", "例外在无地面新落点环境下仍直接走原流程", c => ExceptionFlow(c, ScanLockOrigin.Interact, false, 25, 2888, noGround: true));
     }
 
@@ -104,21 +111,28 @@ public static partial class Program
         c.Check("锁来源在装锁时记录", pending.ScanOrigin != null && pending.ScanOrigin.Origin == origin);
         c.Check("装锁已启动旧导航", ReferenceEquals(RouteFollowerTest.ActiveOwner, pending));
 
+        TestState.Controller!.SetControlRotation(new FRotator(-16, 30, 0));
         int start = TestState.Speeches().Count;
         if (gamepad)
         {
             RequestGamepad(origin);
             c.Eq("手柄询问进入确认框", NavMenu.CurrentMode, NavMenu.Mode.TeleportConfirm);
+            start = TestState.Speeches().Count;
             NavMenu.OnTeleportConfirm();
         }
         else NavMenu.OnCurrentLockTeleportRequest();
+        c.Eq("返回时已经移动", TestState.Moves().Count, 1);
+        c.Eq("执行当下只读到达", JoinedSpeeches(start), "已到达" + name);
+        c.Eq("清掉移动惯性", TestState.Pawn!.CharacterMovement.Stops, 1);
+        c.Eq("转向保留俯仰", TestState.Controller!.GetControlRotation().Pitch, -16f);
         var speech = await AwaitTerminal(start);
         string sp = string.Join(" | ", speech);
         c.Check("到达反馈只报到达", speech.Any(s => s.Contains("已到达" + name)), sp);
         c.Check("没有失败播报", !speech.Any(s => s.Contains("失败") || s.Contains("已取消")), sp);
-        bool preloaded = origin != ScanLockOrigin.Enemy || uid.HasValue || forceInteractData;
-        c.Eq("预载调用次数沿用原判据", TestState.PreloadArm, preloaded ? 1 : 0);
-        c.Eq("成功释放预载", TestState.PreloadRelease, preloaded ? 1 : 0);
+        c.Eq("扫描不发预载", TestState.PreloadArm, 0);
+        c.Eq("扫描无延迟释放", TestState.PreloadRelease, 0);
+        c.Eq("取消先前预载", TestState.PreloadAborts, 1);
+        c.Eq("等待后也没有追加播报", speech.Count, 1);
         var moves = TestState.Moves();
         c.Eq("新算法只移动一次", moves.Count, 1);
         if (moves.Count > 0)
@@ -217,9 +231,9 @@ public static partial class Program
         c.Check("新算法确实开始执行", HasLog("[扫描直传] 操作#"));
         c.Check("没有拿落地后的9809认作原流程例外", !HasLog("转我方原流程"));
         c.Check("没有进入旧TeleportHelper", !TestState.Logs().Any(l => l.Text.StartsWith("[传送] 操作#") && l.Text.Contains("开始")));
-        c.Check("落地后身份变化不能确认成功", speech.Any(s => s.Contains("目标交互身份已经变化")), string.Join(" | ", speech));
-        c.Check("未误报到达", !speech.Any(s => s.Contains("已到达")));
-        c.Check("不冒充成功，不清锁", NavMenu.TestInteractLock != null);
+        c.Check("即时核验以玩家实际站立为准", speech.SequenceEqual(new[] { "已到达落地后才有号的交互物" }), string.Join(" | ", speech));
+        c.Eq("不重新分流到旧预载", TestState.PreloadArm, 0);
+        c.Eq("成功后清理原锁", NavMenu.TestInteractLock, null);
         c.Eq("新旧路径只发生新段那一次落点移动", TestState.Moves().Count, 1);
         c.Obs("uid at lock=0; uid after move=9809; speech=" + string.Join(" | ", speech));
     }
@@ -433,7 +447,7 @@ public static partial class Program
             else actor.ApplyLocation(pos);
         };
         int start = TestState.Speeches().Count; NavMenu.OnCurrentLockTeleportRequest(); var speech = await AwaitTerminal(start);
-        c.Check("报失败并说明导航保留", speech.Any(s => s.Contains("传送失败，导航保留")), string.Join(" | ", speech));
+        c.Check("只报失败", speech.SequenceEqual(new[] { "传送失败。" }), string.Join(" | ", speech));
         var moves = TestState.Moves();
         c.Eq("只允许主动移动一次加回原位一次", moves.Count, 2);
         if (moves.Count == 2)
@@ -450,7 +464,6 @@ public static partial class Program
     {
         TestState.BeginScenario(); SetMap(10);
         var a = NewTarget(true, new FVector(0, 0, 90)); LockActive(ScanLockOrigin.Enemy, a, "延时滑落目标");
-        var pending = NavMenu.TestEnemyLock!;
         TestState.MoveHandler = (actor, pos, index) =>
         {
             actor.ApplyLocation(pos);
@@ -461,27 +474,118 @@ public static partial class Program
             }
         };
         int start = TestState.Speeches().Count; NavMenu.OnCurrentLockTeleportRequest(); var speech = await AwaitTerminal(start);
-        c.Check("延时后位置不合格只报失败", speech.Any(s => s.Contains("传送失败，导航保留")), string.Join(" | ", speech));
-        c.Check("绝不报到达", !speech.Any(s => s.Contains("已到达")));
+        c.Check("即时到达后不延时改判", speech.SequenceEqual(new[] { "已到达延时滑落目标" }), string.Join(" | ", speech));
         c.Eq("只主动移动一次，未补传", TestState.Moves().Count, 1);
-        c.Check("失败保留锁和导航", ReferenceEquals(NavMenu.TestEnemyLock, pending) && ReferenceEquals(RouteFollowerTest.ActiveOwner, pending));
-        c.Check("最终仍在滑落后的位置", TestState.Pawn!.GetActorLocation().Z < 60);
+        c.Check("成功已清理", NavMenu.TestEnemyLock == null && RouteFollowerTest.ActiveOwner == null);
+        c.Check("后续自然滑落没有触发拉回", TestState.Pawn!.GetActorLocation().Z < 60);
     }
 
     static async Task T33(CheckContext c)
     {
         TestState.BeginScenario(); SetMap(10);
-        var a = NewTarget(false, new FVector(0, 0, 90)); LockActive(ScanLockOrigin.Building, a, "预载等待目标");
-        var pending = NavMenu.TestLandmarkLock!;
+        var a = NewTarget(false, new FVector(0, 0, 90)); LockActive(ScanLockOrigin.Building, a, "村口");
         int start = TestState.Speeches().Count;
         NavMenu.OnCurrentLockTeleportRequest();
-        a.BaseLocation = new FVector(100, 0, 90);
+        c.Eq("调用返回前就到达", JoinedSpeeches(start), "已到达村口");
+        c.Eq("未预载", TestState.PreloadArm, 0);
+        a.BaseLocation = new FVector(500, 0, 90);
+        await Task.Delay(600);
+        c.Eq("目标后来移动不追传", TestState.Moves().Count, 1);
+        c.Eq("不追加播报", JoinedSpeeches(start), "已到达村口");
+    }
+
+    static Task StaticScan(CheckContext c, bool pad)
+    {
+        TestState.BeginScenario();
+        var target = new ScanTarget { Name = "登记点", Position = new FVector(0, 0, 90) };
+        EnvironmentScanner.LastSpokenBuilding = EnvironmentScanner.LastSpokenInteract = target;
+        c.Check("纯坐标能锁定", pad ? NavMenu.TestLockInteract() : NavMenu.TestLockBuilding());
+        if (pad) NavMenu.OnInteractTeleportRequest();
+        int start = TestState.Speeches().Count;
+        if (pad) NavMenu.OnTeleportConfirm(); else NavMenu.OnCurrentLockTeleportRequest();
+        c.Eq("直接到达", JoinedSpeeches(start), "已到达登记点");
+        c.Eq("不预载", TestState.PreloadArm, 0);
+        c.Eq("仅一次", TestState.Moves().Count, 1);
+        return Task.CompletedTask;
+    }
+
+    static async Task SameChest(CheckContext c)
+    {
+        TestState.BeginScenario();
+        var a = NewTarget(false, new FVector(0, 0, 90)); WithInteract(a, 999);
+        c.Check("扫描宝箱", LockActive(ScanLockOrigin.Interact, a, "宝箱"));
+        NavMenu.OnCurrentLockTeleportRequest();
+        c.Eq("扫描不预载", TestState.PreloadArm, 0);
+        c.Eq("扫描即到", TestState.Moves().Count, 1);
+        TestState.Pawn!.ApplyLocation(new FVector(500, 0, 90));
+        c.Check("概览锁同一实体", NavMenu.TryLockInteractPoint("宝箱", 0, 0, 90, a));
+        int start = TestState.Speeches().Count;
+        NavMenu.OnCurrentLockTeleportRequest();
+        c.Eq("概览先预载", TestState.PreloadArm, 1);
+        c.Check("概览仍报出发", JoinedSpeeches(start).Contains("传送至宝箱"));
         var speech = await AwaitTerminal(start);
-        c.Check("等待后、移动前复核目标已移则拒绝", speech.Any(s => s.Contains("目标位置已变化，请重试。")), string.Join(" | ", speech));
-        c.Eq("等待期间移动后不落点", TestState.Moves().Count, 0);
-        c.Eq("已发出的原预载调用了一次", TestState.PreloadArm, 1);
-        c.Eq("取消时释放预载", TestState.PreloadRelease, 1);
-        c.Check("取消不清锁导航", ReferenceEquals(NavMenu.TestLandmarkLock, pending) && ReferenceEquals(RouteFollowerTest.ActiveOwner, pending));
+        c.Check("概览到达", speech.Contains("已到达宝箱"));
+    }
+
+    static Task WorldChanged(CheckContext c)
+    {
+        TestState.BeginScenario();
+        LockActive(ScanLockOrigin.Building, NewTarget(false, new FVector(0, 0, 90)), "旧地图");
+        TestState.MoveHandler = (a, p, i) => TestState.World = new UWorld();
+        int start = TestState.Speeches().Count;
+        NavMenu.OnCurrentLockTeleportRequest();
+        c.Eq("禁止回滚旧角色", TestState.Moves().Count, 1);
+        c.Eq("禁止旧到达", JoinedSpeeches(start), "");
+        return Task.CompletedTask;
+    }
+
+    static Task Reentry(CheckContext c)
+    {
+        TestState.BeginScenario();
+        LockActive(ScanLockOrigin.Interact, NewTarget(false, new FVector(0, 0, 90)), "紫芝");
+        TestState.MoveHandler = (a, p, i) => { a.ApplyLocation(p); if (i == 1) NavMenu.OnCurrentLockTeleportRequest(); };
+        int start = TestState.Speeches().Count;
+        NavMenu.OnCurrentLockTeleportRequest();
+        c.Eq("只移动一次", TestState.Moves().Count, 1);
+        c.Eq("只到达一次", JoinedSpeeches(start), "已到达紫芝");
+        return Task.CompletedTask;
+    }
+
+    static Task UnsafeFloor(CheckContext c)
+    {
+        TestState.BeginScenario();
+        LockActive(ScanLockOrigin.Interact, NewTarget(false, new FVector(0, 0, 90)), "采集鬼火");
+        TestState.MoveHandler = (a, p, i) => { a.ApplyLocation(p); TestState.GroundAt = (x, y) => null; };
+        int start = TestState.Speeches().Count;
+        NavMenu.OnCurrentLockTeleportRequest();
+        c.Eq("原位不安全也不回滚", TestState.Moves().Count, 1);
+        c.Eq("不启动旧预载", TestState.PreloadArm, 0);
+        c.Eq("不能站立只报失败", JoinedSpeeches(start), "传送失败。");
+        return Task.CompletedTask;
+    }
+
+    static async Task SupersedePreload(CheckContext c)
+    {
+        TestState.BeginScenario();
+        var gate = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        TeleportPreloader.Pending = gate.Task;
+        try
+        {
+            c.Check("概览发起旧传送", NavMenu.TryTeleportInteractPoint("远处宝箱", 3000, 0, 90, null, true));
+            c.Eq("概览等待中", TestState.Moves().Count, 0);
+            LockActive(ScanLockOrigin.Building, NewTarget(false, new FVector(0, 0, 90)), "村口");
+            int start = TestState.Speeches().Count;
+            NavMenu.OnCurrentLockTeleportRequest();
+            c.Eq("不等旧预载", JoinedSpeeches(start), "已到达村口");
+            c.Eq("仅概览启动预载", TestState.PreloadArm, 1);
+            c.Eq("扫描取消旧源", TestState.PreloadAborts, 1);
+            gate.SetResult(true);
+            for (int i = 0; i < 200 && !HasLog("结果=Superseded"); ++i) await Task.Delay(10);
+            c.Check("旧回调已实际返回并被拦下", HasLog("结果=Superseded"));
+            c.Eq("旧任务没有移动玩家", TestState.Moves().Count, 1);
+            c.Eq("旧任务不再发声", JoinedSpeeches(start), "已到达村口");
+        }
+        finally { TeleportPreloader.Pending = null; gate.TrySetResult(true); }
     }
 
     static async Task T34(CheckContext c)

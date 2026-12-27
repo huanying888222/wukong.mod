@@ -147,7 +147,7 @@ internal static partial class Program
         "ModMain.cs", "A11yMod/BindingInput.cs", "A11yMod/ModBindingModel.cs", "A11yMod/ModBindingCatalog.cs",
         "A11yMod/ModBindingCore.cs", "A11yMod/ModBindingRuntime.cs", "A11yMod/BindingEditor.cs", "A11yMod/BindingEditorCore.cs",
         "A11yMod/BindingEditorHost.cs", "A11yMod/Patches/BindingEditorPatch.cs", "A11yMod/Patches/BUI_Button.cs",
-        "A11yMod/PadTableRuntime.cs", "A11yMod/Patches/PadTablePatch.cs", "A11yMod/SettingsRegistry.cs"
+        "A11yMod/BindingMenuEntry.cs", "A11yMod/PadTableRuntime.cs", "A11yMod/Patches/PadTablePatch.cs", "A11yMod/SettingsRegistry.cs"
     };
     static Dictionary<string, string> HashSources() => SourceNames.ToDictionary(n => n, n => HashFile(Path.Combine(ModRoot, n.Replace('/', Path.DirectorySeparatorChar))), StringComparer.Ordinal);
     static string HashFile(string path)

@@ -123,7 +123,7 @@ public static partial class Program
         c.Check("真实装槽方法装上怪物锁", NavMenu.TestLockEnemy());
         var pending = NavMenu.TestEnemyLock!;
         int before = TestState.Speeches().Count;
-        var r = ScanTeleport.TryStart(pending, true, 0, 0, 90, false);
+        var r = ScanTeleport.TryStart(pending, 0, 0, 90);
         c.Eq("直接进入新执行段", r, ScanTeleportDisposition.NewFlowStarted);
         var sp = await AwaitTerminal(before);
         c.Check("输出到达", sp.Any(s => s.Contains("已到达普通小妖")), JoinedSpeeches(before));
@@ -144,7 +144,7 @@ public static partial class Program
         RouteFollowerTest.ActiveOwner = pending;
         TestState.GroundAt = (x, y) => null;
         int before = TestState.Speeches().Count;
-        var r = ScanTeleport.TryStart(pending, true, 0, 0, 90, false);
+        var r = ScanTeleport.TryStart(pending, 0, 0, 90);
         c.Eq("落点失败直接拒绝", r, ScanTeleportDisposition.Rejected);
         c.Check("落点失败有准确播报", JoinedSpeeches(before).Contains("目标附近没有可站立的位置。"), JoinedSpeeches(before));
         c.Eq("拒绝前未移动", TestState.Moves().Count, 0);

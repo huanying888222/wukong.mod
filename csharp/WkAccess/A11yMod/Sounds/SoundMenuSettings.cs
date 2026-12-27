@@ -29,21 +29,21 @@ internal static class SoundMenuSettings
     const string BeaconVolume = "调节导航声呐信标的响度，范围百分之零到百分之一百，百分之一百保留原有距离衰减和节拍。调到百分之零时这一路不出声也不占声道，不会停掉其他提示音。";
     const string BeaconInterval = "设置路线声呐每两声之间的间隔，范围零点一秒到两秒，默认零点五秒。只改变重复节奏，不改变音色、音量、方向和距离衰减。";
     const string ScanEnemy = "主动扫描怪物时播放尖嘀声，用来听出正在扫描的这一类目标。关闭后仍会完成扫描和文字播报，只是不响扫怪提示音。";
-    const string ScanEnemyVolume = "调节扫怪提示音的响度，范围百分之零到百分之一百，默认百分之一百，乘在原有距离衰减之上。与扫建筑、扫交互物、攻击预警等音量互相独立；关闭提示音后仍保留此数值。";
+    const string ScanEnemyVolume = "调节扫怪提示音的响度，范围百分之零到百分之一百，默认百分之五十，乘在原有距离衰减之上。与扫建筑、扫交互物、攻击预警等音量互相独立；关闭提示音后仍保留此数值。";
     const string ScanBuilding = "主动扫描建筑类目标时播放较低沉的闷咚声，用来听出正在扫描的这一类目标。关闭后仍会完成扫描和文字播报，只是不响扫建筑提示音。";
-    const string ScanBuildingVolume = "调节扫建筑提示音的响度，范围百分之零到百分之一百，默认百分之一百，乘在原有距离衰减之上。与扫怪、扫交互物、攻击预警等音量互相独立；关闭提示音后仍保留此数值。";
+    const string ScanBuildingVolume = "调节扫建筑提示音的响度，范围百分之零到百分之一百，默认百分之五十，乘在原有距离衰减之上。与扫怪、扫交互物、攻击预警等音量互相独立；关闭提示音后仍保留此数值。";
     const string ScanInteract = "主动扫描交互物时播放短促的轻嗒声，用来听出正在扫描的这一类目标。关闭后仍会完成扫描和文字播报，只是不响扫交互物提示音。";
-    const string ScanInteractVolume = "调节扫交互物提示音的响度，范围百分之零到百分之一百，默认百分之一百，乘在原有距离衰减之上。与扫怪、扫建筑、攻击预警等音量互相独立；关闭提示音后仍保留此数值。";
+    const string ScanInteractVolume = "调节扫交互物提示音的响度，范围百分之零到百分之一百，默认百分之五十，乘在原有距离衰减之上。与扫怪、扫建筑、攻击预警等音量互相独立；关闭提示音后仍保留此数值。";
     const string Near = "锁定目标、按键播报锁定目标、接近目标或到达传送落点附近时，从目标方位播放近距离方位提示音，用来听声辨位。关闭只影响这一路近距方位提示音，不替代路线声呐、主动扫描或路标声呐。";
-    const string NearVolume = "调节近距方位提示音的响度，范围百分之零到百分之一百，默认百分之一百，乘在原有距离衰减之上。与三类扫描、声呐导航、路标声呐和战斗提示音的音量互相独立。";
+    const string NearVolume = "调节近距方位提示音的响度，范围百分之零到百分之一百，默认百分之五十，乘在原有距离衰减之上。与三类扫描、声呐导航、路标声呐和战斗提示音的音量互相独立。";
     // 用途说明在玩家按回车/A 查询时现取：路标声呐的世界键是可改的，菜单里的退格仍是固定返回。
     static string MarkerDescription() => BindingPrompts.MarkerDescription();
     const string MarkerVolume = "调节路标声呐的响度，范围百分之零到百分之一百，默认百分之一百。该数值乘在原有的距离衰减之上，调到百分之零时这一路不出声也不占声道；不影响正常移动或其他提示音。";
     const string Dodge = "攻击预警触发时播放的闪避提示音。能识别危险来向时，声音从相应方位传来；连续危险按原有节拍合并。关闭只停止这一路闪避提示音，不改变攻击判定、闪避窗口或其他文字播报。";
-    const string DodgeTone = "选择闪避提示音的音色：自然是当前使用的短提示音样本，合成是内置的旧版合成躲音。只换音色，不改音量、响铃时机、方向处理或共享声道关系。";
-    const string DodgeVolume = "调节闪避提示音的响度，范围百分之零到百分之一百，默认百分之五十。与扫描、路标、击杀等音量互相独立；调到百分之零时这一路不出声，也不会抢走正在响的其他提示音。";
+    const string DodgeTone = "选择闪避提示音的音色：自然是当前使用的短提示音样本，合成是内置的旧版合成躲音。只换音色，不改音量、响铃时机或方向。";
+    const string DodgeVolume = "调节闪避提示音的响度，范围百分之零到百分之一百，默认百分之八十。与扫描、路标、击杀等音量互相独立；调到百分之零时这一路不出声，也不会抢走正在响的其他提示音。";
     const string Kill = "确认由你、技能或召唤物击杀敌人后响一次。位置可靠时，声音从被击杀敌人的方向传来；否则播放原始立体声。关闭只静掉这条独立的击杀提示音，不改变原有的击败文字播报。";
-    const string KillVolume = "调节击杀提示音效的响度，范围百分之零到百分之一百，默认百分之一百。方向渲染与无方向的原始立体声都使用同一音量；调到百分之零时不创建声部、不启动独立设备，也不影响其他声道。";
+    const string KillVolume = "调节击杀提示音效的响度，范围百分之零到百分之一百，默认百分之一百。方向渲染与无方向的原始立体声都使用同一音量；调到百分之零时只关闭这一路声音。";
     const string StoryStart = "剧情开始提示音。游戏进入剧情动画并接管角色操作时，由剧情提示音组件播放这一声；只管理它的开关、音量和试听，不改变剧情播放、字幕或口述。";
     const string StoryStartVolume = "调节剧情开始提示音的响度，范围百分之零到百分之一百，默认百分之一百。与剧情结束提示音、导航和战斗提示音的音量互相独立；关闭提示音后仍保留此数值。";
     const string StoryEnd = "剧情结束提示音。剧情结束、游戏恢复角色操作时，由剧情提示音组件播放这一声；只管理它的开关、音量和试听，不改变剧情播放、字幕或口述。";
@@ -115,7 +115,7 @@ internal static class SoundMenuSettings
         var near = AddBool(navigation, NearKey, "近距方位提示音", true,
             () => SoundCueState.NearEnabled, on => SoundCueState.SetNearEnabled(on));
         Style(near, "近距方位提示音", Near, SpatialBeep.PlayNearPreview);
-        var nearVolume = AddInt(navigation, NearVolumeKey, "近距方位提示音音量", 100,
+        var nearVolume = AddInt(navigation, NearVolumeKey, "近距方位提示音音量", SoundCueState.DefaultNearVolume,
             () => SoundCueState.NearVolume, SoundCueState.SetNearVolume);
         Style(nearVolume, "近距方位提示音音量", NearVolume, SpatialBeep.PlayNearPreview);
 
@@ -136,6 +136,25 @@ internal static class SoundMenuSettings
         var killVolume = AddInt(combat, KillVolumeKey, "击杀提示音效音量", 100,
             () => KillCueAudio.Volume, KillCueAudio.SetVolume);
         Style(killVolume, "击杀提示音效音量", KillVolume, () => KillCueAudio.PlayPreview());
+
+        var radar = AddBool(combat, "audio.combat.radar", "敌人雷达", true,
+            () => EnemyRadarAudio.Enabled, EnemyRadarAudio.SetEnabled);
+        Style(radar, "敌人雷达", "强行锁定或原生锁定敌人后，持续从它的方向发声。解锁后停止。", EnemyRadarAudio.Preview);
+        var radarVolume = AddInt(combat, "audio.combat.radarVolume", "敌人雷达音量", EnemyRadarAudio.DefaultVolume,
+            () => EnemyRadarAudio.Volume, EnemyRadarAudio.SetVolume);
+        Style(radarVolume, "敌人雷达音量", "调节敌人雷达的响度，默认百分之八十。调到零时静音。", EnemyRadarAudio.Preview);
+
+        // 追加到战斗辅助末尾，保留原来的菜单顺序。播报和声音可以单独开关。
+        AddBool(battle, "battle.enemyHealthSpeech", "敌人血量播报", false,
+            () => EnemyHealthAlerts.SpeechEnabled, on => EnemyHealthAlerts.SpeechEnabled = on);
+        var health = AddBool(combat, "audio.combat.enemyHealth", "敌人血量提示音", false,
+            () => EnemyHealthAlerts.Enabled, EnemyHealthAlerts.SetEnabled);
+        Style(health, "敌人血量提示音", "锁定敌人剩余百分之五十和百分之二十血量时分别响一声。此处试听半血音。",
+            () => EnemyHealthAlerts.Play(false, preview: true));
+        var healthVolume = AddInt(combat, "audio.combat.enemyHealthVolume", "敌人血量提示音音量", EnemyHealthAlerts.DefaultVolume,
+            () => EnemyHealthAlerts.Volume, EnemyHealthAlerts.SetVolume);
+        Style(healthVolume, "敌人血量提示音音量", "同时调节半血和危急提示音，默认百分之五十。此处试听危急音。",
+            () => EnemyHealthAlerts.Play(true, preview: true));
 
         // 剧情：只委托给学生 1 的约定端口/联合接线提供的端口，不在此处创建播放器或音效文件。
         var storyStart = AddBool(story, StoryStartKey, "剧情开始提示音", true,
@@ -163,18 +182,23 @@ internal static class SoundMenuSettings
         SoundCueState.ResetForConfigLoad();
         KillCueSettings.ResetForConfigLoad();
         KillCueAudio.ResetVolumeForConfigLoad();
+        EnemyHealthAlerts.SpeechEnabled = false;
+        EnemyHealthAlerts.SetEnabled(false);
+        EnemyHealthAlerts.SetVolume(EnemyHealthAlerts.DefaultVolume);
+        EnemyRadarAudio.SetEnabled(true);
+        EnemyRadarAudio.SetVolume(EnemyRadarAudio.DefaultVolume);
         NavigationBeacon.SetEnabled(true);
         SpatialBeep.SetBeaconTone(0);
         SpatialBeep.SetBeaconVolume(100);
         NavigationBeacon.SetBeaconIntervalMs(500);
-        SpatialBeep.SetScanVolume(ScanKind.Enemy, 100);
-        SpatialBeep.SetScanVolume(ScanKind.Building, 100);
-        SpatialBeep.SetScanVolume(ScanKind.Interact, 100);
+        SpatialBeep.SetScanVolume(ScanKind.Enemy, 50);
+        SpatialBeep.SetScanVolume(ScanKind.Building, 50);
+        SpatialBeep.SetScanVolume(ScanKind.Interact, 50);
         WaypointSonar.SetEnabled(true);
         WaypointSonar.SetVolume(100);
         AttackAlertMonitor.SetEnabled(true);
         SpatialBeep.SetDodgeTone(0);
-        SpatialBeep.SetDodgeVolume(50);
+        SpatialBeep.SetDodgeVolume(SpatialBeep.DefaultDodgeVolume);
         StoryCueMenu.ResetFallbackForConfigLoad();
     }
 

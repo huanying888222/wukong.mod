@@ -63,6 +63,111 @@ public static partial class Program
             Eq(OnlyRuns, "kb.scan.building", "B02.499up", "499 松开仍是短按");
         }));
 
+        c.Add(C("NAV01", "长按上开剧情菜单，重复按下和松手不能把主线移到末条支线", () =>
+        {
+            Prepare();
+            NavMenu.Events.Clear();
+            OnActionRun = id => { if (id == "kb.menu.story") NavMenu.CurrentMode = NavMenu.Mode.Selecting; };
+            Down(KUp, 1000); Tick(1500, 0, 0); Tick(1534, 0, 0);
+            Down(KUp, 1550); Down(KUp, 1600); Up(KUp, 1650);
+            Eq(OnlyRuns, "kb.menu.story", "NAV01.open", "只打开一次");
+            Eq(string.Join(",", NavMenu.Events), "", "NAV01.focus", "没有多余的上一条");
+            Tap(KUp, 1651, 1680);
+            Eq(string.Join(",", NavMenu.Events), "OnUp", "NAV01.next", "真正下一次短按立即上一条");
+        }));
+
+        c.Add(C("NAV02", "菜单长按上退出，仍按住时不能重新开菜单，松手后可立即重开", () =>
+        {
+            Prepare();
+            NavMenu.Events.Clear();
+            NavMenu.CurrentMode = NavMenu.Mode.Selecting;
+            Down(KUp, 1000);
+            var fire = CaptureLongTimer("Up");
+            At(1500); fire();
+            Eq(string.Join(",", NavMenu.Events), "OnUpLongPress", "NAV02.exit", "只退出一次");
+            NavMenu.CurrentMode = NavMenu.Mode.Idle;
+            Down(KUp, 1510); Down(KUp, 1550); Tick(2010, 0, 0); Up(KUp, 2100);
+            Eq(OnlyRuns, "", "NAV02.repeat", "按住不重开、不报方向");
+            Down(KUp, 2101); Tick(2601, 0, 0); Up(KUp, 2602);
+            Eq(OnlyRuns, "kb.menu.story", "NAV02.next", "松手后下一次长按正常打开");
+        }));
+
+        c.Add(C("NAV03", "手柄上键按住时从别处关菜单，旧长按和松手都不能作用于新页面", () =>
+        {
+            foreach (bool held in new[] { false, true })
+            {
+                Prepare();
+                NavMenu.CurrentMode = NavMenu.Mode.Selecting;
+                Down(KUp, 1000);
+                var fire = CaptureLongTimer("Up");
+                NavMenu.CurrentMode = NavMenu.Mode.Idle;
+                if (held) { At(1500); fire(); }
+                Up(KUp, held ? 1600 : 1200);
+                Eq(string.Join(",", NavMenu.Events), "", "NAV03." + held, "没有迟到动作");
+            }
+        }));
+
+        c.Add(C("NAV04", "剧情、传送确认按住时退出，不得补扫或触发长按锁定", () =>
+        {
+            foreach (var (key, name, mode) in new[] {
+                (KDown, "Down", NavMenu.Mode.Selecting), (KRight, "Right", NavMenu.Mode.Selecting),
+                (KLeft, "Left", NavMenu.Mode.TeleportConfirm), (KRight, "Right", NavMenu.Mode.TeleportConfirm) })
+            {
+                Prepare();
+                NavMenu.CurrentMode = mode;
+                Down(key, 1000);
+                var fire = CaptureLongTimer(name);
+                NavMenu.CurrentMode = NavMenu.Mode.Idle;
+                Down(key, 1090); At(1500); fire(); Tick(1650, 0, 0); Up(key, 1700);
+                Eq(OnlyRuns + string.Join(",", NavMenu.Events), "", "NAV04." + name, "没有补扫、传送或重挂锁定");
+                Tap(key, 1710, 1750);
+                Check(OnlyRuns.StartsWith("kb.scan."), "NAV04.fresh", "真正再按仍可扫描");
+            }
+        }));
+
+        c.Add(C("NAV05", "全部数字键在切页时不能被新页面重复领取", () =>
+        {
+            foreach (var key in new[] { KUp, KDown, KLeft, KRight, KA, KB, KX, KY, KRB, KL3, KR3, KStart, KBack })
+            {
+                Prepare();
+                Down(key, 1000);
+                NavMenu.CurrentMode = NavMenu.Mode.Selecting;
+                Tick(1100, 0, 0);
+                ClearLog(); NavMenu.Events.Clear();
+                Down(key, 1140); Down(key, 1150); Up(key, 1190);
+                Eq(OnlyRuns + string.Join(",", NavMenu.Events), "", "NAV05." + key, "旧按住不成为新菜单操作");
+            }
+        }));
+
+        c.Add(C("NAV06", "同模式重开菜单，旧操作全部失效", () =>
+        {
+            Prepare(); NavMenu.CurrentMode = NavMenu.Mode.Selecting;
+            Down(KDown, 1100); NavMenu.CurrentMode = NavMenu.Mode.Idle;
+            NavMenu.CurrentMode = NavMenu.Mode.Selecting; Up(KDown, 1150);
+            Eq(string.Join(",", NavMenu.Events), "", "NAV06.focus", "没有翻页");
+            Tap(KDown, 1170, 1180);
+            Eq(string.Join(",", NavMenu.Events), "OnDown", "NAV06.next", "新按一次下翻");
+            Prepare(); Down(KR3, 1200); NavMenu.CurrentMode = NavMenu.Mode.Selecting;
+            NavMenu.CurrentMode = NavMenu.Mode.Idle; Tick(1800, 0, 0); Up(KR3, 1810);
+            Eq(OnlyRuns, "", "NAV06.r3", "旧长按没有解锁");
+        }));
+
+        c.Add(C("NAV07", "两根扳机改绑长按，跨菜单后不重挂", () =>
+        {
+            foreach (bool right in new[] { true, false })
+            {
+                Prepare(right);
+                Bind(right ? "kb.menu.history" : "kb.ui.help", right ? "RT:Hold" : "LT:Hold");
+                byte lt = (byte)(right ? 0 : 255), rt = (byte)(right ? 255 : 0);
+                Tick(900, 0, 0); Tick(1000, lt, rt);
+                NavMenu.CurrentMode = NavMenu.Mode.Selecting; NavMenu.CurrentMode = NavMenu.Mode.Idle;
+                Tick(1550, lt, rt); Tick(1600, 0, 0);
+                Eq(OnlyRuns, "", "NAV07.stale", "扳机旧长按失效");
+                Tick(1700, lt, rt); Tick(2200, lt, rt); Tick(2220, 0, 0);
+                Eq(OnlyRuns, right ? "kb.menu.history" : "kb.ui.help", "NAV07.new", "松开再按仍正常");
+            }
+        }));
+
         c.Add(C("B03", "右双击窗口 399/400 立即询问一次，401 不询问并保留两次短按", () =>
         {
             foreach (int gap in new[] { 399, 400 })

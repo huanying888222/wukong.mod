@@ -2,27 +2,9 @@
 
 namespace WkAccess.BM;
 
-/// <summary>
-/// 调试信息打印函数集合。快捷键通过 KeyBindings 引用此处的函数。
-/// 临时探针（ProbeEnemyNames/ProbeGhostCard/ProbeDropPages 等）已于 2026-08-11 清理。
-/// </summary>
+/// <summary>只读取模组自身的构建信息。</summary>
 internal static class DebugCommands
 {
-    public static void PrintGameBuildInfo()
-    {
-        A11yLog.Debug($"[[Game Build Info]]");
-        A11yLog.Debug($"    ExeName    : {FApp.GetProjectName()}-{BuildEnv.BuildEnginePath}-{FApp.GetBuildConfiguration()}");
-        A11yLog.Debug($"    Version    : {GSVersionUtil.GetAppVersionWithRevision()}");
-        A11yLog.Debug($"    BuildTime  : {BuildEnv.BuildTime}");
-        A11yLog.Debug($"    Environment: {DebugConfig.Environment}");
-
-        A11yLog.Debug($"    [[Source]]");
-        A11yLog.Debug($"    Branch     : {BuildEnv.GitBranchName}");
-        A11yLog.Debug($"    Commit     : {BuildEnv.GitVersion}");
-        A11yLog.Debug($"    P4Version  : {BuildEnv.P4Version}");
-        A11yLog.Debug($"    EngineP4   : {BuildEnv.BuildEngineP4Ver}");
-    }
-
     public static void PrintModBuildInfo()
     {
         var asm = typeof(BuildInfo).Assembly;

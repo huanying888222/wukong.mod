@@ -1,7 +1,11 @@
 // 本工具只在内存里模拟输出设备和 WAV 读取，不打开任何真实声卡，也不链接正式游戏程序集。
 using NAudio.Wave;
 
+#if BASELINE_AUDIO
 namespace NAudio.Wave
+#else
+namespace WkAccess.A11y.V186
+#endif
 {
     /// <summary>只模拟外部输出设备：记录 Init/Play/Stop，可由测试主动读取活动流。</summary>
     public sealed class WaveOutEvent : IDisposable
@@ -88,6 +92,45 @@ namespace NAudio.Wave
         }
     }
 
+}
+
+namespace NAudio.Wave
+{
+    #if !BASELINE_AUDIO
+    internal sealed class ProbeOutput : IWavePlayer
+    {
+        public static int Created;
+        public static ProbeOutput Last = null!;
+        public ProbeOutput() { Created++; Last = this; }
+        public bool FailInit, FailPlay, FailStop;
+        public int InitCalls, PlayCalls, StopCalls, DisposeCalls;
+        public PlaybackState PlaybackState { get; private set; }
+        public float Volume { get; set; } = 1;
+        public WaveFormat? OutputWaveFormat { get; private set; }
+        public event EventHandler<StoppedEventArgs>? PlaybackStopped { add { } remove { } }
+        public void Init(IWaveProvider provider)
+        {
+            InitCalls++;
+            if (FailInit) throw new IOException("init");
+            OutputWaveFormat = provider.WaveFormat;
+        }
+        public void Play()
+        {
+            PlayCalls++;
+            if (FailPlay) throw new IOException("play");
+            PlaybackState = PlaybackState.Playing;
+        }
+        public void Pause() => PlaybackState = PlaybackState.Paused;
+        public void Stop()
+        {
+            StopCalls++;
+            if (FailStop) throw new IOException("stop");
+            PlaybackState = PlaybackState.Stopped;
+        }
+        public void Dispose() { DisposeCalls++; PlaybackState = PlaybackState.Stopped; }
+    }
+    #endif
+
     /// <summary>只替代 Windows 文件读取层，把实际 PCM16 WAV 解成浮点样本供正式 LoadSampleFile 使用。</summary>
     public sealed class AudioFileReader : ISampleProvider, IDisposable
     {
@@ -134,6 +177,37 @@ namespace NAudio.Wave
 
 namespace WkAccess.A11y
 {
+    internal static class MonotonicClock { internal static long Now; }
+
+#if !BASELINE_AUDIO
+    // 计数单位为声源替换，设备本身始终只启动一次。
+    internal sealed class LaneProbe(AudioLane lane)
+    {
+        ISampleProvider? last;
+        int starts, stops;
+        public ISampleProvider? Provider => ResidentAudio.Output!.Bus.Source(lane);
+        public bool IsPlaying => Provider != null;
+        public int ActiveCount => IsPlaying ? 1 : 0;
+        public void Observe()
+        {
+            var current = Provider;
+            if (ReferenceEquals(current, last)) return;
+            if (current != null) starts++;
+            else stops++;
+            last = current;
+        }
+        public int PlayCalls { get { Observe(); return starts; } }
+        public int StopCalls { get { Observe(); return stops; } }
+        public int InitCalls => ProbeOutput.Last.InitCalls;
+        public float[] MixActive(int count)
+        {
+            var buffer = new float[count];
+            ResidentAudio.Output!.Bus.Read(buffer, 0, buffer.Length);
+            return buffer;
+        }
+    }
+#endif
+
     internal static class A11yLog
     {
         public static readonly List<string> Messages = new();

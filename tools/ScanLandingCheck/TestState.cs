@@ -16,6 +16,7 @@ public static class TestState
     static readonly List<MoveEvent> _moves = new();
     static readonly List<float> _facings = new();
     static int _preloadArm;
+    public static int PreloadAborts;
     static int _preloadRelease;
     static int _gameThread;
     static int _beep;
@@ -38,6 +39,7 @@ public static class TestState
         lock (Sync)
         {
             _logs.Clear(); _speeches.Clear(); _moves.Clear(); _facings.Clear();
+            PreloadAborts = 0;
             _preloadArm = _preloadRelease = _gameThread = _beep = _cleanupStub = 0;
             World = new UWorld();
             Controller = new AController();

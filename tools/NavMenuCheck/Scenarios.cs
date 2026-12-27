@@ -1373,6 +1373,7 @@ public static partial class Scenarios
 
                 ctx.Step("lock-enemy-shift", "锁敌人 S 供 Shift+Enter", () =>
                 {
+                    NavTestState.World = new UWorld();
                     NavTestState.MapBoundsResult = true;
                     NavTestState.MapBoundsMode = "same";
                     H.ScanEnemy("敌人S", 5000, 0, 0);
@@ -1391,7 +1392,7 @@ public static partial class Scenarios
                     H.WaitTeleportConfirmed();
                 }, r =>
                 {
-                    H.Speech(r, "传送至敌人S", "已到达敌人S");
+                    H.Speech(r, "已到达敌人S");
                     H.Eq(NavTestState.LastTeleportOutcome, "ConfirmedArrived", "真实结果");
                     H.Eq(r.StateAfter.Mode, "Idle", "直传后空闲");
                     H.Eq(r.StateAfter.EnemyLock, "null", "到达清怪物锁");
@@ -1674,16 +1675,16 @@ public static partial class Scenarios
                     H.Eq(r.StateAfter.Mode, "TeleportConfirm", "进入确认");
                 });
 
-                ctx.Step("confirm-interact-data", "带交互数据的怪物不走怪物快传", () =>
+                ctx.Step("confirm-interact-data", "带交互数据的普通扫描怪物仍直传", () =>
                 {
                     H.ResetTeleportObservation();
                     NavMenu.OnTeleportConfirm();
                     H.WaitTeleportConfirmed();
                 }, r =>
                 {
-                    H.Speech(r, "正在前往敌人交互", "已到达敌人交互");
-                    H.Check(r.NewTeleportCalls.Any(c => c.Kind == "PreloadArm"),
-                        "带交互数据的怪物应走预载（monsterTeleport=false）");
+                    H.Speech(r, "已到达敌人交互");
+                    H.Check(!r.NewTeleportCalls.Any(c => c.Kind == "PreloadArm"),
+                        "带交互数据不能让普通怪物误走旧预载");
                     H.Check(!r.NewTeleportCalls.Any(c => c.Kind == "PreloadRelease"), "预载未启用时不释放");
                 });
             }
@@ -1721,6 +1722,7 @@ public static partial class Scenarios
 
                 ctx.Step("lock-landmark-fail", "锁建筑 Fail", () =>
                 {
+                    NavTestState.World = new UWorld();
                     H.ScanBuilding("失败建筑", 5000, 0, 0);
                     NavMenu.OnLeftLongPress();
                     H.LabelLastStart("landmarkFail");
@@ -1741,11 +1743,10 @@ public static partial class Scenarios
                     H.ResetTeleportObservation();
                     NavTestState.TeleportMoveEnabled = false;
                     NavMenu.OnTeleportConfirm();
-                    H.WaitTeleportOutcome("Failed");
                 }, r =>
                 {
-                    H.ContainsSpeech(r, "正在前往失败建筑");
-                    H.ContainsSpeech(r, "传送失败，导航保留");
+                    H.Speech(r, "传送失败。");
+                    H.Check(!r.NewTeleportCalls.Any(c => c.Kind == "PreloadArm"), "失败也不预载");
                     H.Eq(NavTestState.LastTeleportOutcome, "Failed", "真实结果");
                     H.Eq(NavTestState.ConfirmedCleanupCount, 0, "失败不得调用到达清理");
                     H.Eq(r.StateAfter.Mode, "Idle", "失败后空闲");
@@ -1762,18 +1763,17 @@ public static partial class Scenarios
                     H.Eq(r.StateAfter.LandmarkLock, "null", "失败建筑清空");
                 });
 
-                ctx.Step("lock-landmark-unconfirmed", "锁建筑 Unconfirmed", () =>
+                ctx.Step("lock-landmark-unconfirmed", "通过概览锁定，验证旧传送等待期间玩家消失", () =>
                 {
-                    H.ScanBuilding("未确认建筑", 2000, 0, 0);
-                    NavMenu.OnLeftLongPress();
+                    H.Check(NavMenu.TryLockInteractPoint("未确认建筑", 2000, 0, 0, null), "概览锁定成功");
                     H.LabelLastStart("landmarkUnconfirmed");
                 }, r =>
                 {
-                    H.Speech(r, "已锁定，未确认建筑");
-                    H.Eq(r.StateAfter.LandmarkLock, "landmarkUnconfirmed", "未确认建筑锁");
+                    H.Speech(r, "已锁定，未确认建筑，前方，20米");
+                    H.Eq(r.StateAfter.InteractLock, "landmarkUnconfirmed", "未确认建筑锁");
                 });
 
-                ctx.Step("request-unconfirmed", "请求未确认建筑传送", () => NavMenu.OnLandmarkTeleportRequest(), r =>
+                ctx.Step("request-unconfirmed", "请求未确认建筑传送", () => NavMenu.OnInteractTeleportRequest(), r =>
                 {
                     H.Speech(r, "是否传送至未确认建筑？十字键左右选确认或取消，按A键确定");
                     H.Eq(r.StateAfter.Mode, "TeleportConfirm", "进入确认");
@@ -1787,7 +1787,7 @@ public static partial class Scenarios
                 {
                     H.ContainsSpeech(r, "正在前往未确认建筑");
                     H.Eq(r.StateAfter.Mode, "Idle", "确认后离态");
-                    H.Eq(r.StateAfter.LandmarkLock, "landmarkUnconfirmed", "发送后锁仍在");
+                    H.Eq(r.StateAfter.InteractLock, "landmarkUnconfirmed", "发送后锁仍在");
                     H.Eq(NavTestState.ConfirmedCleanupCount, 0, "尚未到达清理");
                 });
 
@@ -1801,7 +1801,7 @@ public static partial class Scenarios
                     H.ContainsSpeech(r, "无法确认位置，导航保留");
                     H.Eq(NavTestState.LastTeleportOutcome, "Unconfirmed", "真实结果");
                     H.Eq(NavTestState.ConfirmedCleanupCount, 0, "未确认不得调用到达清理");
-                    H.Eq(r.StateAfter.LandmarkLock, "landmarkUnconfirmed", "未确认保留锁");
+                    H.Eq(r.StateAfter.InteractLock, "landmarkUnconfirmed", "未确认保留锁");
                     H.Check(RouteFollower.IsFollowingForTest, "未确认保留导航");
                 });
 
@@ -1812,7 +1812,7 @@ public static partial class Scenarios
 
                 ctx.Step("cleanup-unconfirmed", "清理未确认建筑", () => NavMenu.OnTeleportArrived(), r =>
                 {
-                    H.Eq(r.StateAfter.LandmarkLock, "null", "未确认建筑清空");
+                    H.Eq(r.StateAfter.InteractLock, "null", "未确认建筑清空");
                 });
 
                 // 用已有的预载替身分别放行 A、B。先断言旧任务被丢弃，再让 B 移动，
@@ -1908,6 +1908,7 @@ public static partial class Scenarios
 
                 ctx.Step("lock-landmark-i", "锁建筑 I", () =>
                 {
+                    NavTestState.World = new UWorld();
                     H.ScanBuilding("建筑I", 1000, 0, 0);
                     NavMenu.OnLeftLongPress();
                     H.LabelLastStart("landmarkI");
@@ -2006,8 +2007,8 @@ public static partial class Scenarios
                     H.Eq(stops[1].Matched, true, "只有怪物 L 实际停止");
                     H.Eq(stops[2].Matched, false, "交互不命中");
                     H.Eq(stops[3].Matched, false, "剧情不命中");
-                    H.Check(r.NewTeleportCalls.Any(c => c.Kind == "PreloadArm"), "预载入口");
-                    H.Check(r.NewTeleportCalls.Any(c => c.Kind == "PreloadRelease"), "到达后释放预载");
+                    H.Check(!r.NewTeleportCalls.Any(c => c.Kind == "PreloadArm"), "扫描建筑不启动预载");
+                    H.Check(!r.NewTeleportCalls.Any(c => c.Kind == "PreloadRelease"), "扫描建筑无预载待释放");
                 });
             }
         };

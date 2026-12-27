@@ -28,9 +28,9 @@ $stage = Join-Path $out 'stage\descriptions'
 if (!$SkipStage) {
     if (Test-Path -LiteralPath $stage) { Remove-Item -LiteralPath $stage -Recurse -Force }
     New-Item -ItemType Directory -Force -Path $stage | Out-Null
-    Copy-Item -Path (Join-Path $pack '*') -Destination $stage -Force
+    Copy-Item -Path (Join-Path $pack '*') -Exclude 'preview.tsv' -Destination $stage -Force
 }
-if (!(Test-Path -LiteralPath (Join-Path $stage 'preview.tsv'))) { throw 'descriptions staging directory is unavailable' }
+if (!(Test-Path -LiteralPath (Join-Path $stage 'chapters.tsv'))) { throw 'descriptions staging directory is unavailable' }
 $dll = Join-Path $tool 'bin\Release\net8.0\NarrationCheck.dll'
 if (!(Test-Path -LiteralPath $dll)) { throw 'NarrationCheck.dll has not been built' }
 $runArgs = @($dll, '--pack', $pack, '--mod-root', (Join-Path $out 'stage'), '--report', $Report, '--json', $Json)

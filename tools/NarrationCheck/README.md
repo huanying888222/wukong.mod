@@ -10,7 +10,7 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\tools\NarrationCheck\f
 
 ## 链接的是哪些真实生产文件
 
-工程 `NarrationCheck.csproj` 直接编译主副本的 `A11y\NarrationAudio.cs`、`NarrationClock.cs`、`NarrationLog.cs`、`DescriptionBank.cs`、`ChapterDescriptions.cs`、`ChapterGaps.cs`，以及 `BM\UI\NarrationStory.cs`、`AudioDescriptionHandler.cs`、`AudioDescriptionChapters.cs`、`A11yMod\NarrationSettings.cs`。子资源用真实 `BM\Locale\SubtitleStrings.resx`、`assets\wkad-zh-Hans` 的批准五表/659 WAV、`tools\audio_description` 三表。没有另写一套口述算法；`--pack` 始终指向真实素材目录。
+工程 `NarrationCheck.csproj` 直接编译主副本的 `A11y\ResidentAudio.cs`、`StorySounds.cs`、`NarrationAudio.cs`、`NarrationClock.cs`、`NarrationLog.cs`、`DescriptionBank.cs`、`ChapterDescriptions.cs`、`ChapterGaps.cs`，以及 `BM\UI\NarrationStory.cs`、`AudioDescriptionDialogue.cs`、`AudioDescriptionHandler.cs`、`AudioDescriptionChapters.cs`、`A11yMod\NarrationSettings.cs`。子资源用真实 `BM\Locale\SubtitleStrings.resx`、`assets\wkad-zh-Hans` 的四张正式表、旧试听对照表及 659 份 WAV、`tools\audio_description` 三表。没有另写一套口述算法；`--pack` 始终指向真实素材目录。
 
 仅替换外部边界：
 
@@ -21,14 +21,15 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\tools\NarrationCheck\f
 
 ## 用例与口径
 
-默认运行 **49** 项，含下表 44 个基础用例和下方 5 个联合用例。
+默认运行 **53** 项，含 44 个基础用例、4 个共享播放用例和 5 个联合用例。
 
 | 组 | 数量 | 重点 |
 |---|---:|---|
-| A01–A09 | 9 | 批准索引与五表正文76/148/307/128/预览1逐行；序章76行/7片段；章节固定148行；条件缺口128行；端点307行；659份唯一WAV文件名=SHA256、四表+试听引用双向一致；PCM16/单声道/24kHz、逐条时长、逐一解码并做响度处理后的完整双声道输出（非静音、有限、峰值≤0.92）；试听样例 |
-| B01–B11 | 11 | 非剧情零任务零设备；序章830/4380ms真实时钟；旁白关闭走现有读屏、旁白开启走独立本地音频；对白忙避让；对白/字幕开关独立；暂停不误播/不补播；跳过；总开关关闭；卸载/释放/重入；设备真正保真输出 |
+| A01–A09 | 9 | 批准索引与五表正文76/148/307/128/预览1逐行；序章76行/7片段；章节固定148行；条件缺口128行；端点307行；659份唯一WAV文件名=SHA256、四表引用双向一致；PCM16/单声道/24kHz、逐条时长、逐一解码并做响度处理后的完整双声道输出（非静音、有限、峰值≤0.92）；打包不含试听索引，保留序章共用录音 |
+| B01–B11 | 11 | 非剧情零任务、共享输出静音；序章830/4380ms真实时钟；旁白关闭走现有读屏、旁白开启走共享混音；对白忙避让；对白/字幕开关独立；暂停不误播/不补播；跳过；总开关关闭；卸载/释放/重入；设备真正保真输出 |
 | C01–C10 | 10 | 真实章节 start、条件缺口三段、edge head、暂停恢复丢弃、变速歧义跳过、第二回310/335/302/330ms非等间隔帧实际回放、Bink帧/媒体时钟确认、章节本地录音输出、暂停/跳过撤销 |
-| D01–D11 | 11 | 本组三条F3设置顺序/名称/稳定键/默认值/文案；口述与旁白独立；试听样例/停止/重播/不占别路；旁白关闭试听走读屏；录音↔文字切换；未安装、损坏试听、自动句篡改、自动句缺失、设备初始化失败、Stop/Dispose 抛错的隔离/重试/释放 |
+| D01–D11 | 11 | 本组两条F3设置顺序/名称/稳定键/默认值/文案；口述与旁白独立；浏览与切换开关无试听或额外读屏；录音↔文字切换；未安装、忽略旧试听文件、自动句篡改、自动句缺失、设备初始化失败、Stop/Dispose 抛错的隔离/重试/释放 |
+| M01–M04 | 4 | 二郎神过场第二句跳过后十秒静音、隐藏字幕及多说话人、主设备失败与断线、声部切换与清理 |
 | E01–E03 | 3 | `FeedbackLine` 无订阅者时不拼文本、不写普通日志；订阅时正文为原导出格式允许的单行（≤1024 byte，不含时间戳/换行）；异常订阅者不影响口述 |
 
 `-Only C05` 只运行指定编号并仍写 `selected=1` 报告；适合反向故障定位。
@@ -53,6 +54,8 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\tools\NarrationCheck\f
 | F05 暂停后误播 | 开场局部时钟忽略战斗暂停 | B07 暂停不出声 |
 | F06 第六回歧义时误选 | 两套时序跨度误差相等不再返回未决 | C05 必须安全跳过 |
 | F07 片段结束任务未撤销 | EndShot只丢引用不注销开场任务 | B05 撤销后登记为0 |
+| F08 跳过残音 | 跳过时只撤任务，留下声部 | M01 跳过清空当前旁白 |
+| F09 抢话 | 收到有效对白标记后继续旁白 | M02 对白开始时立即停声 |
 
 ## 证据边界
 

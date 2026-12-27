@@ -41,6 +41,7 @@ public class ACharacter : APawn
 
 public class UCharacterMovementComponent
 {
+    public void StopMovementImmediately() { }
     public bool IsDestroyed => false;
     public bool IsFalling() => false;
     public bool IsMovingOnGround() => true;

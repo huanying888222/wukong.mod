@@ -388,6 +388,7 @@ namespace WkAccess.BM.Navigation
     public static class MenuTreeBack { public static bool TryBack(out string detail) { detail = ""; return false; } }
     public static class NavMenu
     {
+        public static long MenuRevision => 0;
         public enum Mode { Idle, Selecting, TeleportConfirm }
         public static Mode CurrentMode;
         public static bool IsLandmarkLocked, IsInteractLocked, EnemyLockUsable, HasEnemyLockOrNative;

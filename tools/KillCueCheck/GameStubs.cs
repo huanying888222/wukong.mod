@@ -131,6 +131,7 @@ namespace WkAccess.BM.Battle
 
 namespace WkAccess.A11y
 {
+    internal static class MonotonicClock { internal static long Now; }
     public static class A11yLog
     {
         public static readonly List<string> Warnings = new();

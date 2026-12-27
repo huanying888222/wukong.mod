@@ -86,6 +86,8 @@ namespace UnrealEngine.Engine
 
     public class UCharacterMovementComponent
     {
+        public int Stops;
+        public void StopMovementImmediately() => Stops++;
         public float MaxStepHeight = 45f;
         public float WalkableFloorZ = 0.7f;
         public EMovementMode MovementMode = EMovementMode.MOVE_Walking;

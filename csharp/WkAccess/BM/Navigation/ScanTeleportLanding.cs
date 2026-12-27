@@ -42,7 +42,7 @@ internal static class ScanTeleportLanding
             var originAtPawn = pawn.GetActorLocation();
             groundReference.Z = expectedFloor.Value + Half(pawn) - (Centre(pawn, originAtPawn).Z - originAtPawn.Z);
         }
-        // 无 Actor 的登记点只允许原坐标；有实体时按体积留出站立空间。
+        // 登记点先试原坐标，不可站时再试近邻。实体始终留出站立空间。
         if (actor == null)
         {
             if (TryCandidate(pawn, facing, facing, null, out stand)) return true;

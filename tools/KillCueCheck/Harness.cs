@@ -75,6 +75,7 @@ internal static class Harness
     internal static void Reset()
     {
         KillCueRuntime.Stop();
+        ResidentAudio.Stop();
         DefeatSpeaker.Stop();
         KillCueSignal.Handler = null;
         KillCueSettings.ResetForConfigLoad();
@@ -129,11 +130,18 @@ internal static class Harness
 
     internal static void LocalYaw(float yaw) => Controller.Rotation = new FRotator(yaw);
 
+    internal static void StartOutput(string root, Func<RecordingWavePlayer> factory)
+    {
+        MonotonicClock.Now = 1000;
+        KillCueRuntime.Start(root);
+        ResidentAudio.Start(_ => factory());
+    }
+
     internal static RecordingWavePlayer Start(string audio = "", bool subscribe = true)
     {
         var device = new RecordingWavePlayer();
         RecordingWavePlayer Current() => device;
-        KillCueRuntime.Start(string.IsNullOrEmpty(audio) ? GoodAudio : audio, Current);
+        StartOutput(string.IsNullOrEmpty(audio) ? GoodAudio : audio, Current);
         if (subscribe) DefeatSpeaker.TryInit(World);
         return device;
     }

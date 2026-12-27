@@ -54,6 +54,35 @@ internal static partial class RouteFollower
         return g < CacheMatchCm ? g : CacheMatchCm;
     }
 
+    // 水帘洞上坡不到 20 米就比洞内站点高出 5 米。首次选站也要能从实录中段起步。
+    // 只认显式开放的线路和对应终点，按脚下路段核对楼层，不放宽全图的端点门槛。
+    static bool TryJoinRecording(FVector origin, FVector goal, out List<FVector> path)
+    {
+        path = null!;
+        foreach (var cp in _bundledPaths)
+        {
+            if (!cp.AllowMidJoin || cp.Map != GameState.CurrentMapName || cp.Points.Count < 2) continue;
+            bool forward = EndpointHit(goal, cp.To, 100f) && Math.Abs(goal.Z - cp.To.Z) <= 100f;
+            bool reverse = !cp.OneWay && EndpointHit(goal, cp.From, 100f) && Math.Abs(goal.Z - cp.From.Z) <= 100f;
+            if (forward == reverse) continue;
+            var from = reverse ? cp.To : cp.From;
+            if (EndpointHit(origin, from, 300f) || DistanceCm(origin, goal) < CacheRejoinDoneCm) continue;
+            if (!ProjectNearestPoint(cp.Points, origin, out var foot, out int seg, out float off, out _)
+                || off > 500f) continue;
+
+            // 只拷接入点前方的原始点，反向沿相反次序取点。投影恰在顶点时跳过重复点。
+            int step = reverse ? -1 : 1;
+            int next = reverse ? seg : seg + 1;
+            if (DistanceCm(foot, cp.Points[next]) < 1f) next += step;
+            if (next < 0 || next >= cp.Points.Count) continue;
+            path = new List<FVector>(cp.Points.Count + 1) { foot };
+            for (int i = next; i >= 0 && i < cp.Points.Count; i += step)
+                path.Add(cp.Points[i]);
+            return true;
+        }
+        return false;
+    }
+
     /// <summary>内置路线匹配（2026-08-16）：起点/终点与内置路线两端命中即复用（正向/反向）。
     /// 2026-09-26 加高度闸门（见 EndpointHit）：平面命中之外还要求高差 ≤ 5m，挡掉叠层图的跨层假命中。
     /// 2026-10-25 两处改口径（用户报"整条不超过 50 米的路线会让玩家在中间转圈圈"）：

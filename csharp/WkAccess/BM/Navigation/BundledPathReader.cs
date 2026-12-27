@@ -26,6 +26,7 @@ internal static partial class RouteFollower
                 List<FVector>? pts = null;
                 List<FVector>? relays = null;
                 bool oneWay = false;
+                bool allowMidJoin = false;
                 foreach (var kv in od)
                 {
                     switch (kv.Key)
@@ -33,6 +34,7 @@ internal static partial class RouteFollower
                         case "map": map = kv.Value as string ?? ""; break;
                         case "note": note = kv.Value as string ?? ""; break;
                         case "oneway": oneWay = kv.Value is bool ow && ow; break;
+                        case "allowMidJoin": allowMidJoin = kv.Value is true; break;
                         case "from":
                         case "to":
                             if (kv.Value is Dictionary<string, object> pd)
@@ -127,6 +129,7 @@ internal static partial class RouteFollower
                     Points = pts ?? new List<FVector>(),
                     Relays = relays ?? new List<FVector>(),
                     OneWay = oneWay,
+                    AllowMidJoin = allowMidJoin && hasPoints && !hasRelays && fromComplete && toComplete,
                     LenCm = lenCm,
                 });
             }

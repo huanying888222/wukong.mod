@@ -27,6 +27,127 @@ internal static class OpeningCases
 
     internal static void Run()
     {
+        Program.Case("Seq6", "返回标题后新存档，序章实例6在加载结束后按实际时钟播放", () =>
+        {
+            Harness.Apply();
+            GameState.IsInGame = false;
+            var intro = Opening(movie: 6);
+            intro.Move(EMoviePlayState.StartSequencePlaying);
+            Harness.Advance(0);
+            Harness.Advance(24123);
+            Check.True(!NarrationAudio.IsPlaying, "加载中不播");
+            GameState.IsInGame = true;
+            AudioDescriptionHandler.EnteredGame();
+            Harness.Advance(0);
+            AudioDescriptionHandler.Closed(DescriptionBank.TrialSequence, 0);
+            Check.Equal(1, GameFrameTick.Count("A08 prologue"), "旧实例结束不撤掉当前开场");
+            TickTo(intro, 0.9);
+            Check.True(Harness.DrainCurrent().Peak > 0, "实例6首句真实音频");
+            AudioDescriptionHandler.Closed(intro.SequenceId, 6);
+            Check.Equal(0, GameFrameTick.Entries.Count, "正常结束不残留");
+        });
+
+        Program.Case("Seq7", "开战前实例7独立识别，不依赖上一场是否播完", () =>
+        {
+            Harness.Apply();
+            var ranks = Opening(DescriptionBank.NextSequence, 7, DescriptionBank.NextAsset);
+            ranks.Move(EMoviePlayState.StartSequencePlaying);
+            Harness.Advance(0);
+            Check.True(Harness.DrainCurrent().Peak > 0, "实例7零时刻播放真实列阵旁白");
+            TickTo(ranks, 4.6);
+            Check.True(NarrationAudio.IsPlaying, "第二句已到");
+            ranks.Move(EMoviePlayState.Skipping);
+            Check.True(!NarrationAudio.IsPlaying && GameFrameTick.Entries.Count == 0, "跳过立即收声");
+        });
+
+        Program.Case("SeqReplay", "同进程连续重开，0/1、6/7、非连续大编号均播对应文案", () =>
+        {
+            AudioDescriptionHandler.SetNarrationEnabled(false);
+            Harness.Apply();
+            var bank = DescriptionBank.Load(Program.Pack);
+            var expected = new List<string>();
+            foreach (var (a, b) in new[] { (0, 1), (6, 7), (301, 429) })
+            {
+                var intro = Opening(movie: a);
+                intro.Move(EMoviePlayState.StartSequencePlaying);
+                Harness.Advance(0);
+                TickTo(intro, 0.9);
+                expected.Add(bank.Intro.Lines[0].Text!);
+                Check.Sequence(expected, A11yTolk.Spoken.Select(s => s.Text), "开场 " + a);
+                intro.Move(EMoviePlayState.Skipping);
+                var ranks = Opening(DescriptionBank.NextSequence, b, DescriptionBank.NextAsset);
+                ranks.Move(EMoviePlayState.StartSequencePlaying);
+                Harness.Advance(0);
+                expected.Add(bank.Ranks.Lines[0].Text!);
+                Check.Sequence(expected, A11yTolk.Spoken.Select(s => s.Text), "列阵 " + b);
+                AudioDescriptionHandler.Closed(ranks.SequenceId, b);
+            }
+        });
+
+        Program.Case("SeqLate", "实例6加载24秒，按画面可见时刻起算；可见后错过的句子不补播", () =>
+        {
+            AudioDescriptionHandler.SetNarrationEnabled(false);
+            Harness.Apply();
+            GameState.IsInGame = false;
+            var m = Opening(movie: 6);
+            m.Move(EMoviePlayState.StartSequencePlaying);
+            Harness.Advance(0);
+            TickTo(m, 24.123, 24123);
+            GameState.IsInGame = true;
+            AudioDescriptionHandler.EnteredGame();
+            Harness.Advance(0);
+            TickTo(m, 24.423);
+            Check.Equal(0, A11yTolk.Spoken.Count, "画面可见300毫秒时不抢播");
+            var lines = DescriptionBank.Load(Program.Pack).Intro.Lines;
+            TickTo(m, 25.023, 600);
+            Check.Sequence(new[] { lines[0].Text! }, A11yTolk.Spoken.Select(s => s.Text), "可见900毫秒时只读首句");
+            TickTo(m, 29.523, 4500);
+            Check.Equal(1, A11yTolk.Spoken.Count, "错过第二句不补播");
+            TickTo(m, 32.523, 3000);
+            Check.Sequence(new[] { lines[0].Text!, lines[2].Text! }, A11yTolk.Spoken.Select(s => s.Text), "按可见时钟命中第三句");
+        });
+
+        Program.Case("SeqAll", "实例6、7完整跑两段，无对白占用时按顺序命中全部30句", () =>
+        {
+            AudioDescriptionHandler.SetNarrationEnabled(false);
+            Harness.Apply();
+            var bank = DescriptionBank.Load(Program.Pack);
+            var expected = new List<string>();
+            foreach (var (seq, movie, asset, part) in new[] {
+                (DescriptionBank.TrialSequence, 6, DescriptionBank.TrialAsset, bank.Intro),
+                (DescriptionBank.NextSequence, 7, DescriptionBank.NextAsset, bank.Ranks) })
+            {
+                var m = Opening(seq, movie, asset);
+                m.Player.Duration = part.Limit / 1000f;
+                m.Move(EMoviePlayState.StartSequencePlaying);
+                Harness.Advance(0);
+                for (int ms = 300; ms < part.Limit; ms += 300) TickTo(m, ms / 1000.0);
+                expected.AddRange(part.Lines.Select(line => line.Text!));
+                Check.Sequence(expected, A11yTolk.Spoken.Select(s => s.Text), "整段文案次序 " + seq);
+                AudioDescriptionHandler.Closed(seq, movie);
+            }
+            Check.Equal(30, A11yTolk.Spoken.Count, "两段全部命中");
+        });
+
+        Program.Case("SeqGuard", "错资源、负实例、错剧情号都不触发开场旁白", () =>
+        {
+            Harness.Apply();
+            foreach (var (seq, number, asset) in new[] {
+                (DescriptionBank.TrialSequence, 6, DescriptionBank.NextAsset),
+                (DescriptionBank.NextSequence, 7, DescriptionBank.TrialAsset),
+                (DescriptionBank.TrialSequence, -1, DescriptionBank.TrialAsset),
+                (DescriptionBank.NextSequence, -1, DescriptionBank.NextAsset),
+                (9999999, 6, DescriptionBank.TrialAsset) })
+            {
+                var m = Opening(seq, number, asset);
+                m.Move(EMoviePlayState.StartSequencePlaying);
+                Harness.Advance(0);
+                TickTo(m, 0.9);
+                Check.True(!NarrationAudio.IsPlaying && GameFrameTick.Entries.Count == 0, "拒绝误播 " + seq + "/" + number);
+                AudioDescriptionHandler.Closed(seq, number);
+            }
+        });
+
         Program.Case("B01", "非剧情跑图战斗零登记；Apply本身不挂常驻任务", () =>
         {
             Check.Equal(0, GameFrameTick.Entries.Count, "初始零任务");
@@ -38,7 +159,8 @@ internal static class OpeningCases
             Harness.Advance(1000);
             Check.Equal(0, GameFrameTick.Entries.Count, "非剧情电影不登记检查");
             Check.Equal(0, A11yTolk.Spoken.Count, "非剧情不口述");
-            Check.Equal(0, Harness.Devices.Count, "非剧情不创建设备");
+            Check.Equal(1, Harness.Devices.Count, "仅保留共享设备：非剧情不创建设备");
+            Check.True(!NarrationAudio.IsPlaying && Harness.LastDevice.PeakOfFrames(512) == 0, "共享设备静音");
         });
 
         Program.Case("B02", "序章首句按真实830ms触发；错时/平时不补播，关闭旁白走现有读屏出口", () =>
@@ -85,9 +207,10 @@ internal static class OpeningCases
             var m = Opening();
             m.Move(EMoviePlayState.StartSequencePlaying);
             Harness.Advance(0);
-            Check.Equal(0, Harness.Devices.Count, "未到首句前不创建设备");
+            Check.Equal(1, Harness.Devices.Count, "仅保留共享设备：未到首句前不创建设备");
+            Check.True(!NarrationAudio.IsPlaying && Harness.LastDevice.PeakOfFrames(512) == 0, "共享设备静音");
             TickTo(m, 0.3); TickTo(m, 0.6); TickTo(m, 0.9);
-            Check.Equal(1, Harness.Devices.Count, "首句只建一个专用设备");
+            Check.Equal(1, Harness.Devices.Count, "首句使用共享设备");
             Check.True(Harness.LastDevice.Events.SequenceEqual(new[] { "init", "play" }), "设备先初始化再播放");
             Check.True(NarrationAudio.IsPlaying, "首句在独立声部中活跃");
             Check.Equal(0, A11yTolk.Spoken.Count, "旁白开启不重复读屏");
@@ -221,6 +344,7 @@ internal static class OpeningCases
             var d = Harness.LastDevice;
             Check.True(NarrationAudio.IsPlaying, "卸载前有声部");
             AudioDescriptionHandler.Stop();
+            ResidentAudio.Stop();
             Check.Equal(0, GameFrameTick.Entries.Count, "卸载后零任务");
             Check.True(d.Events.Contains("stop") && d.Events.Contains("dispose"), "设备停止并释放");
             Check.True(!NarrationAudio.IsPlaying, "声部清空");
@@ -229,6 +353,7 @@ internal static class OpeningCases
             Check.Equal(1, d.Events.Count(e => e == "dispose"), "设备只释放一次");
             Harness.Advance(2000); // 超过重试窗口，重建是显式的下一轮
             Harness.Apply();
+            Harness.StartOutput();
             var m2 = Opening();
             m2.Move(EMoviePlayState.StartSequencePlaying); Harness.Advance(0); TickTo(m2, 0.9);
             Check.Equal(1, Harness.Devices.Count - 1, "新一轮可重新创建设备");

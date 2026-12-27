@@ -1,4 +1,5 @@
 using WkAccess.A11y;
+using WkAccess.A11yMod;
 using WkAccess.A11y.UE;
 
 namespace WkAccess.BM.Navigation;
@@ -17,9 +18,13 @@ internal enum ScanTeleportDisposition
 /// </summary>
 internal static class ScanTeleport
 {
-    internal static ScanTeleportDisposition TryStart(NavMenu.NavPoint pending, bool farLanding,
-        float tx, float ty, float tz, bool preloadRequested)
+    // 两个输入入口都在游戏线程执行，阻止移动或播报回调再次进入。
+    static bool _busy;
+
+    internal static ScanTeleportDisposition TryStart(NavMenu.NavPoint pending, float tx, float ty, float tz)
     {
+        if (_busy) return ScanTeleportDisposition.Rejected;
+        _busy = true;
         try
         {
             var token = pending.ScanOrigin;
@@ -27,7 +32,6 @@ internal static class ScanTeleport
 
             var reason = Validate(pending, token, out var actor);
             if (reason != null) return Reject(reason, reason);
-            if (actor == null) return Reject("目标已失效，无法传送。", "目标已失效，无法传送。");
             if (token.IsVerifiedBackException(out var label))
             {
                 A11yLog.Info($"[扫描直传] {label} → 协作版落点检查之前转我方原流程");
@@ -35,7 +39,7 @@ internal static class ScanTeleport
             }
 
             var position = new FVector(tx, ty, tz);
-            if (!ScanLandingGeometry.Finite(position) || !TryReadPosition(actor, out position))
+            if (!ScanLandingGeometry.Finite(position) || (actor != null && !TryReadPosition(actor, out position)))
                 return Reject("目标位置无法读取。", "目标位置无法读取。");
 
             var pawn = token.Pawn;
@@ -48,7 +52,8 @@ internal static class ScanTeleport
             // 同一实体在首次检查后有一次重读；位移超过 20cm 才允许有限重算一次。
             reason = Validate(pending, token, out actor);
             if (reason != null) return Reject(reason, reason);
-            if (actor == null || !TryReadPosition(actor, out var moved))
+            var moved = position;
+            if (actor != null && !TryReadPosition(actor, out moved))
                 return Reject("目标位置无法读取。", "目标位置无法读取。");
             double moveCm = ScanLandingGeometry.Distance(moved.X - position.X, moved.Y - position.Y, moved.Z - position.Z);
             if (moveCm > 20)
@@ -62,7 +67,8 @@ internal static class ScanTeleport
             // 重算窗口之后只再核对一次身份；位置若又变了，不追着目标扩大范围或反复重算。
             reason = Validate(pending, token, out actor);
             if (reason != null) return Reject(reason, reason);
-            if (actor == null || !TryReadPosition(actor, out var latest))
+            var latest = plannedPosition;
+            if (actor != null && !TryReadPosition(actor, out latest))
                 return Reject("目标位置无法读取。", "目标位置无法读取。");
             double driftCm = ScanLandingGeometry.Distance(latest.X - plannedPosition.X, latest.Y - plannedPosition.Y, latest.Z - plannedPosition.Z);
             if (driftCm > 20)
@@ -82,29 +88,16 @@ internal static class ScanTeleport
                 + $" 目标={pending.Name} 落点=({stand.X:F1},{stand.Y:F1},{stand.Z:F1})"
                 + $" 原位置=({before.X:F1},{before.Y:F1},{before.Z:F1})");
 
-            Func<bool, string?> validate = beforeMove =>
-            {
-                var failure = Validate(pending, token, out var live);
-                if (failure != null) return failure;
-                if (!beforeMove) return null;
-                if (live == null || !TryReadPosition(live, out var now)) return "目标位置无法读取。";
-                double gap = ScanLandingGeometry.Distance(now.X - plannedPosition.X, now.Y - plannedPosition.Y, now.Z - plannedPosition.Z);
-                return gap > 20 ? "目标位置已变化，请重试。" : null;
-            };
-
-            if (!TeleportHelper.StartScanTeleport(pending.Name, stand, facing, plannedPosition, before, pawn,
-                    preloadRequested, validate))
-            {
-                return Reject("扫描直传启动被拒绝。", "传送失败。");
-            }
-            return ScanTeleportDisposition.NewFlowStarted;
+            return TeleportHelper.ExecuteScanTeleport(pending, token, pawn, stand, facing, before)
+                ? ScanTeleportDisposition.NewFlowStarted : ScanTeleportDisposition.Rejected;
         }
         catch (Exception ex)
         {
-            A11yLog.Warning($"[扫描直传] 预检异常：{ex.GetType().Name}: {ex.Message}");
+            A11yLog.Warning($"[扫描直传] 直传异常：{ex.GetType().Name}: {ex.Message}");
             A11yTolk.Speak("传送失败。", interrupt: true);
             return ScanTeleportDisposition.Rejected;
         }
+        finally { _busy = false; }
     }
 
     static ScanTeleportDisposition Reject(string logReason, string speech)
@@ -132,12 +125,33 @@ internal static class ScanTeleport
         actor = null;
         if (!ReferenceEquals(pending.ScanOrigin, token)) return "锁定来源已经变化。";
         if (!NavMenu.IsCurrentLockReference(pending)) return "锁定目标已经变化，请重新锁定。";
-        if (pending.Actor == null || pending.Actor.IsDestroyed) return "目标已失效。";
-        if (token.Actor == null || !ReferenceEquals(pending.Actor, token.Actor)) return "锁定实体已经变化。";
+        if (!ReferenceEquals(pending.Actor, token.Actor)) return "锁定实体已经变化。";
         if (!string.Equals(pending.Name ?? "", token.Name ?? "", StringComparison.Ordinal)) return "目标名称已经变化。";
         actor = pending.Actor;
-        if (actor.IsDestroyed || actor.Hidden) return "目标尚未加载或已消失，暂时无法传送。";
+        if (actor != null && actor.IsDestroyed) return "目标已失效。";
+        if (actor != null && actor.Hidden) return "目标尚未加载或已消失，暂时无法传送。";
 
+        if (ValidateScene(token) is string error) return error;
+        if (actor == null) return null;
+
+        bool hasData = ScanLockIdentity.TryReadInteractData(actor, out int id, out bool hasId);
+        if (hasData != token.HasInteractData || hasId != token.HasInteractiveUnitId
+            || (hasId && id != token.InteractiveUnitId))
+            return "目标交互身份已经变化。";
+        try
+        {
+            var bar = BGU_DataUtil.GetReadOnlyData<BUC_UnitBarInfoData>(actor);
+            if (bar != null && bar.IsDead) return "目标已被击败，无法传送。";
+        }
+        catch { }
+        return null;
+    }
+
+    internal static string? ValidateScene(ScanLockIdentity token)
+    {
+        if (UI.CgSpeaker.IsInCg || SettingsMenu.IsOpen || UI.ReviewMode.IsOpen ||
+            NavMenu.CurrentMode != NavMenu.Mode.Idle || EnvironmentScanSpeaker.IsInputPageBlocked())
+            return "当前无法传送。";
         if (!GameState.IsInGame || GameState.IsTutorialMap) return "当前不在可传送的游戏场景。";
         var world = WkUtils.GetWorld();
         if (token.World == null || !ReferenceEquals(world, token.World)) return "世界已经变化，请重新锁定。";
@@ -152,18 +166,6 @@ internal static class ScanTeleport
         catch { return "地图身份无法读取。"; }
         if (!string.Equals(map, token.MapName, StringComparison.Ordinal) || level != token.LevelId || mapId != token.MapId)
             return "当前世界或地图已经变化，请重新锁定。";
-        if (mapId != token.MapId) return "地图编号已经变化。";
-
-        bool hasData = ScanLockIdentity.TryReadInteractData(actor, out int id, out bool hasId);
-        if (hasData != token.HasInteractData || hasId != token.HasInteractiveUnitId
-            || (hasId && id != token.InteractiveUnitId))
-            return "目标交互身份已经变化。";
-        try
-        {
-            var bar = BGU_DataUtil.GetReadOnlyData<BUC_UnitBarInfoData>(actor);
-            if (bar != null && bar.IsDead) return "目标已被击败，无法传送。";
-        }
-        catch { }
         return null;
     }
 }

@@ -33,6 +33,7 @@ internal static class Harness
     {
         // 先让上一场景正常卸载，再拆掉 Harmony 与本测试桩状态。
         AudioDescriptionHandler.Stop();
+        ResidentAudio.Stop();
         AudioDescriptionHandler.ResetForConfigLoad();
         NarrationStoryWiring.Remove();
         if (Patcher != null)
@@ -51,7 +52,7 @@ internal static class Harness
         ConfigureNextDevice = null;
         ThrowCreate = false;
         Created = 0;
-        NarrationAudio.DeviceFactory = CreateDevice;
+        StartOutput();
 
         GameFrameTick.Reset();
         GameState.IsInGame = true;
@@ -87,7 +88,9 @@ internal static class Harness
 
     internal static bool TryMovie(int seq, out int movie) => ActiveMovies.TryGetValue(seq, out movie);
 
-    private static IWavePlayer CreateDevice()
+    internal static void StartOutput() => ResidentAudio.Start(_ => CreateDevice());
+
+    internal static FakeWavePlayer CreateDevice()
     {
         if (ThrowCreate) throw new InvalidOperationException("probe create");
         var p = new FakeWavePlayer();
@@ -110,8 +113,7 @@ internal static class Harness
         if (string.IsNullOrEmpty(ModRoot)) throw new InvalidOperationException("mod root missing");
         Patcher = new Harmony(HarmonyId);
         AudioDescriptionHandler.Apply(Patcher, ModRoot);
-        Check.True(AudioDescriptionHandler.Available, "真实五表加载后 Available");
-        Check.True(AudioDescriptionHandler.CanPreview, "真实 preview.tsv 可试听");
+        Check.True(AudioDescriptionHandler.Available, "真实四表加载后 Available");
     }
 
     internal static void ApplyRaw()

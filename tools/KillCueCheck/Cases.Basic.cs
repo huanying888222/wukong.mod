@@ -125,7 +125,7 @@ internal static partial class Program
             nodes[^1].OwnerFn = () => Harness.Player;
             Harness.Emit(Harness.Victim(), nodes[0]);
             Check.Equal(0, KillCueAudio.ActiveVoiceCount, "depth9 not guessed");
-            Check.Equal(0, device.PlayCount, "no device start");
+            Check.Equal(0, AudioProbe.NonZero(device.Pump(512)), "silent: no device start");
             Check.Sequence(new[] { "巡山小妖" }, SoundHintSpeaker.Kills, "old kill registration still done");
         });
 
@@ -138,7 +138,7 @@ internal static partial class Program
             a.OwnerFn = () => b; b.OwnerFn = () => a; a.InstigatorFn = () => a as APawn;
             Harness.Emit(Harness.Victim(), a);
             Check.Equal(0, KillCueAudio.ActiveVoiceCount, "cycle drops no voice");
-            Check.Equal(0, device.PlayCount, "device not started");
+            Check.Equal(0, AudioProbe.NonZero(device.Pump(512)), "silent: device not started");
             Check.Sequence(new[] { "巡山小妖" }, SoundHintSpeaker.Kills, "old branch after cycle");
         });
 
@@ -151,7 +151,7 @@ internal static partial class Program
             child.OwnerFn = () => parent; parent.OwnerFn = () => null;
             Harness.Emit(Harness.Victim(), child);
             Check.Equal(0, KillCueAudio.ActiveVoiceCount, "null owner means unknown");
-            Check.Equal(0, device.PlayCount, "no play");
+            Check.Equal(0, AudioProbe.NonZero(device.Pump(512)), "silent: no play");
         });
 
         Add("A13", "最后一击来源为 null：静默", () =>
@@ -160,7 +160,7 @@ internal static partial class Program
             var device = Harness.Start();
             b1.BGW_EventCollection.Instance.Raise(Harness.Victim(), null!);
             Check.Equal(0, KillCueAudio.ActiveVoiceCount, "null killer no play");
-            Check.Equal(0, device.PlayCount, "no play");
+            Check.Equal(0, AudioProbe.NonZero(device.Pump(512)), "silent: no play");
             Check.Sequence(new[] { "巡山小妖" }, SoundHintSpeaker.Kills, "old registration remains");
         });
 
@@ -172,7 +172,7 @@ internal static partial class Program
             v.OwnerFn = () => Harness.Player; // 极端：即便对象自己带着到玩家的关系，自杀也必须先拒绝
             Harness.Emit(v, v);
             Check.Equal(0, KillCueAudio.ActiveVoiceCount, "suicide rejected");
-            Check.Equal(0, device.PlayCount, "no play");
+            Check.Equal(0, AudioProbe.NonZero(device.Pump(512)), "silent: no play");
         });
 
         Add("A15", "环境/无主来源 actor：静默", () =>
@@ -182,7 +182,7 @@ internal static partial class Program
             var trap = new AActor { Address = Harness.NewAddress(), Name = "落石", World = Harness.World };
             Harness.Emit(Harness.Victim(), trap);
             Check.Equal(0, KillCueAudio.ActiveVoiceCount, "environment not owned");
-            Check.Equal(0, device.PlayCount, "no play");
+            Check.Equal(0, AudioProbe.NonZero(device.Pump(512)), "silent: no play");
         });
         AddAttributionRemaining();
     }

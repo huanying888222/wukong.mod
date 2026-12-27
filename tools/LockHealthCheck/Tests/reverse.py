@@ -17,6 +17,9 @@ TOOL = TESTS.parent
 ROOT = TOOL.parents[1]
 OBS = "BM/Battle/NativeLockObserver.cs"
 SUB = "BM/Battle/LockedEnemyHealthSubscription.cs"
+sys.path.insert(0, str(TOOL))
+from run import PROD, EXTRA, EXPECTED_COUNT
+
 POLICY = "A11yMod/Features/Control/LockHealthPolicy.cs"
 
 
@@ -45,24 +48,24 @@ FAULTS = [
         "id": "F03", "target": "A09", "expected_error": "新增发声数不符",
         "name": "初锁20%不静默记档而把当前档补报",
         "edits": [(OBS, [rep(
-            "            else _rules.Baseline(target, hp, max);",
-            "            else { _rules.Observe(target, ResolveName(target), 100f, 100f); _rules.Observe(target, ResolveName(target), hp, max); }",
+            "                _rules.Baseline(target, hp, max);",
+            "                { _rules.Observe(target, ResolveName(target), 100f, 100f); _rules.Observe(target, ResolveName(target), hp, max); }",
         )])],
     },
     {
         "id": "F04", "target": "A07", "expected_error": "新增发声数不符",
         "name": "一击跨多档时把跳过的浅档逐档连报",
         "edits": [(POLICY, [rep(
-            "        record.Deepest = stage; // 跨档直接占最深档；被跳过的浅档以后不会补。\n        SpeakHealth(DisplayName(name) + StageText(stage) + \"。\");",
-            "        int __old = (int)record.Deepest;\n        if (__old < 1 && (int)stage >= 1) SpeakHealth(DisplayName(name) + StageText(HealthStage.Half) + \"。\");\n        if (__old < 2 && (int)stage >= 2) SpeakHealth(DisplayName(name) + StageText(HealthStage.Severe) + \"。\");\n        if (__old < 3 && (int)stage >= 3) SpeakHealth(DisplayName(name) + StageText(HealthStage.Dying) + \"。\");\n        record.Deepest = stage;",
+            "            if (stage > Deepest) Deepest = stage;",
+            "            if (announce && Deepest == HealthStage.None && stage > HealthStage.Half) SpeakHealth(DisplayName(name) + StageText(HealthStage.Half));\n            if (stage > Deepest) Deepest = stage;",
         )])],
     },
     {
         "id": "F05", "target": "A12", "expected_error": "新增发声数不符",
         "name": "回血时重置已达档位，导致下一轮同一档重复播报",
         "edits": [(POLICY, [rep(
-            "        if (stage <= record.Deepest) return false;",
-            "        if (stage < record.Deepest) { record.Deepest = stage; return false; }\n        if (stage == record.Deepest) return false;",
+            "if (stage > Deepest) Deepest = stage;",
+            "Deepest = stage;",
         )])],
     },
     {
@@ -83,9 +86,24 @@ FAULTS = [
         "id": "F07", "target": "C09", "expected_error": "新增发声数不符",
         "name": "绑定后读数失败被当作满血建基线，首个可靠回调被误当受伤",
         "edits": [(OBS, [rep(
-            "            if (!subscription.TryRead(out float hp, out float max))\n                A11yLog.Warning(\"[锁敌血量] 绑定时读数失败，不猜满血/零血，等首个可靠通知\");\n            else _rules.Baseline(target, hp, max);",
-            "            if (!subscription.TryRead(out float hp, out float max))\n            {\n                A11yLog.Warning(\"[锁敌血量] 绑定时读数失败，不猜满血/零血，等首个可靠通知\");\n                _rules.Baseline(target, 100f, 100f);\n            }\n            else _rules.Baseline(target, hp, max);",
+            "            if (!subscription.TryRead(out float hp, out float max))\n                A11yLog.Warning(\"[锁敌血量] 绑定时读数失败，不猜满血/零血，等首个可靠通知\");",
+            "            if (!subscription.TryRead(out float hp, out float max))\n            {\n                A11yLog.Warning(\"[锁敌血量] 绑定时读数失败，不猜满血/零血，等首个可靠通知\");\n                _rules.Baseline(target, 100f, 100f);\n            }",
         )])],
+    },
+    {
+        "id": "F08", "target": "HP02", "expected_error": "出声文件或次数不符",
+        "name": "把危急音误绑到25%的重伤档",
+        "edits": [(POLICY, [rep("max <= 0.20, name", "max <= 0.25, name")])],
+    },
+    {
+        "id": "F09", "target": "HP02", "expected_error": "出声文件或次数不符",
+        "name": "语音关闭时误吞独立音效",
+        "edits": [(POLICY, [rep("if (cue)", "if (cue && EnemyHealthAlerts.SpeechEnabled)")])],
+    },
+    {
+        "id": "F10", "target": "HP01", "expected_error": "新增发声数不符",
+        "name": "忽略播报开关",
+        "edits": [(POLICY, [rep("if (announce && EnemyHealthAlerts.SpeechEnabled)", "if (announce)")])],
     },
 ]
 
@@ -112,7 +130,9 @@ def main(argv):
         report = out / "report"
         out.mkdir(parents=True, exist_ok=True)
         copy = work / fid / "WkAccess"
-        shutil.copytree(ROOT / "csharp" / "WkAccess", copy, ignore=shutil.ignore_patterns("bin", "obj", "*.pdb", "*.dll"))
+        for rel in PROD + EXTRA:
+            (copy / rel).parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(ROOT / "csharp" / "WkAccess" / rel, copy / rel)
         diff_chunks = []
         for rel, edits in fault["edits"]:
             path = copy / rel
@@ -169,7 +189,7 @@ def main(argv):
     with (base / "clean-after-faults.log").open("w", encoding="utf-8", errors="replace") as f:
         clean_code = subprocess.call(cmd, cwd=str(ROOT), stdout=f, stderr=subprocess.STDOUT)
     clean_results = json.loads((clean_report / "results.json").read_text(encoding="utf-8")) if (clean_report / "results.json").is_file() else {}
-    clean_ok = clean_code == 0 and clean_results.get("Result") == "PASS" and clean_results.get("Passed") == clean_results.get("Total") == 74
+    clean_ok = clean_code == 0 and clean_results.get("Result") == "PASS" and clean_results.get("Passed") == clean_results.get("Total") == EXPECTED_COUNT
     lines = [f"AD659-48/49 反向故障验证 {run}", f"faults={len(summary)} all_hit={all(i['hit'] for i in summary)} clean_after_exit={clean_code} clean_after={clean_ok}", ""]
     for item in summary:
         lines.append(f"{item['id']} hit={item['hit']} target={item['target']} build_exit={item['build_exit']} test_exit={item['test_exit']}")

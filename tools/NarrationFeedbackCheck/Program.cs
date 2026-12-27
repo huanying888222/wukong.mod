@@ -1402,17 +1402,17 @@ internal static partial class Program
         Equal(s.Group.Items[0].Key, NarrationFeedbackSettings.FeedbackKey, "GROUP_ORDER_FEEDBACK_FIRST");
         Equal(s.Group.Items[1].Key, NarrationFeedbackSettings.ExportKey, "GROUP_ORDER_EXPORT_SECOND");
         var shared = new SettingGroup { Name = "字幕与口述" };
-        foreach (var key in new[] { "speech.subtitles", "audio.description", "audio.description.narration", "audio.description.preview" })
+        foreach (var key in new[] { "speech.subtitles", "audio.description", "audio.description.narration" })
             shared.Items.Add(new SettingDef { Key = key, Name = "其他组占位", Kind = SettingKind.Action });
         NarrationFeedbackSettings.Register(shared);
-        Equal(shared.Items.Count, 6, "REGISTER_APPENDS_TWO_TO_SHARED_GROUP");
-        string[] expected = { "speech.subtitles", "audio.description", "audio.description.narration", "audio.description.preview", "audio.description.feedback", "audio.description.export" };
+        Equal(shared.Items.Count, 5, "REGISTER_APPENDS_TWO_TO_SHARED_GROUP");
+        string[] expected = { "speech.subtitles", "audio.description", "audio.description.narration", "audio.description.feedback", "audio.description.export" };
         for (int i = 0; i < expected.Length; i++) Equal(shared.Items[i].Key, expected[i], "SHARED_ORDER");
-        var own = shared.Items[4];
+        var own = shared.Items[3];
         ExtractedSettingsRegistry.ToggleBool(own);
         Check(NarrationFeedback.Enabled, "REGISTERED_SHARED_ITEM_ACTUALLY_ENABLES");
         NarrationFeedbackSettings.Register(shared);
-        Equal(shared.Items.Count, 6, "REGISTER_IDEMPOTENT_NO_DUPLICATES");
+        Equal(shared.Items.Count, 5, "REGISTER_IDEMPOTENT_NO_DUPLICATES");
         Check(NarrationFeedback.Enabled, "REGISTER_REPEAT_DOES_NOT_RESET_ACTIVE");
         ctx.Observe("sharedOrder", string.Join(",", expected));
     }

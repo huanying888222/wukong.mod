@@ -89,20 +89,48 @@ internal static partial class Program
         True("H03-no-template-remove", "新控件没有移走或改写原生模板", ReferenceEquals(w.Template.Parent, w.Panel) && !w.Template.Removed && oldInner.Children.ContainsKey("TxtName") && oldInner.Children["TxtName"] == oldText);
         var downTarget = w.Keyboard.MainBtn.Navigate(EUINavigation.Down);
         Check("H04-native-down-to-entry", "原生自定义按键向下进入 WK Access", ReferenceEquals(downTarget, w.Added));
+        Check("H04b-outer", "游戏实际聚焦的外层按钮向下也能进入 WK Access",
+            ReferenceEquals(w.Template.Navigate(EUINavigation.Down), w.Added));
+        Check("H04b-return", "从外层原生按钮进入，向上回到同一个可聚焦控件",
+            ReferenceEquals(w.Added!.Navigate(EUINavigation.Up), w.Template));
+        Check("H04c-layout", "复制位置后新按钮单独向下排，原按钮不动",
+            w.Added!.Translation.Y == 80 && w.Template.Translation.Y == 0);
         ClearSaid(); w.Added!.SetFocusOn();
         Eq("H05-focus-name-only", "焦点落在新入口时只念名称", string.Join("|", A11yTolk.Said), "WK Access");
         ClearSaid(); w.Keyboard.MainBtn.SetFocusOn();
-        Check("H06-original-focus-untouched", "焦点在原自定义按键时不抢原焦点播报", A11yTolk.Said.Count == 0 && !BindingEditorHost.OnFocus(w.Keyboard.MainBtn));
+        Check("H06-original-focus", "原生按钮的内外层焦点只念一次，接管后不再重复提取",
+            BindingEditorHost.OnFocus(w.Template) && A11yTolk.Said.SequenceEqual(new[] { "自定义按键" }));
+        ClearSaid();
+        for (int round = 0; round < 3; round++)
+        {
+            w.Added.SetFocusOn();
+            newInner!.SetFocusOn();
+            w.Template.SetFocusOn();
+            w.Keyboard.MainBtn.SetFocusOn();
+        }
+        Eq("H06b-roundtrip", "连续三次往返，每次回到原生行均重新朗读且不重复",
+            string.Join("|", A11yTolk.Said), "WK Access|自定义按键|WK Access|自定义按键|WK Access|自定义按键");
+        ClearSaid();
+        w.Added.SetFocusOn();
+        oldText.Text = "";
+        w.Keyboard.MainBtn.SetFocusOn();
+        Eq("H06c-empty-label", "原生文本为空时也能识别按钮", Last, "自定义键位设置");
+        oldText.Text = "自定义按键";
+        Check("H06d-foreign", "其他同名按钮仍由原生焦点处理", !BindingEditorHost.OnFocus(Fixtures.Template("自定义按键")));
         ClearSaid(); var upTarget = w.Added.Navigate(EUINavigation.Up); Check("H07-entry-up-returns", "新入口向上回原自定义按键", ReferenceEquals(upTarget, w.Keyboard.MainBtn));
         var stay = w.Added.Navigate(EUINavigation.Down); True("H08-entry-down-stays", "新入口已是最下，向下原地不离开", ReferenceEquals(stay, w.Added));
         w.Keyboard.MainBtn.Activate(); Check("H09-native-activation", "原生自定义按键仍由游戏原流程激活，不改锁与清空", w.Keyboard.NativeActivations == 1 && !BindingEditor.IsOpen);
         ClearSaid(); w.Added.SetFocusOn(); ClearSaid(); w.Added.Activate();
         Check("H10-open-keyboard", "回车/激活新入口打开同一 BindingEditor 键鼠表并屏蔽原页", BindingEditor.IsOpen && BindingEditor.CurrentDevice == BindingDevice.Keyboard && BindingEditorHost.KeyboardHostOpen && w.Page.GetIsBlockInput() && Last.Contains("WK Access 键盘按键表"));
+        Check("H10b-caption", "独立入口同步显示列表当前行，原生按钮文字不变",
+            Fixtures.LabelOf(w.Added).Contains(BindingEditor.DescribeCurrent()) && oldText.Text == "自定义按键");
         NativeHintChecks(w);
         ClearSaid(); True("H11-host-route", "宿主转交真实原始键到编辑器", BindingEditorHost.HandleKey(EKeys.Down, true, false, false, false, 1000) && BindingEditor.Index == 1);
+        Check("H11b-caption", "浏览下一行也更新显示", Fixtures.LabelOf(w.Added).Contains(BindingEditor.DescribeCurrent()));
         True("H12-host-up", "宿主转交松开并独占", BindingEditorHost.HandleKey(EKeys.Down, false, false, false, false, 1010));
         int backs = w.Page.BackCalls; ClearSaid(); True("H13-raw-back", "原始 Esc 一层返回并关闭键盘表", BindingEditorHost.HandleKey(EKeys.Escape, true, false, false, false, 1000) && !BindingEditor.IsOpen);
         Check("H14-raw-back-clean", "关闭后释放屏幕屏蔽并恢复入口焦点", !w.Page.GetIsBlockInput() && !BindingEditorHost.KeyboardHostOpen && ReferenceEquals(BUI_Button.Focused, w.Added) && Last == "WK Access", Last);
+        Check("H14b-caption", "关闭列表还原入口文字", Fixtures.LabelOf(w.Added) == "WK Access");
         True("H15-late-up-swallow", "触发关闭的 Esc 松开被吞掉", BindingEditorHost.HandleKey(EKeys.Escape, false, false, false, false, 1010));
         w.Page.Back();
         Check("H16-native-back-duplicate", "原始返回后同次原生返回只退一层，不再退出父页", w.Page.BackCalls == backs);
@@ -150,12 +178,33 @@ internal static partial class Program
         Fixtures.ResetStatics();
         ResetCore(); var pad = SetupPadWorld();
         Check("P01-three-entries", "控制器页仍只有第五批原有三行，无重复Harmony入口", pad.Entries.Count == 3);
-        var third = pad.Entries[2]; third.SetFocusOn(); ClearSaid(); third.Activate();
+        var keyboard = pad.View.KeyboardPanel.Children.OfType<BUI_Button>().Single(b => Fixtures.LabelOf(b) == "WK Access");
+        var original = (BUI_Button)pad.View.Keyboard.BIKeyboradEnter;
+        Check("P01a-detached", "固定行模板从未挂载，手柄仍能通过真实末行进入，键鼠按钮已隐藏",
+            pad.View.Template.Parent == null && !keyboard.Visible &&
+            ReferenceEquals(pad.View.NativeRows[^1].GetBUIButton().Navigate(EUINavigation.Down), pad.Entries[0]));
+        pad.View.SwitchDevice(ESettingInputStat.Keyboard);
+        Check("P01b-keyboard", "切到键盘页，原生焦点向下可达独立按钮，三项手柄入口隐藏",
+            keyboard.Visible && ReferenceEquals(original.Navigate(EUINavigation.Down), keyboard) && pad.Entries.All(b => !b.Visible));
+        keyboard.Activate();
+        Check("P01c-open", "同一设置页打开键盘表", BindingEditor.IsOpen && BindingEditor.CurrentDevice == BindingDevice.Keyboard);
+        pad.View.SwitchDevice(ESettingInputStat.Gamepad);
+        Check("P01d-switch", "切手柄页时退出键盘编辑，释放原页面，恢复三项手柄入口",
+            !BindingEditor.IsOpen && !pad.Page.GetIsBlockInput() && !keyboard.Visible && pad.Entries.All(b => b.Visible));
+        var third = pad.Entries[2];
+        third.Activate();
+        pad.View.SwitchDevice(ESettingInputStat.Keyboard);
+        Check("P01e-switch", "切键鼠时退出手柄编辑，隐藏入口不可继续操作",
+            !BindingEditor.IsOpen && !PadTableRuntime.IsEditorActive && !pad.Page.GetIsBlockInput() && !third.Visible);
+        pad.View.SwitchDevice(ESettingInputStat.Gamepad);
+        third.SetFocusOn(); ClearSaid(); third.Activate();
         Check("P02-pad-host-open", "第三项经 PadTableEditor.Bind 打开真实 BindingEditor 手柄表", PadTableRuntime.IsEditorActive && BindingEditor.IsOpen && BindingEditor.CurrentDevice == BindingDevice.Gamepad && pad.Page.GetIsBlockInput() && Last.Contains("WK Access 手柄按键表"), $"editor={PadTableRuntime.IsEditorActive} open={BindingEditor.IsOpen} last={Last}");
         ClearSaid(); BindingEditorHost.HandleKey(EKeys.Gamepad_DPad_Down, true, false, false, false, 1000); BindingEditorHost.HandleKey(EKeys.Gamepad_DPad_Down, false, false, false, false, 1010);
+        Check("P02b-caption", "第三项显示手柄表当前操作", Fixtures.LabelOf(third).Contains(BindingEditor.DescribeCurrent()));
         Check("P03-pad-route", "控制器打开后原始手柄方向也转给真实编辑器", BindingEditor.Index == 1);
         MonotonicClock.Now = 1000; int pb = pad.Page.BackCalls; ClearSaid();
         BindingEditorHost.HandleKey(EKeys.Gamepad_FaceButton_Right, true, false, false, false, 1000);
+        Check("P04b-caption", "B 返回时恢复手柄按键表名称", Fixtures.LabelOf(third) == PadLabels[2]);
         Check("P04-return-once", "单独 B 返回：关闭编辑器、释放接管、焦点回第三项", !BindingEditor.IsOpen && !PadTableRuntime.IsEditorActive && !pad.Page.GetIsBlockInput() && ReferenceEquals(BUI_Button.Focused, third), $"editor={PadTableRuntime.IsEditorActive} open={BindingEditor.IsOpen} focus={BUI_Button.Focused?.Tag} last={Last}");
         pad.Page.Back();
         Check("P05-pad-no-double", "同次 B 触发的原生返回不再穿到设置页", pad.Page.BackCalls == pb && !BindingEditor.IsOpen);
@@ -224,7 +273,6 @@ internal static partial class Program
         data.KeyConfigDataList.Value = new List<DSConfigData> { device, type, swap, vibration };
         VISettingInput.NextData = data; VISettingInput.NextTracker = tracker;
         var page = new UISetting(); var view = page.Input ?? throw new InvalidOperationException("stub UISetting 未创建 SettingInput");
-        BindingEditorHost.Stop(); BindingEditorHost.Start();
         var entries = view.Panel.Children.OfType<BUI_Button>().Where(b => PadLabels.Contains(Fixtures.LabelOf(b))).OrderBy(b => ((UGridSlot?)b.Slot)?.Row ?? int.MaxValue).ToList();
         A11yTolk.Said.Clear(); Probe.Clear();
         return new PadWorld { Page = page, View = view, Data = data, Tracker = tracker, NativeRows = view.NativeRows.ToList(), Entries = entries };

@@ -62,12 +62,11 @@ internal static partial class Program
         Add("E04", "KillCueRuntime.Start 重复（原 DefeatSpeaker 订阅仍在）：旧声卡释放，新设备只响一次", () =>
         {
             Harness.Reset(); var old = Harness.Start();
-            KillCueRuntime.Start(Harness.GoodAudio, () => old); // 先让旧设备真正创建
             Harness.Emit(Harness.Victim("启动旧轮"));
             Check.Equal(1, old.PlayCount, "old round played once");
             old.Pump(512); // 仅确认旧设备确实被使用
             var fresh = new RecordingWavePlayer();
-            KillCueRuntime.Start(Harness.GoodAudio, () => fresh);
+            Harness.StartOutput(Harness.GoodAudio, () => fresh);
             Check.Equal(1, old.StopCount, "old output Stop called on re-init");
             Check.Equal(1, old.DisposeCount, "old output disposed on re-init");
             DefeatSpeaker.TryInit(Harness.World); // already subscribed => still one
@@ -84,7 +83,7 @@ internal static partial class Program
             var oldDelegate = (Del_Void_ActorActor)b1.BGW_EventCollection.Instance.Handlers.Single();
             Harness.Emit(Harness.Victim("停前", 100, 0)); // 创建并启动设备
             Check.Equal(1, d.PlayCount, "device was used before stop");
-            KillCueRuntime.Stop();
+            KillCueRuntime.Stop(); ResidentAudio.Stop();
             Check.True(!KillCueRuntime.Active && KillCueSignal.Handler == null, "narrow gate closed");
             Check.Equal(1, d.StopCount, "output Stop once");
             Check.Equal(1, d.DisposeCount, "output disposed once");
@@ -105,12 +104,12 @@ internal static partial class Program
             Harness.Reset(); var d1 = Harness.Start();
             int firstToken = DefeatSpeaker.CallbackRegistration;
             var stale = (Del_Void_ActorActor)b1.BGW_EventCollection.Instance.Handlers.Single();
-            KillCueRuntime.Stop();
+            KillCueRuntime.Stop(); ResidentAudio.Stop();
             DefeatSpeaker.Stop();
             Check.Equal(0, b1.BGW_EventCollection.Instance.SubscriberCount, "old raw delegate removed");
             Check.Equal(0, DefeatSpeaker.CallbackRegistration, "old registration invalidated");
             var d2 = new RecordingWavePlayer();
-            KillCueRuntime.Start(Harness.GoodAudio, () => d2);
+            Harness.StartOutput(Harness.GoodAudio, () => d2);
             DefeatSpeaker.TryInit(Harness.World);
             int secondToken = DefeatSpeaker.CallbackRegistration;
             Check.True(secondToken != firstToken, "new subscription has distinct monotonic token");
@@ -118,28 +117,28 @@ internal static partial class Program
             stale(Harness.Victim("旧闭包"), Harness.Player);
             Check.Equal(oldBefore + 1, SoundHintSpeaker.Kills.Count, "baseline old branch is still on the stale DefeatSpeaker method (unchanged legacy behavior)");
             Check.Equal(0, KillCueAudio.ActiveVoiceCount, "but new feature rejects stale registration token");
-            Check.Equal(0, d2.PlayCount, "new output untouched by old callback");
+            Check.Equal(0, AudioProbe.NonZero(d2.Pump(512)), "silent: new output untouched by old callback");
             Harness.Emit(Harness.Victim("新闭包", 0, 100));
             Check.Equal(1, KillCueAudio.ActiveVoiceCount, "new current delegate accepted");
             Check.Equal(1, d2.PlayCount, "new current delegate plays on new device");
-            Check.Equal(0, d1.PlayCount, "very first never-used round device remains unused");
+            Check.Equal(0, AudioProbe.NonZero(d1.Pump(512)), "silent: very first never-used round device remains unused");
         });
 
         Add("E07", "Stop 幂等 + 设备 Stop/Dispose 抛错隔离：重复卸载不抛，下一轮仍能新建设备", () =>
         {
             Harness.Reset();
             var d = new RecordingWavePlayer { ThrowOnStop = true, ThrowOnDispose = true };
-            KillCueRuntime.Start(Harness.GoodAudio, () => d);
+            Harness.StartOutput(Harness.GoodAudio, () => d);
             DefeatSpeaker.TryInit(Harness.World);
             Harness.Emit(Harness.Victim());
             Check.Equal(1, d.PlayCount, "voice started before faulty teardown");
-            KillCueRuntime.Stop();
-            KillCueRuntime.Stop();
+            KillCueRuntime.Stop(); ResidentAudio.Stop();
+            KillCueRuntime.Stop(); ResidentAudio.Stop();
             Check.Equal(1, d.StopCount, "Stop not repeated after released");
             Check.Equal(1, d.DisposeCount, "Dispose attempted exactly once despite throw");
             Check.True(!KillCueRuntime.Active && KillCueSignal.Handler == null, "runtime fully inactive");
             var d2 = new RecordingWavePlayer();
-            KillCueRuntime.Start(Harness.GoodAudio, () => d2); DefeatSpeaker.TryInit(Harness.World);
+            Harness.StartOutput(Harness.GoodAudio, () => d2); DefeatSpeaker.TryInit(Harness.World);
             Harness.Emit(Harness.Victim("重启后", 0, 100));
             Check.Equal(1, d2.PlayCount, "new round works after faulty teardown");
             Check.Equal(1, KillCueAudio.ActiveVoiceCount, "new voice queued");
@@ -165,13 +164,14 @@ internal static partial class Program
             Harness.Reset(); var d = Harness.Start(); var old = Harness.Victim();
             WkAccess.A11y.UE.WkUtils.World = null;
             Harness.Emit(old);
-            Check.Equal(0, d.PlayCount, "world gone");
+            Check.Equal(0, AudioProbe.NonZero(d.Pump(512)), "silent: world gone");
         });
-        Add("E11", "声尾读完须结束输出，下一次击杀可重新发声", () =>
+        Add("E11", "声尾读完后混音器持续静音，下一次击杀可重新发声", () =>
         {
             Harness.Reset(); var d = Harness.Start(); Harness.Emit(Harness.Victim());
             d.Pump(Harness.FramesToDrain);
-            Check.Equal(0, d.Pump(32).Length, "idle audio must end");
+            Check.True(d.Pump(32) is { Length: 64 } block && block.All(x => x == 0), "resident output idle silence");
+            Check.True(!ResidentAudio.Output!.Bus.HasSource(AudioLane.Kill), "idle audio must end");
             Harness.Emit(Harness.Victim());
             Check.True(AudioProbe.NonZero(d.Pump(Harness.FramesToDrain)) > 0, "fresh playback");
         });
@@ -179,18 +179,17 @@ internal static partial class Program
         {
             Harness.Reset(); Harness.Start(); var stale = KillCueSignal.Handler!;
             var d = new RecordingWavePlayer();
-            KillCueRuntime.Start(Harness.GoodAudio, () => d);
+            Harness.StartOutput(Harness.GoodAudio, () => d);
             stale(Harness.Victim(), Harness.Player, DefeatSpeaker.CallbackRegistration);
-            Check.Equal(0, d.PlayCount, "stale runtime signal");
+            Check.Equal(0, AudioProbe.NonZero(d.Pump(512)), "silent: stale runtime signal");
         });
-        Add("E13", "播放尾帧与停止通知之间再击杀仍能响", () =>
+        Add("E13", "播放尾帧后立刻再击杀仍能响", () =>
         {
             Harness.Reset(); var d = Harness.Start(); Harness.Emit(Harness.Victim());
             d.Pump(Harness.OriginalStereo.Length / 2 + Harness.Hrir(0, 0).Length - 1);
-            Check.Equal(0,d.Provider!.Read(new byte[256],0,256),"end of first cue");
+            Check.Equal(0, KillCueAudio.ActiveVoiceCount, "end of first cue");
             Harness.Emit(Harness.Victim());
-            d.FinishPlayback();
-            Check.Equal(2,d.PlayCount,"resume once");
+            Check.Equal(1,d.PlayCount,"still on the same stream");
             Check.True(AudioProbe.NonZero(d.Pump(8192)) > 0,"second cue audible");
         });
         Add("E09", "生命周期中无任何复查写入/朗读；多轮 Start/Stop 后旧对象不会额外响", () =>
@@ -204,7 +203,7 @@ internal static partial class Program
                 Harness.Pump(d);
             }
             Check.Equal(3, KillCueRuntime.PolicySeenCount, "three scene kills");
-            KillCueRuntime.Start(Harness.GoodAudio, () => new RecordingWavePlayer());
+            Harness.StartOutput(Harness.GoodAudio, () => new RecordingWavePlayer());
             Check.Equal(0, KillCueRuntime.PolicySeenCount, "new runtime resets ledger");
             Check.Equal(0, SpeechHistory.Count, "restart itself never adds review");
             Check.Equal(0, A11yTolk.Calls.Count, "restart itself never speaks");

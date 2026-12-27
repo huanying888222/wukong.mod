@@ -12,6 +12,16 @@
     <NoWarn>CS0067;CS8600;CS8601;CS8602;CS8603;CS8604;CS8618;CS8625;CS0414</NoWarn>
   </PropertyGroup>
   <ItemGroup>
+    <Compile Include="$(ModRoot)\A11y\Runtime\MonotonicClock.cs" Link="Production\Runtime\MonotonicClock.cs" />
+    <Compile Include="$(ModRoot)\A11y\NarrationAudio.cs" Link="Production\NarrationAudio.cs" />
+    <Compile Include="$(ModRoot)\A11y\StorySounds.cs" Link="Production\StorySounds.cs" />
+    <Compile Include="$(ModRoot)\A11y\RadarSound.cs" Link="Production\RadarSound.cs" />
+    <Compile Include="$(ModRoot)\A11y\EnemyRadarAudio.cs" Link="Production\EnemyRadarAudio.cs" />
+    <Compile Include="$(ModRoot)\A11y\EnemyHealthAlerts.cs" Link="Production\EnemyHealthAlerts.cs" />
+    <Compile Include="$(ModRoot)\A11y\ResidentAudio.cs" Link="Production\ResidentAudio.cs" />
+    <PackageReference Include="NAudio.Wasapi" Version="2.2.1" />
+  </ItemGroup>
+  <ItemGroup>
     <PackageReference Include="NAudio.Core" Version="2.2.1" />
   </ItemGroup>
   <ItemGroup>
@@ -23,7 +33,6 @@
   <ItemGroup>
     <Compile Include="$(ModRoot)\A11y\SoundCueState.cs" Link="Production\SoundCueState.cs" />
     <Compile Include="$(ModRoot)\A11y\SpatialBeep.cs" Link="Production\SpatialBeep.cs" />
-    <Compile Include="$(ModRoot)\A11y\MarkerDirection.cs" Link="Production\MarkerDirection.cs" />
     <Compile Include="$(ModRoot)\A11y\KillCueAudio.cs" Link="Production\KillCueAudio.cs" />
     <Compile Include="$(ModRoot)\A11yMod\KillCueSettings.cs" Link="Production\KillCueSettings.cs" />
     <Compile Include="$(ModRoot)\A11yMod\WkConfig.cs" Link="Production\WkConfig.cs" />

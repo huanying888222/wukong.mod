@@ -20,9 +20,9 @@ internal static partial class Program
         Press("enter");
         Check("M01e", "回车切换原开关：声呐导航：关闭，真实 NavigationBeacon 状态关并落盘", LastTolk() == "声呐导航：关闭" && !NavigationBeacon.IsEnabled && WkConfig.TryGetBool("nav.beacon", out bool saved) && !saved);
         SettingsMenu.PreviewCurrentSound();
-        var pv = WaveOutEvent.Instances[^1];
+        var pv = Preview;
         bool stillOffOk = WkConfig.TryGetBool("nav.beacon", out bool stillOff) && !stillOff;
-        Check("M01f", "关闭态主动试听仍响当前声呐音色：只开专用预览设备，不把开关改回开", WaveOutEvent.Instances.Count == InitialDeviceCount + 1 && pv.IsPlaying && pv.PlayCalls == 1 && !NavigationBeacon.IsEnabled && !SettingsRegistry.ReadBool(w.Def("nav.beacon")) && stillOffOk);
+        Check("M01f", "关闭态主动试听仍响当前声呐音色：只开试听轨，不把开关改回开", WaveOutEvent.Instances.Count == InitialDeviceCount && pv.IsPlaying && Device.PlayCalls == 1 && !NavigationBeacon.IsEnabled && !SettingsRegistry.ReadBool(w.Def("nav.beacon")) && stillOffOk);
         Press("down");
         Check("M01g", "切到下一项立即收掉上一路押注试听；原开关仍关", LastTolk() == "声呐音色：当前低沉" && !pv.IsPlaying && !NavigationBeacon.IsEnabled);
         Press("up");
@@ -47,11 +47,11 @@ internal static partial class Program
         Press("enter");
         Check("M02b", "音量行按回车只念这一路用途说明，不改数值/不误触发试听", LastTolk() == navVolDesc && navVolDesc.Contains("百分之零到百分之一百") && SettingsRegistry.ReadInt(w.Def("nav.beaconVolume")) == 100 && NavigationBeacon.BeaconVolume == 100 && WaveOutEvent.Instances.Count == InitialDeviceCount && A11yTolk.Calls.Count == saidBefore + 1);
         Press("left");
-        Check("M02c", "左键减一档到99%，内存/落盘一致且不影响攻击预警音量50", LastTolk() == "声呐导航音量：99%" && NavigationBeacon.BeaconVolume == 99 && WkConfig.TryGetInt("nav.beaconVolume", 100) == 99 && SpatialBeep.DodgeVolume == 50);
+        Check("M02c", "左键减一档到99%，内存/落盘一致且不影响攻击预警音量80", LastTolk() == "声呐导航音量：99%" && NavigationBeacon.BeaconVolume == 99 && WkConfig.TryGetInt("nav.beaconVolume", 100) == 99 && SpatialBeep.DodgeVolume == 80);
         for (int i = 0; i < 102; i++) Press("left");
         Check("M02d", "连续减到0%后继续按不绕到100%", LastTolk() == "声呐导航音量：0%" && NavigationBeacon.BeaconVolume == 0 && SettingsRegistry.ReadInt(w.Def("nav.beaconVolume")) == 0);
         Press("right");
-        Check("M02e", "从0%加一档到1%，只改当前声呐导航音量", LastTolk() == "声呐导航音量：1%" && NavigationBeacon.BeaconVolume == 1 && SpatialBeep.ScanVolumeEnemy == 100 && WaypointSonar.Volume == 100);
+        Check("M02e", "从0%加一档到1%，只改当前声呐导航音量", LastTolk() == "声呐导航音量：1%" && NavigationBeacon.BeaconVolume == 1 && SpatialBeep.ScanVolumeEnemy == 50 && WaypointSonar.Volume == 100);
         for (int i = 0; i < 105; i++) Press("right");
         Check("M02f", "连续加到100%后继续按不绕到0%", LastTolk() == "声呐导航音量：100%" && NavigationBeacon.BeaconVolume == 100 && SettingsRegistry.ReadInt(w.Def("nav.beaconVolume")) == 100);
         Press("down");
@@ -64,10 +64,15 @@ internal static partial class Program
         w = NewWorld();
         OpenToSoundRoot(w); Press("enter");
         SettingsMenu.PreviewCurrentSound();
-        pv = WaveOutEvent.Instances[^1];
-        int plays = pv.PlayCalls;
-        for (int i = 0; i < 4; i++) SettingsMenu.PreviewCurrentSound();
-        Check("M03a", "V/直接回调快速连按：仍只有一条专用预览设备，每次重开当前样本，不叠出第二条/不改开关", WaveOutEvent.Instances.Count == InitialDeviceCount + 1 && pv.PlayCalls == plays + 4 && pv.IsPlaying && NavigationBeacon.IsEnabled);
+        pv = Preview;
+        bool restarted = true;
+        for (int i = 0; i < 4; i++)
+        {
+            var previous = pv.SampleProvider;
+            SettingsMenu.PreviewCurrentSound();
+            restarted &= pv.IsPlaying && !ReferenceEquals(previous, pv.SampleProvider);
+        }
+        Check("M03a", "V/直接回调快速连按：仍只有一条试听轨，每次重开当前样本，不叠出第二条/不改开关", WaveOutEvent.Instances.Count == InitialDeviceCount && restarted && Device.PlayCalls == 1 && pv.IsPlaying && NavigationBeacon.IsEnabled);
         Press("down");
         Check("M03b", "移动选中即 Stop 预览，下一行正常朗读音色", !pv.IsPlaying && LastTolk() == "声呐音色：当前低沉");
         string toneDesc = SoundMenuRuntime.DescriptionFor(w.Def("nav.beaconTone"));
