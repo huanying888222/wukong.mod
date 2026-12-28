@@ -32,6 +32,13 @@ internal static class Program
     private static readonly Harmony H = new("wkaccess.cinema.caption.check");
     private static string ModRoot = "";
     private static FakeWavePlayer? Audio;
+    private static readonly Dictionary<AudioLane, FakeWavePlayer> Outputs = new();
+    private static void StartOutputs()
+    {
+        Outputs.Clear();
+        Audio = null;
+        ResidentAudio.Start(lane => Outputs[lane] = Audio = new FakeWavePlayer());
+    }
     private static float[] StartRaw = Array.Empty<float>();
     private static float[] EndRaw = Array.Empty<float>();
     private const string StartSha = "8bda0db33c4f5018ee24a46a01e2e0fbce6fe4b8631dce074a31b57255d91ea2";
@@ -214,7 +221,7 @@ internal static class Program
         StorySounds.SetVolume(StoryCue.End, 100);
         StorySounds.ClearPreview();
         SubtitleSpeaker.SetEnabled(true);
-        ResidentAudio.Start(_ => Audio = new FakeWavePlayer());
+        StartOutputs();
         StoryEvents.Apply(H);
         SubtitleSpeaker.Apply(H);
         CgSpeaker.TryInit(new UObject());
@@ -309,23 +316,24 @@ internal static class Program
 
     private static float[] DrainAudio()
     {
-        var device = Audio;
-        var provider = device?.Provider;
-        if (device == null || provider == null) return Array.Empty<float>();
+        var parts = Outputs.Values.Select(DrainDevice).ToList();
+        var result = new float[parts.Count == 0 ? 0 : parts.Max(p => p.Length)];
+        foreach (var part in parts)
+            for (int i = 0; i < part.Length; i++) result[i] += part[i];
+        for (int i = 0; i < result.Length; i++) result[i] = Math.Clamp(result[i], -1, 1);
+        return result;
+    }
+
+    private static float[] DrainDevice(FakeWavePlayer device)
+    {
         using var bytes = new MemoryStream();
         var buffer = new byte[32768];
-        // 共享输出在所有声部结束后仍返回整块静音。逐块核实尾部与空闲时的真实数据。
-        var bus = ResidentAudio.Output?.Bus;
         for (int i = 0; i < 1000; i++)
         {
-            bool active = bus != null && Enum.GetValues<AudioLane>().Any(bus.HasSource);
-            int n = provider.Read(buffer, 0, buffer.Length);
-            Equal(buffer.Length, n, "continuous stereo output");
-            if (!active)
-            {
-                True(buffer.All(b => b == 0), "empty mixer returned nonzero samples");
-                break;
-            }
+            Array.Fill(buffer, (byte)0xA5);
+            int n = device.Provider!.Read(buffer, 0, buffer.Length);
+            True(buffer.AsSpan(n).IndexOfAnyExcept((byte)0) < 0, "no stale tail");
+            if (n == 0) break;
             bytes.Write(buffer, 0, n);
             if (i == 999) Fail("audio never drained");
         }
@@ -1074,12 +1082,12 @@ internal static class Program
             Equal(100, StorySounds.Volume(StoryCue.Start), "start default volume");
             Equal(100, StorySounds.Volume(StoryCue.End), "end default volume");
             ExpectNoAudio();
-            True(Audio?.PlayCalls == 1, "shared mixer ready");
+            True(Audio == null, "no device before first cue");
             StorySounds.Play(StoryCue.Start);
-            True(Audio != null && Audio.PlayCalls == 1 && Audio.InitCalls == 1, "start uses resident output");
+            True(Audio != null && Audio.PlayCalls == 1 && Audio.InitCalls == 1, "start opens WaveOut");
             ExpectAudio(StoryCue.Start);
             StorySounds.Play(StoryCue.End);
-            Equal(1, Audio!.PlayCalls, "end reused resident output");
+            Equal(1, Audio!.PlayCalls, "end opens its own output");
             ExpectAudio(StoryCue.End);
             ExpectNoAudio();
             Equal(0, A11yTolk.Lines.Count, "audio path never speaks text");
@@ -1104,7 +1112,7 @@ internal static class Program
             StorySounds.SetEnabled(StoryCue.Start, false);
             StorySounds.Play(StoryCue.Start);
             ExpectNoAudio();
-            True(Audio?.PlayCalls == 1, "disabled cue never restarts playback");
+            True(Audio == null, "disabled cue never restarts playback");
             StorySounds.Play(StoryCue.End);
             ExpectAudio(StoryCue.End);
             StorySounds.SetEnabled(StoryCue.End, false);
@@ -1126,7 +1134,7 @@ internal static class Program
             Equal(0, StorySounds.Volume(StoryCue.Start), "lower clamp");
             StorySounds.Play(StoryCue.Start);
             ExpectNoAudio();
-            True(Audio?.PlayCalls == 1, "zero volume never restarts playback");
+            True(Audio == null, "zero volume never restarts playback");
             StorySounds.SetVolume(StoryCue.Start, 180);
             Equal(100, StorySounds.Volume(StoryCue.Start), "upper clamp");
             StorySounds.SetVolume(StoryCue.End, 0);
@@ -1186,7 +1194,7 @@ internal static class Program
             StorySounds.Stop();
             ResidentAudio.Stop();
             Equal(1, first.DisposeCalls, "idempotent Stop");
-            ResidentAudio.Start(_ => Audio = new FakeWavePlayer());
+            StartOutputs();
             StorySounds.Play(StoryCue.End);
             ExpectNoAudio();
             StorySounds.Play(StoryCue.Start);
@@ -1201,7 +1209,7 @@ internal static class Program
             var first = Audio ?? FailValue<FakeWavePlayer>("no device");
             ReadAndDiscard(4096);
             StorySounds.Init(ModRoot);
-            Equal(0, first.DisposeCalls, "cue reload leaves shared device alone");
+            Equal(1, first.DisposeCalls, "cue reload releases old device");
             ExpectNoAudio();
             True(ReferenceEquals(Audio, first) && first.PlayCalls == 1, "Init must not create/autoplay another device");
             Equal(25, StorySounds.Volume(StoryCue.End), "settings survive re-init");

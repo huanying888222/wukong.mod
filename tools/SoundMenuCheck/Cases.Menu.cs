@@ -22,7 +22,7 @@ internal static partial class Program
         SettingsMenu.PreviewCurrentSound();
         var pv = Preview;
         bool stillOffOk = WkConfig.TryGetBool("nav.beacon", out bool stillOff) && !stillOff;
-        Check("M01f", "关闭态主动试听仍响当前声呐音色：只开试听轨，不把开关改回开", WaveOutEvent.Instances.Count == InitialDeviceCount && pv.IsPlaying && Device.PlayCalls == 1 && !NavigationBeacon.IsEnabled && !SettingsRegistry.ReadBool(w.Def("nav.beacon")) && stillOffOk);
+        Check("M01f", "关闭态主动试听仍响当前声呐音色：只开试听轨，不把开关改回开", WaveOutEvent.Instances.Count == InitialDeviceCount + 1 && pv.IsPlaying && Device.PlayCalls == 1 && !NavigationBeacon.IsEnabled && !SettingsRegistry.ReadBool(w.Def("nav.beacon")) && stillOffOk);
         Press("down");
         Check("M01g", "切到下一项立即收掉上一路押注试听；原开关仍关", LastTolk() == "声呐音色：当前低沉" && !pv.IsPlaying && !NavigationBeacon.IsEnabled);
         Press("up");
@@ -72,7 +72,7 @@ internal static partial class Program
             SettingsMenu.PreviewCurrentSound();
             restarted &= pv.IsPlaying && !ReferenceEquals(previous, pv.SampleProvider);
         }
-        Check("M03a", "V/直接回调快速连按：仍只有一条试听轨，每次重开当前样本，不叠出第二条/不改开关", WaveOutEvent.Instances.Count == InitialDeviceCount && restarted && Device.PlayCalls == 1 && pv.IsPlaying && NavigationBeacon.IsEnabled);
+        Check("M03a", "V/直接回调快速连按：仍只有一条试听轨，每次重开当前样本，不叠出第二条/不改开关", PlayingCount == 1 && WaveOutEvent.Instances.Count == InitialDeviceCount + 5 && restarted && Device.PlayCalls == 1 && pv.IsPlaying && NavigationBeacon.IsEnabled);
         Press("down");
         Check("M03b", "移动选中即 Stop 预览，下一行正常朗读音色", !pv.IsPlaying && LastTolk() == "声呐音色：当前低沉");
         string toneDesc = SoundMenuRuntime.DescriptionFor(w.Def("nav.beaconTone"));

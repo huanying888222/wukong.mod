@@ -40,7 +40,9 @@ internal static partial class Program
     static readonly LaneProbe Shared = new(AudioLane.Scan), Dodge = new(AudioLane.Dodge),
         BeaconDevice = new(AudioLane.RouteSonar), MarkerDevice = new(AudioLane.TargetSonar),
         Preview = new(AudioLane.Preview), Kill = new(AudioLane.Kill);
+    static readonly Dictionary<AudioLane, WaveOutEvent> Outputs = new();
     static int InitialDeviceCount;
+    static int PlayingCount => WaveOutEvent.Instances.Skip(InitialDeviceCount).Count(d => d.IsPlaying);
     static int checks;
     static int failed;
     static readonly List<string> Failed = new();
@@ -148,10 +150,11 @@ internal static partial class Program
         KillCueAudio.Start(Fixtures);
         EnemyRadarAudio.Init(Fixtures);
         EnemyHealthAlerts.Init(Fixtures);
-        ResidentAudio.Start(_ => new WaveOutEvent());
+        Outputs.Clear();
+        ResidentAudio.Start(lane => Outputs[lane] = new WaveOutEvent());
         InitialDeviceCount = WaveOutEvent.Instances.Count;
-        if (InitialDeviceCount != before + 1 || Device.InitCalls != 1 || Device.PlayCalls != 1)
-            throw new Exception("共享输出应只启动一次");
+        if (InitialDeviceCount != before)
+            throw new Exception("初始化不应提前打开声卡");
     }
 
     static World NewWorld()
@@ -273,7 +276,7 @@ internal static partial class Program
         SettingsMenu.PreviewCurrentSound();
         RecordAfter("menu.preview.created", (WaveOutEvent.Instances.Count - devicesBeforePreview).ToString());
         Check("O01a", "同一初始 F3/下/下/回车/回车：修后停在导航首个条目并首次给出 V/LT 与回车/A 说明", LastTolk() == "声呐导航，开启" && A11yTolk.Calls.Any(x => x.Contains("按 V 或手柄 LT 试听")));
-        Check("O01b", "同一导航首行再请求试听：只使用试听轨，不改变开关/音量", WaveOutEvent.Instances.Count - devicesBeforePreview == 0 && NavigationBeacon.IsEnabled && NavigationBeacon.BeaconVolume == 100 && Preview.IsPlaying && !File.Exists(WkConfig.FilePath));
+        Check("O01b", "同一导航首行再请求试听：只使用试听轨，不改变开关/音量", WaveOutEvent.Instances.Count - devicesBeforePreview == 1 && NavigationBeacon.IsEnabled && NavigationBeacon.BeaconVolume == 100 && Preview.IsPlaying && !File.Exists(WkConfig.FilePath));
         SettingsMenu.Stop();
         RecordAfter("sound.root.children", string.Join(",", w.Sounds.Children.Select(x => x.Name)));
         RecordAfter("sound.counts.nav.combat.story", $"{w.Navigation.Items.Count}/{w.Combat.Items.Count}/{w.Story.Items.Count}");

@@ -154,8 +154,8 @@ internal static partial class Program
                 Check.Equal(0, KillCueAudio.ActiveVoiceCount, $"enemy {i} drained");
             }
             Check.Equal(5, KillCueRuntime.PolicySeenCount, "five distinct entities");
-            Check.Equal(1, d.InitCount, "reuse one output device");
-            Check.Equal(1, d.PlayCount, "five separated kills use one resident output");
+            Check.Equal(5, d.InitCount, "one output per separate cue");
+            Check.Equal(5, d.PlayCount, "five separated kills played");
         });
     }
 }

@@ -79,7 +79,7 @@ internal static class StorySounds
         }
     }
 
-    /// <summary>清理提示音，旁白与共享设备各自由所属生命周期清理。</summary>
+    /// <summary>清理提示音，旁白独立管理。</summary>
     internal static void Stop()
     {
         lock (Gate) StopLocked();

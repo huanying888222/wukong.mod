@@ -77,7 +77,7 @@ internal static class EnemyRadarAudio
             || !(meters >= 0 && meters < double.PositiveInfinity)) { Silence(); return; }
         var voice = live ??= new RadarSound.Voice(sound, false);
         voice.SetTarget(angle, meters, life, Volume / 100.0);
-        if (!ReferenceEquals(ResidentAudio.Output?.Bus.Source(AudioLane.Radar), voice))
+        if (!ReferenceEquals(ResidentAudio.Output?.Source(AudioLane.Radar), voice))
             ResidentAudio.Submit(AudioLane.Radar, voice);
     }
 

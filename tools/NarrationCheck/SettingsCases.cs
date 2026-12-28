@@ -59,8 +59,8 @@ internal static class SettingsCases
             var g = Register();
             A11yTolk.Suppressed = true;
             foreach (var item in g.Items) _ = item.ValueProvider!();
-            Check.Equal(1, Harness.Devices.Count, "仅保留共享设备：浏览菜单不打开旁白音频设备");
-            Check.True(!NarrationAudio.IsPlaying && Harness.LastDevice.PeakOfFrames(512) == 0, "共享设备静音");
+            Check.Equal(0, Harness.Devices.Count, "浏览菜单不打开旁白音频设备");
+            Check.True(!NarrationAudio.IsPlaying, "旁白未启动");
             Check.True(!NarrationAudio.IsPlaying, "没有试听声部");
             Check.Equal(0, A11yTolk.Spoken.Count, "无额外读屏");
         });
@@ -74,8 +74,8 @@ internal static class SettingsCases
             g.Items[0].ApplyBool!(true);
             Check.True(g.Items.All(i => i.Kind == SettingKind.Bool && i.RunAction == null), "只有两个开关");
             Check.Equal(0, A11yTolk.Spoken.Count, "不附加朗读样本");
-            Check.Equal(1, Harness.Devices.Count, "仅保留共享设备：不创建音频设备");
-            Check.True(!NarrationAudio.IsPlaying && Harness.LastDevice.PeakOfFrames(512) == 0, "共享设备静音");
+            Check.Equal(0, Harness.Devices.Count, "不创建音频设备");
+            Check.True(!NarrationAudio.IsPlaying, "旁白未启动");
         });
 
         Program.Case("D05", "录音中切到文字：已播句不重播，后续句改由读屏；关旁白即清当前声部", () =>
@@ -110,8 +110,8 @@ internal static class SettingsCases
             var g = Register();
             Check.Equal("尚未安装口述影像素材", g.Items[0].ValueProvider!(), "状态明说尚未安装");
             Check.Equal("尚未安装口述影像素材", g.Items[0].VetoSetBool!(true), "缺素材不允许假开启");
-            Check.Equal(1, Harness.Devices.Count, "仅保留共享设备：缺素材不创建音频设备");
-            Check.True(!NarrationAudio.IsPlaying && Harness.LastDevice.PeakOfFrames(512) == 0, "共享设备静音");
+            Check.Equal(0, Harness.Devices.Count, "缺素材不创建音频设备");
+            Check.True(!NarrationAudio.IsPlaying, "旁白未启动");
             Check.Equal(0, GameFrameTick.Entries.Count, "缺素材不登记任务");
         });
 
@@ -127,8 +127,8 @@ internal static class SettingsCases
             var g = Register();
             Check.Equal("尚未安装口述影像素材", g.Items[0].ValueProvider!(), "只检查正式素材");
             Check.True(!A11yLog.Warnings.Any(w => w.Contains("description:preview", StringComparison.Ordinal)), "不解析旧索引");
-            Check.Equal(1, Harness.Devices.Count, "仅保留共享设备：不播放");
-            Check.True(!NarrationAudio.IsPlaying && Harness.LastDevice.PeakOfFrames(512) == 0, "共享设备静音");
+            Check.Equal(0, Harness.Devices.Count, "不播放");
+            Check.True(!NarrationAudio.IsPlaying, "旁白未启动");
         });
 
         Program.Case("D08", "自动句录音被篡改：后台解码失败关闭本轮、记故障、撤销任务，绝不播坏WAV", () =>
@@ -153,8 +153,8 @@ internal static class SettingsCases
             Check.True(AudioDescriptionHandler.Failed, "坏录音触发失败态");
             Check.Equal(0, GameFrameTick.Entries.Count, "失败关闭片段并撤销任务");
             Check.Equal(0, A11yTolk.Spoken.Count, "坏录音既不播放也不假装读一句");
-            Check.Equal(1, Harness.Devices.Count, "仅保留共享设备：坏录音到不了输出设备");
-            Check.True(!NarrationAudio.IsPlaying && Harness.LastDevice.PeakOfFrames(512) == 0, "共享设备静音");
+            Check.Equal(0, Harness.Devices.Count, "坏录音到不了输出设备");
+            Check.True(!NarrationAudio.IsPlaying, "旁白未启动");
             Check.True(A11yLog.Warnings.Any(w => w.Contains("description:chapter-position", StringComparison.Ordinal)), "记稳定故障");
         });
 
@@ -175,8 +175,8 @@ internal static class SettingsCases
             Harness.Advance(300);
             Check.True(AudioDescriptionHandler.Failed, "缺录音触发失败态");
             Check.Equal(0, GameFrameTick.Entries.Count, "缺失失败后无检查任务");
-            Check.Equal(1, Harness.Devices.Count, "仅保留共享设备：缺录音不建输出设备");
-            Check.True(!NarrationAudio.IsPlaying && Harness.LastDevice.PeakOfFrames(512) == 0, "共享设备静音");
+            Check.Equal(0, Harness.Devices.Count, "缺录音不建输出设备");
+            Check.True(!NarrationAudio.IsPlaying, "旁白未启动");
             Check.Equal(0, A11yTolk.Spoken.Count, "不拿文件名或猜测文字代替");
         });
 
@@ -185,15 +185,15 @@ internal static class SettingsCases
             Harness.Apply();
             Harness.Devices.Clear();
             ResidentAudio.Start(_ => {
-                if (Harness.Devices.Count < 2) Harness.ConfigureNextDevice = p => p.ThrowInit = true;
+                if (Harness.Devices.Count == 0) Harness.ConfigureNextDevice = p => p.ThrowInit = true;
                 return Harness.CreateDevice();
             });
             var m = OpeningCases.Opening();
             m.Move(EMoviePlayState.StartSequencePlaying);
             Harness.Advance(0);
             OpeningCases.TickTo(m, 0.3); OpeningCases.TickTo(m, 0.6); OpeningCases.TickTo(m, 0.9);
-            Check.Equal(2, Harness.Devices.Count, "主设备和兼容设备均失败，退避期间没有再次尝试");
-            Check.True(Harness.Devices.All(d => d.Events.SequenceEqual(new[] { "init", "stop", "dispose" })), "两次失败均完整释放");
+            Check.Equal(1, Harness.Devices.Count, "WaveOut 失败，退避期间没有再次尝试");
+            Check.True(Harness.Devices.All(d => d.Events.SequenceEqual(new[] { "init", "stop", "dispose" })), "失败后完整释放");
             var bad = Harness.Devices[0];
             Check.True(bad.Events.Contains("init") && bad.Events.Contains("stop") && bad.Events.Contains("dispose") && !bad.Events.Contains("play"), "初始化失败后停止并释放，不假装播放");
             Check.True(!NarrationAudio.IsPlaying, "失败不占声部");
@@ -201,7 +201,7 @@ internal static class SettingsCases
             A11yTolk.Spoken.Clear();
             foreach (int t in new[] { 1200, 1500, 1800, 2100, 2400, 2700, 3000, 3300, 3600, 3900, 4200, 4500 })
                 OpeningCases.TickTo(m, t / 1000.0);
-            Check.True(Harness.Devices.Count == 3, "超过重试窗口下一句重新建输出");
+            Check.True(Harness.Devices.Count == 2, "超过重试窗口下一句重新建输出");
             Check.True(NarrationAudio.IsPlaying, "下一句正常进入新设备");
             Check.Equal(0, A11yTolk.Spoken.Count, "新一句走录音不再重复报错");
         });
@@ -209,7 +209,7 @@ internal static class SettingsCases
         Program.Case("D11", "设备Stop/Dispose自身抛错也被隔离，卸载仍清声部/空引用且可重入Stop", () =>
         {
             Harness.Apply();
-            Harness.LastDevice.ThrowStop = Harness.LastDevice.ThrowDispose = true;
+            Harness.ConfigureNextDevice = d => d.ThrowStop = d.ThrowDispose = true;
             var m = OpeningCases.Opening();
             m.Move(EMoviePlayState.StartSequencePlaying);
             Harness.Advance(0);

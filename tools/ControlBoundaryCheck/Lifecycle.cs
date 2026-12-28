@@ -23,8 +23,36 @@ public static partial class Program
             GameTargetLock.LockScannedEnemy();
             PumpCamera();
             Print($"切近目标，原生={native}，仍追 A={SeekTarget==a}，转动次数={Sim.YawInputs.Count}");
-            Need((native ? Sim.LockedActor : NavMenu.ForcedLockActor)==b, "B 没有按预期锁上");
+            Need(NavMenu.ForcedLockActor == b && Sim.LockedActor == (native ? b : null), "换怪后两路目标不一致或残留旧锁位");
             Need(SeekTarget == null && Sim.YawInputs.Count==0 && Sim.PitchInputs.Count==0, "新目标不转镜头时仍追旧目标");
+        }
+
+        foreach (bool pad in new[] { false, true })
+        {
+            ResetCamera();
+            var enemy = MakeTarget("黑熊精", 600);
+            EnvironmentScanner.LastSpokenEnemy = new ScanTarget { Actor = enemy, Name = enemy.Name };
+            Sim.AcceptLock = true;
+            GameTargetLock.LockScannedEnemy(pad);
+            Need(Sim.LockedActor == enemy && NavMenu.ForcedLockActor == enemy && NavMenu.ForceLockCalls == 1,
+                $"手柄={pad} 原生锁成功必须同时挂同一只怪的锁位");
+            Need(Sim.Speech.Select(s => s.Text).SequenceEqual(new[] { "原生锁定成功" }), "补挂不能多念一遍锁定");
+            GameTargetLock.LockScannedEnemy(!pad);
+            Need(Sim.LockedActor == null && NavMenu.ForcedLockActor == null && NavMenu.UnlockEnemyCalls == 1,
+                "换设备再按应解除同一只怪的两把锁");
+
+            Sim.LockedActor = enemy;
+            Sim.ManualLockFlag = true;
+            int calls = Sim.LockCalls.Count;
+            NavMenu.ForceLockResult = false;
+            GameTargetLock.LockScannedEnemy(pad);
+            Need(Sim.LockedActor == enemy && NavMenu.ForcedLockActor == null && Sim.LockCalls.Count == calls,
+                "补挂失败不能把已有手动锁反向解开");
+            NavMenu.ForceLockResult = true;
+            GameTargetLock.LockScannedEnemy(pad);
+            Need(Sim.LockedActor == enemy && NavMenu.ForcedLockActor == enemy && Sim.LockCalls.Count == calls,
+                "已有手动原生锁就只补锁位");
+            Print($"手柄={pad} 原生锁同步挂位、跨设备解锁、补挂失败再试通过");
         }
     }
     static void Case19()

@@ -117,8 +117,8 @@ internal static class WiringCases
             StoryMediaSignals.NotifyClosed(10101201, 1);
             StoryMediaSignals.NotifyReset();
             Check.Equal(0, A11yTolk.Spoken.Count, "卸载后迟到静态通知不构成输出");
-            Check.Equal(1, Harness.Devices.Count, "仅保留共享设备：卸载后不创建音频设备");
-            Check.True(!NarrationAudio.IsPlaying && Harness.LastDevice.PeakOfFrames(512) == 0, "共享设备静音");
+            Check.Equal(0, Harness.Devices.Count, "卸载后不创建音频设备");
+            Check.True(!NarrationAudio.IsPlaying, "旁白未启动");
             NarrationStoryWiring.Install();
             Check.Equal(10, SubscriberCount, "重新Install恢复正常订阅数");
             Harness.Patcher = new Harmony("WkAccess.NarrationCheck");

@@ -3,7 +3,7 @@ using NAudio.Wave.SampleProviders;
 
 namespace WkAccess.A11y;
 
-/// <summary>本地口述录音与剧情提示音共享 AD659 的混音输出。</summary>
+/// <summary>本地口述录音独立播放，跳过剧情时只停止本路。</summary>
 internal static class NarrationAudio
 {
     internal static bool IsPlaying => ResidentAudio.DescriptionPlaying;

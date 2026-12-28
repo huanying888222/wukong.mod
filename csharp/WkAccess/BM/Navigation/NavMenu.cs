@@ -150,8 +150,7 @@ public static partial class NavMenu
     /// 声呐那边的时刻是 <c>WaypointSonar.MarkerAttachedAtMs</c>，<b>两边必须用同一个时钟</b>
     /// （Environment.TickCount 会绕圈，跨圈比较会翻车，所以都用 UTC 毫秒）。</para>
     /// <para>什么时候记：四个锁槽挂上／改挂那一下（<see cref="NoteLockAttached"/> 的四个调用点），
-    /// 外加游戏<b>原生锁</b>成功那两处（键盘回车锁怪走原生锁时不装槽，不记的话"先挂声呐、
-    /// 后来用回车锁了怪"会被判成声呐后挂——与用户口径反了）。</para></summary>
+    /// 以及游戏原生锁定成功时，保证即使补槽失败也能比较声呐和锁定的先后顺序。</para></summary>
     public static long LastLockAttachedMs { get; private set; }
 
     /// <summary>记一次"刚挂上锁定"（见 <see cref="LastLockAttachedMs"/> 那段注释）。</summary>
@@ -202,10 +201,7 @@ public static partial class NavMenu
     }
 
     // ── 游戏原生锁的读口（2026-10-05）──────────────────────────
-    // 起因（用户实测）：键盘回车锁怪时，原生锁成功之后 mod 这边**故意不装锁槽**
-    // （GameTargetLock.LockScannedEnemy 的 alwaysForceSlot，键盘那条路传的是 false），
-    // 而 G（血量）、\（朝向）、手柄短按下键这几个"查锁定目标"的入口以前**只看四个锁槽**，
-    // 于是原生锁成功那一刻它们全报"没有锁定目标"/"未在导航中"——用户听到的就是这句假话。
+    // 直接用游戏自己的锁定键或跟随回锁时，可能只有原生锁。
     // 改法：这些只读入口改成"锁槽优先，四个槽都空就认游戏此刻锁着的那只"（NativeLockPoint）。
     // 只读、不装槽、不起导航：原生锁自己解了或目标没了，下一拍现读就是 null，不用记账。
 
@@ -522,19 +518,8 @@ public static partial class NavMenu
     /// <summary>长按下光标（只管怪物锁）：菜单/传送确认中→忽略；否则把"刚扫到的怪"锁上
     /// （2026-08-17 用户要求：怪物锁由仅追踪播报改为锁定即导航）。
     ///
-    /// <para><b>2026-10-04 用户要求"手柄的怪物锁定逻辑和键盘同步"</b>：这一支整段交给
-    /// <see cref="GameTargetLock.LockScannedEnemy"/> —— 就是键盘回车锁怪那一套：
-    /// **先试游戏自己的原生锁定**（镜头跟着怪、攻击/技能自动选它），锁不上先自动转镜头再试，
-    /// 还是不行才退到 mod 自己的强行锁定（带路导航）。已锁着这只时那套里就是解锁（见下一段）。</para>
-    ///
-    /// <para><b>手柄与键盘的唯一差别</b>：手柄这条路传 <c>alwaysForceSlot: true</c> ——
-    /// 原生锁上之后 mod 锁槽**照样装上**。理由：手柄的短按下键报实时方位/血量、双击下键传送、
-    /// 带路导航全都挂在锁槽上（<c>_enemyLock</c>），原生锁只管镜头与攻击；
-    /// 原生成功就不装锁槽的话，手柄这些现有功能会一起丢。键盘那条路没有这个顾虑，
-    /// 所以它是"原生成了就不用兜底"。</para>
-    ///
-    /// <para><b>再长按一次 = 解锁</b>（手柄的操作方式不变）：那套里已经锁着这只（原生或强行）时就解锁，
-    /// 两半一起解——手动原生锁会被放掉，自动锁/技能锁解不掉会直说"游戏自己锁的，解不掉"。</para></summary>
+    /// <para>与键盘回车共用 <see cref="GameTargetLock.LockScannedEnemy"/>。原生锁成功也补挂带路锁槽，
+    /// 已有手动原生锁时只补槽。同一目标已有锁槽时，再按解除槽和对应的手动原生锁。</para></summary>
     public static void OnDownLongPress()
     {
         if (TutorialBlocked()) return;
@@ -545,7 +530,7 @@ public static partial class NavMenu
             Speak("请先短按选择目标");
             return;
         }
-        GameTargetLock.LockScannedEnemy(alwaysForceSlot: true);
+        GameTargetLock.LockScannedEnemy(gamepad: true);
     }
 
     /// <summary>长按右十字（只管交互锁）：菜单/传送确认中→忽略；交互物已锁定→解锁（仅当导航由交互锁发起才停）；否则锁定刚播报的交互物。</summary>
@@ -1298,7 +1283,7 @@ public static partial class NavMenu
             }
             if (CurrentMode == Mode.TeleportConfirm) ExitTeleportConfirm();
 
-            // 游戏那把原生锁（2026-10-05）：键盘回车原生锁怪时 mod 故意不装槽（见上面"游戏原生锁的读口"那一节），
+            // 直接使用游戏锁定键时可能只有原生锁。
             // 以前这里只数四个槽、数出 0 就报"没有锁定的目标"——锁明明还在，用户听到的是句假话。
             var native = GameTargetLock.ReleaseNativeManualLock("Alt+Enter 解锁全部");
             if (native == GameTargetLock.NativeUnlock.Released)
@@ -1382,7 +1367,7 @@ public static partial class NavMenu
     /// "没有血量"，读不到就直说"读不到"——按了键必须有回音，静默会被当成键坏了。
     /// 一个锁都没有时那句由 <see cref="Speak"/> 出声。
     /// <para>2026-10-05 修：四个锁槽都空时改认**游戏原生锁**（<see cref="NativeLockPoint"/>）——
-    /// 键盘回车锁怪原生成功时 mod 不装槽，以前这里会报"没有锁定目标"，用户实测就是这个问题。
+    /// 直接使用游戏锁定键也能查询血量。
     /// 口径上"你自己装的槽"优先于"游戏锁的那只"：两个都锁着且不是同一只时，报你要求装的那只。</para>
     /// <para>为什么和"\"（短按上键那套）分开：上键那套是方位+距离为主（导航中还是路线引导），
     /// Y 只管血条这一个数，打 Boss 时要的是"还剩多少"，不该夹带方位词。</para></summary>
@@ -1536,7 +1521,7 @@ public static partial class NavMenu
     }
 
     /// <summary>游戏原生锁那只怪，临时包成一个 NavPoint 给"只读播报"用（2026-10-05）。
-    /// <para><b>什么时候用</b>：四个锁槽全空、但游戏自己锁着人（键盘回车原生锁成功时就是这种局面，
+    /// <para><b>什么时候用</b>：四个锁槽全空、但游戏自己锁着人（例如直接使用游戏锁定键，
     /// 见 <see cref="NativeLockedActor"/> 那段注释）。G（血量）、\（朝向）、手柄短按下键都走它。</para>
     /// <para><b>它不是什么</b>：不装槽、不起导航、不进巡检、不参与"再按一次=解锁"——
     /// 是个一次性的只读快照（名字 + Actor，坐标由 <see cref="SpeakTarget"/> 现取）。所以原生锁

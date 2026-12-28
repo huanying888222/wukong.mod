@@ -197,8 +197,8 @@ internal static partial class Program
             Check.Equal(1, KillCueAudio.ActiveVoiceCount, "new kill after re-enable accepted");
             var pcm = d.Pump(Harness.FramesToDrain);
             Check.True(Harness.IsDirectional(pcm, 270), "new left voice is played cleanly");
-            Check.Equal(1, d.InitCount, "same dedicated device after toggle");
-            Check.Equal(1, d.PlayCount, "no device restart after toggle");
+            Check.Equal(2, d.InitCount, "new dedicated device after toggle");
+            Check.Equal(2, d.PlayCount, "fresh playback after toggle");
         });
 
         Add("C07", "隔离开启状态跨 Runtime Stop/Start 与配置重载：保存关闭后重启两轮仍不响", () =>

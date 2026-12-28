@@ -24,7 +24,7 @@ internal static partial class Program
             scanRms.Add(Rms(preview));
         }
         Check("A01a", "三类扫描实际与试听在同一输入(正前/0米/音量100)逐样本一致；三路音色互不相同", scanSame && scanRms.Distinct().Count() == 3);
-        Check("A01b", "三类扫描试听共用试听轨，输出只启动一次", WaveOutEvent.Instances.Count == InitialDeviceCount && Preview.IsPlaying && Device.PlayCalls == 1);
+        Check("A01b", "三类扫描与试听各只保留最后一路", PlayingCount == 2 && Shared.IsPlaying && WaveOutEvent.Instances.Count == InitialDeviceCount + 6 && Preview.IsPlaying && Device.PlayCalls == 1);
 
         w = NewWorld();
         bool near = SpatialBeep.PlayRadar(0, 0);
@@ -57,13 +57,13 @@ internal static partial class Program
         w = NewWorld();
         bool killActualOk = KillCueAudio.Submit(null);
         var kd = Device;
-        Check("A06a", "击杀实际无方向提交成功，共享设备已启动且有1个实战声部", killActualOk && kd != null && kd.IsPlaying && KillCueAudio.ActiveVoiceCount == 1 && KillCueAudio.ActivePreviewVoiceCount == 0);
+        Check("A06a", "击杀实际无方向提交成功，独立设备已启动且有1个实战声部", killActualOk && kd != null && kd.IsPlaying && KillCueAudio.ActiveVoiceCount == 1 && KillCueAudio.ActivePreviewVoiceCount == 0);
         float[] killActual = kd!.ReadInterleaved(4096);
         KillCueAudio.ClearVoices();
         bool killPreviewOk = KillCueAudio.PlayPreview();
         var kd2 = Device;
         float[] killPreview = kd2!.ReadInterleaved(4096);
-        Check("A06b", "击杀试听与实战 Submit(null) 同用 death.wav 原始立体声/音量/混音器：逐样本一致且没另建设备", killPreviewOk && ReferenceEquals(kd, kd2) && SameAudio(killActual, killPreview) && KillCueAudio.ActivePreviewVoiceCount == 1);
+        Check("A06b", "击杀试听与实战 Submit(null) 同用 death.wav 原始立体声/音量/混音器：逐样本一致且各自独立", killPreviewOk && !ReferenceEquals(kd, kd2) && kd.DisposeCalls == 1 && SameAudio(killActual, killPreview) && KillCueAudio.ActivePreviewVoiceCount == 1);
 
         // 单项开关只挡实战入口，主动试听不查开关。
         w = NewWorld();
@@ -72,7 +72,7 @@ internal static partial class Program
         SpatialBeep.PlayScanPreview(ScanKind.Enemy);
         var pv = Preview;
         bool enemySavedOk = WkConfig.TryGetBool("audio.nav.scanEnemy", out bool enemySaved) && !enemySaved;
-        Check("A07a", "关闭扫怪提示音：实战 PlayScan(Enemy) 直接 false 不占共享声道；主动试听仍响且不改回开关/音量", enemyOffBlocked && WaveOutEvent.Instances.Count == InitialDeviceCount && pv.IsPlaying && Device.PlayCalls == 1 && !SoundCueState.IsScanEnabled(ScanKind.Enemy) && !SettingsRegistry.ReadBool(w.Def("audio.nav.scanEnemy")) && enemySavedOk && SpatialBeep.ScanVolumeEnemy == 50);
+        Check("A07a", "关闭扫怪提示音：实战 PlayScan(Enemy) 直接 false 不占共享声道；主动试听仍响且不改回开关/音量", enemyOffBlocked && WaveOutEvent.Instances.Count == InitialDeviceCount + 1 && pv.IsPlaying && Device.PlayCalls == 1 && !SoundCueState.IsScanEnabled(ScanKind.Enemy) && !SettingsRegistry.ReadBool(w.Def("audio.nav.scanEnemy")) && enemySavedOk && SpatialBeep.ScanVolumeEnemy == 50);
         Check("A07b", "扫怪开关关闭不串到扫建筑/扫交互物：它们仍能实战发声", SpatialBeep.PlayScan(ScanKind.Building, 0, 0) && Shared.IsPlaying && SpatialBeep.PlayScan(ScanKind.Interact, 0, 0) && Shared.IsPlaying && SoundCueState.IsScanEnabled(ScanKind.Enemy) == false && SoundCueState.IsScanEnabled(ScanKind.Building) && SoundCueState.IsScanEnabled(ScanKind.Interact));
 
         w = NewWorld();
@@ -80,7 +80,7 @@ internal static partial class Program
         bool nearOff = !SpatialBeep.PlayRadar(0, 0) && !Shared.IsPlaying;
         SpatialBeep.PlayNearPreview();
         pv = Preview;
-        Check("A08", "关闭近距方位提示音：实战 PlayRadar false 不占声道；主动试听仍响且不改回开关", nearOff && WaveOutEvent.Instances.Count == InitialDeviceCount && pv.IsPlaying && !SoundCueState.NearEnabled && !SettingsRegistry.ReadBool(w.Def("audio.nav.near")));
+        Check("A08", "关闭近距方位提示音：实战 PlayRadar false 不占声道；主动试听仍响且不改回开关", nearOff && WaveOutEvent.Instances.Count == InitialDeviceCount + 1 && pv.IsPlaying && !SoundCueState.NearEnabled && !SettingsRegistry.ReadBool(w.Def("audio.nav.near")));
 
         w = NewWorld();
         SettingsRegistry.SetBool(w.Def("audio.combat.kill"), false);
@@ -150,11 +150,11 @@ internal static partial class Program
         SpatialBeep.PlayDodgePreview(); SpatialBeep.PlayBeaconPreview(); SpatialBeep.PlayMarkerPreview();
         KillCueAudio.PlayPreview();
         StoryCueMenu.Preview(StoryMenuCue.Start); StoryCueMenu.Preview(StoryMenuCue.End);
-        Check("A13b", "逐类试听只写试听轨：实战预警、信标、路标未被Stop/换provider", Dodge.IsPlaying && ReferenceEquals(Dodge.SampleProvider, sharedProvider) && Device.StopCalls == sharedStops && BeaconDevice.IsPlaying && ReferenceEquals(BeaconDevice.SampleProvider, beaconProvider) && Device.StopCalls == beaconStops && MarkerDevice.IsPlaying && ReferenceEquals(MarkerDevice.SampleProvider, markerProvider) && Device.StopCalls == markerStops);
-        Check("A13c", "击杀实战声部与试听声部同混并可区分：总数2、预览数1、设备仍1个", KillCueAudio.ActiveVoiceCount == 2 && KillCueAudio.ActivePreviewVoiceCount == 1 && kdRunning != null && ReferenceEquals(Device, kdRunning) && kdRunning.InitCalls == 1 && kdRunning.PlayCalls == 1);
+        Check("A13b", "逐类试听只写试听轨：实战预警、信标、路标未被Stop/换provider", Dodge.IsPlaying && ReferenceEquals(Dodge.SampleProvider, sharedProvider) && Outputs[AudioLane.Dodge].StopCalls == sharedStops && BeaconDevice.IsPlaying && ReferenceEquals(BeaconDevice.SampleProvider, beaconProvider) && Outputs[AudioLane.RouteSonar].StopCalls == beaconStops && MarkerDevice.IsPlaying && ReferenceEquals(MarkerDevice.SampleProvider, markerProvider) && Outputs[AudioLane.TargetSonar].StopCalls == markerStops);
+        Check("A13c", "击杀实战声部与试听声部分开输出，总数2、预览数1", KillCueAudio.ActiveVoiceCount == 2 && KillCueAudio.ActivePreviewVoiceCount == 1 && kdRunning != null && !ReferenceEquals(Device, kdRunning) && kdRunning.IsPlaying && kdRunning.InitCalls == 1 && kdRunning.PlayCalls == 1);
         Check("A13d", "测试接收器收到剧情两次明确预览请求，没有另造剧情播放器", Story.PreviewCalls.SequenceEqual(new[] { StoryMenuCue.Start, StoryMenuCue.End }));
         SoundMenuPreview.Stop();
-        Check("A13e", "统一收尾：试听轨停、击杀只摘预览(实战仍1)、剧情端口收到StopPreview；实战各轨及provider原样", !Preview.IsPlaying && Device.IsPlaying && KillCueAudio.ActiveVoiceCount == 1 && KillCueAudio.ActivePreviewVoiceCount == 0 && Story.StopPreviewCalls == 1 && Dodge.IsPlaying && ReferenceEquals(Dodge.SampleProvider, sharedProvider) && BeaconDevice.IsPlaying && ReferenceEquals(BeaconDevice.SampleProvider, beaconProvider) && MarkerDevice.IsPlaying && ReferenceEquals(MarkerDevice.SampleProvider, markerProvider) && kdRunning!.IsPlaying);
+        Check("A13e", "统一收尾：试听轨停、击杀只摘预览(实战仍1)、剧情端口收到StopPreview；实战各轨及provider原样", !Preview.IsPlaying && !Device.IsPlaying && KillCueAudio.ActiveVoiceCount == 1 && KillCueAudio.ActivePreviewVoiceCount == 0 && Story.StopPreviewCalls == 1 && Dodge.IsPlaying && ReferenceEquals(Dodge.SampleProvider, sharedProvider) && BeaconDevice.IsPlaying && ReferenceEquals(BeaconDevice.SampleProvider, beaconProvider) && MarkerDevice.IsPlaying && ReferenceEquals(MarkerDevice.SampleProvider, markerProvider) && kdRunning!.IsPlaying);
         Check("A13f", "收尾不改任何开关/音量/配置：预警/信标/路标/击杀仍开，WkConfig 不存在被预听写入", NavigationBeacon.IsEnabled && WaypointSonar.Enabled && AttackAlertMonitor.Enabled && KillCueSettings.Enabled && !File.Exists(WkConfig.FilePath));
     }
 }

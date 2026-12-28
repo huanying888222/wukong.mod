@@ -144,19 +144,19 @@ internal static partial class Program
             Check.Equal(1, KillCueAudio.ActiveVoiceCount, "new voice queued");
         });
 
-        Add("E08", "关闭开关不释放/破坏设备，仅切声；重复开同样值无副作用", () =>
+        Add("E08", "关闭开关清掉本路设备队列；重复开同样值无副作用", () =>
         {
             Harness.Reset(); var d = Harness.Start();
             Harness.Emit(Harness.Victim("甲", 100, 0));
             KillCueSettings.SetEnabled(false);
             KillCueSettings.SetEnabled(false);
-            Check.Equal(0, d.DisposeCount, "switch off does not dispose dedicated device");
-            Check.Equal(0, d.StopCount, "switch off does not stop whole device");
+            Check.Equal(1, d.DisposeCount, "switch off releases dedicated device");
+            Check.Equal(1, d.StopCount, "switch off flushes device");
             Check.Equal(0, KillCueAudio.ActiveVoiceCount, "voices cleared");
             KillCueSettings.SetEnabled(true);
             KillCueSettings.SetEnabled(true);
             Check.True(KillCueSettings.Enabled, "enabled state true");
-            Check.Equal(0, d.DisposeCount + d.StopCount, "still no teardown from setting toggles");
+            Check.Equal(2, d.DisposeCount + d.StopCount, "no repeated teardown");
         });
 
         Add("E10", "世界已清空时不再接受旧死者", () =>
@@ -166,12 +166,12 @@ internal static partial class Program
             Harness.Emit(old);
             Check.Equal(0, AudioProbe.NonZero(d.Pump(512)), "silent: world gone");
         });
-        Add("E11", "声尾读完后混音器持续静音，下一次击杀可重新发声", () =>
+        Add("E11", "声尾读完后自动停流，下一次击杀可重新发声", () =>
         {
             Harness.Reset(); var d = Harness.Start(); Harness.Emit(Harness.Victim());
             d.Pump(Harness.FramesToDrain);
-            Check.True(d.Pump(32) is { Length: 64 } block && block.All(x => x == 0), "resident output idle silence");
-            Check.True(!ResidentAudio.Output!.Bus.HasSource(AudioLane.Kill), "idle audio must end");
+            Check.True(d.Pump(32).Length == 0 && d.DisposeCount == 1, "drained and released");
+            Check.True(ResidentAudio.Output!.Source(AudioLane.Kill) == null, "idle audio must end");
             Harness.Emit(Harness.Victim());
             Check.True(AudioProbe.NonZero(d.Pump(Harness.FramesToDrain)) > 0, "fresh playback");
         });
@@ -189,7 +189,7 @@ internal static partial class Program
             d.Pump(Harness.OriginalStereo.Length / 2 + Harness.Hrir(0, 0).Length - 1);
             Check.Equal(0, KillCueAudio.ActiveVoiceCount, "end of first cue");
             Harness.Emit(Harness.Victim());
-            Check.Equal(1,d.PlayCount,"still on the same stream");
+            Check.Equal(2,d.PlayCount,"new stream after end");
             Check.True(AudioProbe.NonZero(d.Pump(8192)) > 0,"second cue audible");
         });
         Add("E09", "生命周期中无任何复查写入/朗读；多轮 Start/Stop 后旧对象不会额外响", () =>

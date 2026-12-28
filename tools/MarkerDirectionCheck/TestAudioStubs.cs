@@ -102,6 +102,7 @@ namespace NAudio.Wave
         public static int Created;
         public static ProbeOutput Last = null!;
         public ProbeOutput() { Created++; Last = this; }
+        public IWaveProvider Output = null!;
         public bool FailInit, FailPlay, FailStop;
         public int InitCalls, PlayCalls, StopCalls, DisposeCalls;
         public PlaybackState PlaybackState { get; private set; }
@@ -112,7 +113,7 @@ namespace NAudio.Wave
         {
             InitCalls++;
             if (FailInit) throw new IOException("init");
-            OutputWaveFormat = provider.WaveFormat;
+            Output = provider; OutputWaveFormat = provider.WaveFormat;
         }
         public void Play()
         {
@@ -185,7 +186,7 @@ namespace WkAccess.A11y
     {
         ISampleProvider? last;
         int starts, stops;
-        public ISampleProvider? Provider => ResidentAudio.Output!.Bus.Source(lane);
+        public ISampleProvider? Provider => ResidentAudio.Output!.Source(lane);
         public bool IsPlaying => Provider != null;
         public int ActiveCount => IsPlaying ? 1 : 0;
         public void Observe()
@@ -201,8 +202,12 @@ namespace WkAccess.A11y
         public int InitCalls => ProbeOutput.Last.InitCalls;
         public float[] MixActive(int count)
         {
+            var bytes = new byte[count * 4];
+            Array.Fill(bytes, (byte)0xA5);
+            int n = ProbeOutput.Last.Output.Read(bytes, 0, bytes.Length);
+            if (bytes.AsSpan(n).IndexOfAnyExcept((byte)0) >= 0) throw new Exception("残留");
             var buffer = new float[count];
-            ResidentAudio.Output!.Bus.Read(buffer, 0, buffer.Length);
+            Buffer.BlockCopy(bytes, 0, buffer, 0, n);
             return buffer;
         }
     }

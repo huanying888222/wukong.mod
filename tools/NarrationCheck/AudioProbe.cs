@@ -65,5 +65,11 @@ internal sealed class FakeWavePlayer : IWavePlayer
         return peak;
     }
 
-    internal void StopSignal() => PlaybackStopped?.Invoke(this, new StoppedEventArgs());
+    internal Action CaptureStop(Exception? failure = null)
+    {
+        var callback = PlaybackStopped;
+        return () => callback?.Invoke(this, new StoppedEventArgs(failure));
+    }
+
+    internal void StopSignal() => CaptureStop()();
 }

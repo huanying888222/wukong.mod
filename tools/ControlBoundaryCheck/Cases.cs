@@ -569,7 +569,7 @@ public static partial class Program
         Need(Sim.LockedActor == null, "旧解锁请求之后，旧延迟重试不得重新锁上 A");
         Need(!Sim.LockActors.Skip(beforeRelease).Any(x => ReferenceEquals(x, a)), "解锁后不得再出现对 A 的锁调用");
 
-        // 3) 旧 A 的迟到重试不得抢走新目标 B（B 已原生锁上、A 的强行锁槽还留着）
+        // 3) 旧 A 的迟到重试不得抢走新目标 B（B 已原生锁上并接管锁槽）
         ResetCamera();
         a = MakeTarget("同名", 1500);
         var b = MakeTarget("同名", 2000);
@@ -588,7 +588,7 @@ public static partial class Program
         Print("迟到的旧 A 重试：LockedActor=" + (Sim.LockedActor?.Name ?? "null")
               + "；强制槽=" + (NavMenu.ForcedLockActor == a ? "A" : "非A")
               + "；后续锁调用=" + string.Join(",", Sim.LockCalls.Skip(beforeWait)));
-        Need(Sim.LockedActor == b, "迟到的旧 A 重试不得抢走新目标 B");
+        Need(Sim.LockedActor == b && NavMenu.ForcedLockActor == b, "迟到的旧 A 重试不得抢走 B 的原生锁或锁位");
         Need(!Sim.LockActors.Skip(beforeWait).Any(x => ReferenceEquals(x, a)), "新目标 B 之后不得出现对 A 的锁/解锁调用");
     }
 

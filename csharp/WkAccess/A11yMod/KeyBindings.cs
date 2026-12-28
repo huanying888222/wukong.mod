@@ -76,9 +76,7 @@ namespace WkAccess.A11yMod;
 ///
 /// <para>手柄那套基本没动：XInputPoller（右/下/左十字、上键长按、L3 双击、左摇杆双击）
 /// 与加载器手柄绑定 <c>Y</c>（读当前聚焦物品描述）。
-/// **唯一例外是下键长按锁怪**：2026-10-04 按用户要求与键盘同步（先试游戏原生锁定，
-/// 锁不上退 mod 自己的强行锁定；原生锁上时锁槽照样装，手柄那些功能都挂在锁槽上），
-/// 见 <see cref="GameTargetLock.LockScannedEnemy"/> 的 <c>alwaysForceSlot</c>。</para>
+/// 下键长按与键盘回车都走 <see cref="GameTargetLock.LockScannedEnemy"/>，原生锁上也挂带路锁槽。</para>
 /// </summary>
 internal static class KeyBindings
 {

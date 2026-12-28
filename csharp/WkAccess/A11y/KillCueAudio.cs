@@ -2,7 +2,7 @@ using NAudio.Wave;
 
 namespace WkAccess.A11y;
 
-/// <summary>击杀提示只提交到共享输出的 Kill 或 Preview 轨，群杀时保留每个目标的方向。</summary>
+/// <summary>击杀提示只提交到独立的击杀或试听通道，群杀时保留每个目标的方向。</summary>
 internal static class KillCueAudio
 {
     internal const int SampleRate = 44100;
@@ -18,7 +18,7 @@ internal static class KillCueAudio
     static bool _deviceFailureLogged;
     static string _baseDir = "";
 
-    static KillCueMixer? Current(AudioLane lane) => ResidentAudio.Output?.Bus.Source(lane) as KillCueMixer;
+    static KillCueMixer? Current(AudioLane lane) => ResidentAudio.Output?.Source(lane) as KillCueMixer;
     internal static bool HasDirectionalBank => _hrirs != null;
     internal static int ActiveVoiceCount => (Current(AudioLane.Kill)?.Count ?? 0) + ActivePreviewVoiceCount;
     internal static int ActivePreviewVoiceCount => Current(AudioLane.Preview)?.Count ?? 0;
@@ -87,7 +87,7 @@ internal static class KillCueAudio
         try
         {
             var sink = ResidentAudio.Output;
-            if (sink == null || !sink.EnsurePlaying()) return false;
+            if (sink == null) return false;
             KillCueVoice? voice = null;
             if (azimuth.HasValue && IsFinite(azimuth.Value) && _hrirs != null && _monoSample.Length > 0)
             {
@@ -105,7 +105,7 @@ internal static class KillCueAudio
             }
             voice ??= new KillCueClipVoice(_stereoSample, gain);
             // 先确认设备仍有效。断线重开后不能把旧的群杀声部带到新输出。
-            if (!preview && sink.Bus.Source(AudioLane.Kill) is KillCueMixer current &&
+            if (!preview && sink.Source(AudioLane.Kill) is KillCueMixer current &&
                 current.TryAdd(voice)) return true;
             return sink.Submit(preview ? AudioLane.Preview : AudioLane.Kill, new KillCueMixer(voice));
         }
@@ -227,7 +227,7 @@ internal static class KillCueAudio
     }
 }
 
-/// <summary>同一次群杀混到 Kill 轨，读完后由常驻混音器摘除。</summary>
+/// <summary>同一次群杀混到 Kill 轨，读完后释放本路输出。</summary>
 internal sealed class KillCueMixer : ISampleProvider
 {
     const float Limit = 0.98f;

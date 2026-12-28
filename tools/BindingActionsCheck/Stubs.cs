@@ -344,7 +344,7 @@ namespace WkAccess.A11yMod
     }
     internal static class GameTargetLock
     {
-        public static void LockScannedEnemy(bool alwaysForceSlot = false) => ActionRecorder.Hit("kb.world.lock");
+        public static void LockScannedEnemy(bool gamepad = false) => ActionRecorder.Hit("kb.world.lock");
     }
     internal static class MouseHoldKeys
     {

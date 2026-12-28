@@ -258,8 +258,7 @@ internal static class KeyboardHotkeys
     /// （2026-10-04 用户要求把锁定统一到回车上，原话见 <c>docs/键盘键位表-20261003.md</c> §十二）：
     /// <list type="bullet">
     /// <item>最后扫到的是<b>怪</b>（<c>I</c>）→ <see cref="GameTargetLock.LockScannedEnemy"/>：
-    /// 优先走<b>游戏自己的锁定</b>（镜头锁定 + 攻击/技能跟着这个目标），锁不上自动转镜头再锁，
-    /// 还是不行退到 mod 自己的<b>强行锁定</b>兜底；</item>
+    /// 先尝试原生锁定，成功也挂带路锁槽。原生锁不上则强行锁定，超过 10 米才转镜头重试。</item>
     /// <item>最后扫到的是<b>建筑</b>（<c>U</c>）→ <c>NavMenu.ToggleScannedBuilding</c>（强行锁定）；</item>
     /// <item>最后扫到的是<b>交互物</b>（<c>O</c>）→ <c>NavMenu.ToggleScannedInteract</c>（强行锁定）；</item>
     /// <item>这一次会话还没扫过任何东西 → 一句提示（"先按 U、I、O 扫一个目标"）。</item>

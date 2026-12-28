@@ -159,8 +159,8 @@ internal static class OpeningCases
             Harness.Advance(1000);
             Check.Equal(0, GameFrameTick.Entries.Count, "非剧情电影不登记检查");
             Check.Equal(0, A11yTolk.Spoken.Count, "非剧情不口述");
-            Check.Equal(1, Harness.Devices.Count, "仅保留共享设备：非剧情不创建设备");
-            Check.True(!NarrationAudio.IsPlaying && Harness.LastDevice.PeakOfFrames(512) == 0, "共享设备静音");
+            Check.Equal(0, Harness.Devices.Count, "非剧情不创建设备");
+            Check.True(!NarrationAudio.IsPlaying, "旁白未启动");
         });
 
         Program.Case("B02", "序章首句按真实830ms触发；错时/平时不补播，关闭旁白走现有读屏出口", () =>
@@ -207,10 +207,10 @@ internal static class OpeningCases
             var m = Opening();
             m.Move(EMoviePlayState.StartSequencePlaying);
             Harness.Advance(0);
-            Check.Equal(1, Harness.Devices.Count, "仅保留共享设备：未到首句前不创建设备");
-            Check.True(!NarrationAudio.IsPlaying && Harness.LastDevice.PeakOfFrames(512) == 0, "共享设备静音");
+            Check.Equal(0, Harness.Devices.Count, "未到首句前不创建设备");
+            Check.True(!NarrationAudio.IsPlaying, "旁白未启动");
             TickTo(m, 0.3); TickTo(m, 0.6); TickTo(m, 0.9);
-            Check.Equal(1, Harness.Devices.Count, "首句使用共享设备");
+            Check.Equal(1, Harness.Devices.Count, "首句按需打开设备");
             Check.True(Harness.LastDevice.Events.SequenceEqual(new[] { "init", "play" }), "设备先初始化再播放");
             Check.True(NarrationAudio.IsPlaying, "首句在独立声部中活跃");
             Check.Equal(0, A11yTolk.Spoken.Count, "旁白开启不重复读屏");

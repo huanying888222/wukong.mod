@@ -41,10 +41,10 @@ public static class GameTargetLock
         Failed,
     }
 
-    public static void LockScannedEnemy(bool alwaysForceSlot = false)
+    public static void LockScannedEnemy(bool gamepad = false)
     {
         NavTestState.RecordGeneric("GameTargetLock.LockScannedEnemy",
-            new[] { new KeyValue { Key = "alwaysForceSlot", Value = alwaysForceSlot.ToString() } });
+            new[] { new KeyValue { Key = "gamepad", Value = gamepad.ToString() } });
     }
 
     public static NativeUnlock ReleaseNativeManualLock(string why)

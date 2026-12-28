@@ -269,11 +269,11 @@ public static partial class Program
         CheckContains(r, "SeekTo 签名未变", cam, "public static void SeekTo(AActor target, Action<bool> onDone)");
         CheckContains(r, "CancelSeek 签名未变", cam, "public static void CancelSeek(string why)");
 
-        CheckContains(r, "锁敌入口签名未变", lockSrc, "public static void LockScannedEnemy(bool alwaysForceSlot = false)");
+        CheckContains(r, "锁敌入口的设备标志只用于提示", lockSrc, "public static void LockScannedEnemy(bool gamepad = false)");
         CheckCount(r, "锁敌新请求开新号", lockSrc, "_attempt.Begin()", 1);
         CheckCount(r, "解锁请求作废旧号", lockSrc, "_attempt.Cancel()", 1);
         CheckCount(r, "锁敌回调与重试两处核对序号", lockSrc, "_attempt.IsCurrent", 2);
-        CheckCount(r, "两处解锁及新锁请求取消旧转向", lockSrc, "CameraTurnKeys.CancelSeek(", 3);
+        CheckCount(r, "解锁与新锁请求取消旧转向", lockSrc, "CameraTurnKeys.CancelSeek(", 2);
         CheckCount(r, "强行锁定前落闸", lockSrc, "AutoPath.NoteMonsterForcedLock()", 1);
         CheckCount(r, "装锁失败时撤回闸", lockSrc, "AutoPath.ReleaseMonsterForcedLock()", 1);
         CheckCount(r, "ReleaseNativeManualLock 返回值枚举保留", lockSrc, "public enum NativeUnlock", 1);

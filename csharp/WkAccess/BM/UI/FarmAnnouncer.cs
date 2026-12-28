@@ -1,3 +1,4 @@
+using CommB1;
 using WkAccess.A11y;
 using WkAccess.A11y.UI;
 using WkAccess.A11y.UE;
@@ -16,7 +17,7 @@ namespace WkAccess.BM.UI;
 ///    700ms 后补播"种植"（_openTick 窗口 + 聚焦取消制）。
 /// 2. 格子朗读走聚焦事件驱动：BUI_Button.OnAddedToFocusPath → NotifyCellFocus：
 ///    CurEntryItemObj(UserObjectListEntryParams).DataStore 读物品 ID，
-///    TileView.GetIndexForItem/GetColumnNum 读权威行列 → "名，X行Y格，共Z格"。
+///    从当前格子读可收取数量，TileView.GetIndexForItem/GetColumnNum 读行列。
 /// 3. Y 键：选中格的物品名+物品表描述（GetItemDesc 链路）。
 ///
 /// 结构未知（首次盲写）：打开首屏打「结构自检」日志 dump UIFarm 字段/DataStore/
@@ -43,6 +44,8 @@ public static class FarmAnnouncer
     // Y 键详情走 _focusedItemId + 游戏数据表重取，那份对象副本已删。
     static string? _labelOverride;     // 网格外特殊焦点（如"长按收集全部药材"钮）标签（Y 键读）
     static int _lastCellKey = -1;      // 最近播报的格子去重键
+    static int _lastItemId;
+    static int? _lastOutputCount;
     static int _lastCellAnnounceTick;
     static bool _cellClassLogged;      // 格子控件类名只记一次
     static System.Threading.Timer? _openTimer;   // 一次性：开页 700 ms 后补播页名
@@ -137,7 +140,7 @@ public static class FarmAnnouncer
 
     /// <summary>
     /// 格子聚焦入口（BUI_Button.OnAddedToFocusPath patch 调用，2026-09-10 商店同款方案）：
-    /// 聚焦即播"名，X行Y格，共Z格"（空位播"空，X行Y格，共Z格"）。
+    /// 聚焦即播"药材名可收取N个，X行Y格，共Z格"。空位与收集全部按钮沿用原文。
     /// </summary>
     public static void NotifyCellFocus(UnrealEngine.UMG.UUserWidget cell)
     {
@@ -160,7 +163,21 @@ public static class FarmAnnouncer
             catch { }
             object? goods = null;
             try { goods = entry?.GetType().GetField("DataStore", _flags)?.GetValue(entry); } catch { }
-            int itemId = ReadCellItemId(goods);
+            // DSFarm.UpdateCropInfo 将每种药材的 OutputCount 写入本格的 Num。
+            // 与 UIFarm.OnChangeActiveItem 一致，直接读本格，避免快速切换时读到上一格详情或背包库存。
+            int itemId = 0;
+            int? outputCount = null;
+            if (goods is DSRoleItem item)
+            {
+                try
+                {
+                    itemId = item.ItemId;
+                    int count = item.Num;
+                    if (itemId > 0 && count >= 0) outputCount = count;
+                }
+                catch { /* 条目失效时保留能读出的名称与位置，不猜数量。 */ }
+            }
+            if (itemId <= 0) itemId = ReadCellItemId(goods);
 
             _focusedItemId = itemId;
 
@@ -195,7 +212,7 @@ public static class FarmAnnouncer
                     key = -2;
                     cellText = ResolveSpecialLabel(topPage, cell) ?? "空";
                 }
-                if (SameCellAsLast(key, 0)) return;
+                if (SameCellAsLast(key, 0, null)) return;
                 A11yLog.Info($"[Farm] 空格(聚焦): {cellText}");
                 OnAnnounce?.Invoke(cellText);
                 return;
@@ -209,9 +226,11 @@ public static class FarmAnnouncer
             }
 
             int cellKey = pos == null ? itemId : (pos.Value.Cols * 100 + pos.Value.Row) * 100 + pos.Value.Col;
-            if (SameCellAsLast(cellKey, itemId)) return;
+            if (SameCellAsLast(cellKey, itemId, outputCount)) return;
 
             var text = name!;
+            if (outputCount > 0) text += $"可收取{outputCount}个";
+            else if (outputCount == 0) text += "暂不可收取";
             if (posText != null) text += $"，{posText}";
             A11yLog.Info($"[Farm] 格子(聚焦): {text}");
             OnAnnounce?.Invoke(text);
@@ -259,12 +278,15 @@ public static class FarmAnnouncer
         return null;
     }
 
-    /// <summary>同一格子去重（1.5s 内同键不重播；重开页面键已复位）。</summary>
-    static bool SameCellAsLast(int key, int itemId)
+    /// <summary>1.5s 内同一格的相同内容只播一次，采收后数量变化允许立即重播。</summary>
+    static bool SameCellAsLast(int key, int itemId, int? outputCount)
     {
         int now = Environment.TickCount;
-        if (_lastCellKey == key && now - _lastCellAnnounceTick < 1500) return true;
+        if (_lastCellKey == key && _lastItemId == itemId && _lastOutputCount == outputCount
+            && now - _lastCellAnnounceTick < 1500) return true;
         _lastCellKey = key;
+        _lastItemId = itemId;
+        _lastOutputCount = outputCount;
         _lastCellAnnounceTick = now;
         return false;
     }

@@ -749,7 +749,7 @@ public sealed class WkAccess : ICSharpMod
         NativeLockObserver.Stop();   // AD659-48/49：先关轮次/活门，退目标属性、玩家目标通知与换角通知；无延时任务
         QuickItemResultPatch.Stop();
         KillCueRuntime.Stop();
-        ResidentAudio.Stop();    // 一次停止所有音轨并释放共享设备。
+        ResidentAudio.Stop();    // 停止并释放本轮各路 WaveOut。
         StatusOnset.Stop();   // 第43/45项：先作废旧轮并逐项退订角色/换角/场景通知，重复调用安全
 
         // 拆线全部事件订阅（热重载防重复播报；发布模式下程序集复用，必须 -=）

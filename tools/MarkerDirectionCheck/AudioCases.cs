@@ -81,7 +81,7 @@ internal static class AudioCases
         SpatialBeep.StopMarkerDedicated();
         Program.Require(player.ActiveCount == 0 && Prod.CurrentVoice == null, "STOP_ACTIVE",
             $"关声后旧设备活动数={player.ActiveCount}");
-        Program.Require(device.StopCalls == 0, "STOP_ISOLATED", "关路标不应停设备");
+        Program.Require(device.StopCalls == 1 && device.DisposeCalls == 1, "STOP_ISOLATED", "关路标应清空队列并释放");
         AudioHarness.Reset();
         AudioHarness.Play(270,3);
         Program.Require(Prod.MarkerPlayer.ActiveCount == 1 && device.DisposeCalls == 1, "STOP_RESTART", "设备未恢复");
@@ -227,7 +227,7 @@ internal static class AudioCases
         Program.Require(scan && Prod.SharedPlayer.Provider is SpatialPingProvider, "SCAN_STILL_LEGACY_PROVIDER",
             "scan=" + Prod.SharedPlayer.Provider?.GetType().Name);
         SpatialBeep.PlayDodge(90, 10);
-        Program.Require(ResidentAudio.Output!.Bus.Source(AudioLane.Dodge) is SpatialPingProvider && Prod.SharedPlayer.Provider is SpatialPingProvider, "DODGE_STILL_LEGACY_PROVIDER",
+        Program.Require(ResidentAudio.Output!.Source(AudioLane.Dodge) is SpatialPingProvider && Prod.SharedPlayer.Provider is SpatialPingProvider, "DODGE_STILL_LEGACY_PROVIDER",
             "dodge=" + Prod.SharedPlayer.Provider?.GetType().Name);
         SpatialBeep.StopDedicated();
         SpatialBeep.Stop();
@@ -348,7 +348,7 @@ internal static class AudioCases
                     Program.Require(SpatialBeep.PlayScan(kind, angle, dist) && Old.PlayScan(beforeKind, angle, dist),
                         "SCAN_START", $"无法开始{kind}扫描");
                     var old = OldSource("_provider");
-                    var bus = ResidentAudio.Output!.Bus;
+                    var bus = ResidentAudio.Output!;
                     var raw = bus.Source(AudioLane.Scan)!;
                     var got = AudioHarness.ReadFrames(raw, 1024);
                     var expected = AudioHarness.ReadFrames(old, 1024);
@@ -357,9 +357,9 @@ internal static class AudioCases
                     SpatialBeep.UpdateAzimuth(angle + 105, dist);
                     Old.UpdateAzimuth(angle + 105, dist);
                     EqualAudio(raw, old, 768, "SCAN_TURN");
-                    // 最终输出按共享播放器约定限幅。上面先逐样本确认限幅前的原始声源。
+                    // 最终输出按独立通道限幅。上面先逐样本确认限幅前的原始声源。
                     SpatialBeep.PlayScan(kind, angle, dist);
-                    var mixed = AudioHarness.ReadFrames(bus, 1024);
+                    var mixed = Prod.SharedPlayer.MixActive(2048);
                     for (int i = 0; i < expected.Length; i++)
                         expected[i] = Math.Clamp(expected[i], -1f, 1f);
                     Program.Require(mixed.AsSpan().SequenceEqual(expected), "SCAN_OUTPUT", $"输出错误 {kind} {angle}°");
@@ -369,10 +369,10 @@ internal static class AudioCases
             SpatialBeep.PlayScan(kind, 90, 3);
             Old.PlayScan(beforeKind, 90, 3);
             var reference = AudioHarness.ReadFrames(OldSource("_provider"), 44100);
-            var full = AudioHarness.ReadFrames(ResidentAudio.Output!.Bus, 44100);
+            var full = Prod.SharedPlayer.MixActive(88200);
             for (int i = 0; i < reference.Length; i++) reference[i] = Math.Clamp(reference[i], -1f, 1f);
             Program.Require(reference.Length > 0 && full.AsSpan(0, reference.Length).SequenceEqual(reference) &&
-                full.Skip(reference.Length).All(v => v == 0) && !ResidentAudio.Output!.Bus.HasSource(AudioLane.Scan),
+                full.Skip(reference.Length).All(v => v == 0) && ResidentAudio.Output!.Source(AudioLane.Scan) == null,
                 "SCAN_TAIL", "单发结束或静音异常");
             return ($"{comparisons}组起声和转向，完整尾音及结束静音通过", null);
         }
@@ -491,7 +491,7 @@ internal static class AudioCases
             ProbeOutput.Last.Pause();
             ResidentAudio.Start(_ => failed);
             Program.Require(!SpatialBeep.PlayMarkerDedicated(270, 3) && marker.ActiveCount == 0 &&
-                Prod.CurrentVoice == null && failed.DisposeCalls == 2, "PARTIAL_FAILURE_CLEAN", "双后端失败后仍有声部");
+                Prod.CurrentVoice == null && failed.DisposeCalls == 1, "PARTIAL_FAILURE_CLEAN", "WaveOut失败后仍有声部");
             failed.FailInit = failed.FailPlay = false;
             MonotonicClock.Now += 1999;
             Program.Require(!SpatialBeep.PlayMarkerDedicated(270, 3), "PARTIAL_FAILURE_CLEAN", "过早重试");
@@ -503,9 +503,9 @@ internal static class AudioCases
             failed.FailStop = true;
             failed.Pause();
             AudioHarness.Play(90, 3);
-            Program.Require(failed.DisposeCalls == 3 && marker.ActiveCount == 1, "PARTIAL_FAILURE_CLEAN", "断线未释放");
+            Program.Require(failed.DisposeCalls == 2 && marker.ActiveCount == 1, "PARTIAL_FAILURE_CLEAN", "断线未释放");
         }
-        return ("模拟初始化、播放、停止异常，验证兼容输出、退避与恢复", null);
+        return ("模拟初始化、播放、停止异常，验证独立输出、退避与恢复", null);
     }
 
     static (string, object?) NoManagedAllocationInRead()

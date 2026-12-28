@@ -19,7 +19,7 @@ public enum ScanKind
 /// 空间音效引擎（自研 HRTF 卷积，完全独立于系统空间音效）。
 /// 数据：MIT KEMAR 真人头模实测 HRIR（水平面 72 方位 × 左右耳，512 点 44.1kHz）。
 /// 渲染：流式 FIR 卷积（每耳 512 抽头），方位角实时切换 + 交叉淡化 —— 转视角声音跟着动。
-/// 输出：所有空间音效交给常驻混音器，按功能分轨。
+/// 输出：WaveOutEvent 按功能独立播放。
 /// </summary>
 public static class SpatialBeep
 {
@@ -108,7 +108,7 @@ public static class SpatialBeep
     // 音效是 lubiao.wav（试听第 9 个，用户选定）：**独立字段，绝不跟信标那份 _beaconTone 共用**
     // ——共用的话换音效会连带把路线声呐的音色也改掉，而且两者要能同时响。
     static float[]? _sampleMarker;                // 路标声呐音效（lubiao.wav），null 则回退合成尖嘀 _pingSharp
-    // 扫描与路标沿用 v1.8.6 的同一套方位算法。各自保留声音实例，只共享最终输出。
+    // 扫描与路标沿用 v1.8.6 的同一套方位算法。各自独立输出。
     static bool _markerReady; // 仅在本轮初始化成功后允许路标起声，由 _markerLock 保护。
     static SpatialPingProvider? _markerProvider;
     static readonly object _markerLock = new object();
@@ -362,7 +362,7 @@ public static class SpatialBeep
     {
         if (!SoundCueState.IsScanEnabled(kind)) return false;   // 第41项单项开关：只静音，不取消扫描
         int vol = GetScanVolume(kind);
-        if (vol <= 0) return false;   // 静音：连共享播放器都不占，也不去掐别的"叮"
+        if (vol <= 0) return false;   // 静音：不占用播放器，也不去掐别的"叮"
         var tone = _scanSamples[(int)kind] ?? SynthScan(kind);
         if (tone == null) return false;
         return PlayCore(tone, azimuthDeg, distMeters, 0.15, vol / 100.0);
