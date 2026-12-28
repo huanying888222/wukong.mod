@@ -86,19 +86,25 @@ internal static partial class Program
         Check("M03f", "返回上一级导航组先停预览，再读组名", !pv.IsPlaying && LastTolk() == "导航" && SettingsMenu.IsOpen);
         Press("enter"); Press("down"); Press("enter");
         Check("M03g", "音色可切回低沉", SpatialBeep.BeaconTone == 0 && pv.IsPlaying);
+        int resumeBeforeClose = AudioDescriptionHandler.Resumes;
         SettingsMenu.Close();
+        Check("ResumeClose", "关闭解除静音后恢复一次口述", AudioDescriptionHandler.Resumes == resumeBeforeClose + 1);
         Check("M03h", "F3/ESC 直接 Close：停止试听、清静音闸并正常关闭播报", !pv.IsPlaying && !SettingsMenu.IsOpen && !A11yTolk.Suppressed && LastTolk() == "设置菜单关闭");
 
         SettingsMenu.Toggle(); Press("down"); Press("down"); Press("enter");
         Check("M03i", "重新打开后首次进入才再提示一次", A11yTolk.Calls.Count(x => x.Contains("按 V 或手柄 LT")) == 2);
         Press("enter"); SettingsMenu.PreviewCurrentSound();
         Check("M03j", "再次试听响，随后 Stop（卸载/重载路径）只收预览并复位门状态", pv.IsPlaying && SettingsMenu.IsOpen);
+        int resumeBeforeStop = AudioDescriptionHandler.Resumes;
         SettingsMenu.Stop();
+        Check("ResumeStop", "卸载不恢复口述", AudioDescriptionHandler.Resumes == resumeBeforeStop);
         Check("M03k", "SettingsMenu.Stop 停试听、关闭菜单并解除静音闸", !pv.IsPlaying && !SettingsMenu.IsOpen && !A11yTolk.Suppressed);
 
         SettingsMenu.Toggle(); Press("down"); Press("down"); Press("enter"); Press("enter"); SettingsMenu.PreviewCurrentSound();
         Check("M03l", "HandOff 前又在试听", pv.IsPlaying && SettingsMenu.IsOpen);
+        int resumeBeforeHandOff = AudioDescriptionHandler.Resumes;
         SettingsMenu.HandOff();
+        Check("ResumeHandOff", "让位解除静音后恢复一次口述", AudioDescriptionHandler.Resumes == resumeBeforeHandOff + 1);
         Check("M03m", "HandOff 静默让位也先停试听并解除静音闸", !pv.IsPlaying && !SettingsMenu.IsOpen && !A11yTolk.Suppressed);
     }
 }

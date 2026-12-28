@@ -70,7 +70,7 @@ static class SettingsMenu {
 ''' + extract(settings,'Open','Toggle','Close','Stop','HandOff','StopSoundPreview')+'''
 }
 // AD659-04：真实 SettingsMenu 的预览收尾只转给本窄接口；旧 F2/F3 交接用例不进入提示音子组，此处仅满足编译且保持无副作用。
-static class AudioDescriptionHandler { public static void StopPreview(){} }
+static class AudioDescriptionHandler { public static void StopPreview(){} public static void ResumeDescription(){} }
 static class SoundMenuRuntime { public static void StopPreview(){} }
 static class NavMenu {
 ''' + between(nav,'    public enum Mode { Idle, Selecting, TeleportConfirm }','    static NavMenu()') + '''

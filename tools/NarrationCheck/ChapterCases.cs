@@ -109,7 +109,7 @@ internal static class ChapterCases
             Check.Equal(1, A11yTolk.Spoken.Count, "后续不重复");
         });
 
-        Program.Case("C04", "条件缺口暂停撤销并丢弃陈旧光标；恢复后旧三句不误播", () =>
+        Program.Case("C04", "暂停并关闭口述后新字幕使旧缺口失效，恢复后旧三句不误播", () =>
         {
             AudioDescriptionHandler.SetNarrationEnabled(false);
             Harness.Apply();
@@ -126,6 +126,12 @@ internal static class ChapterCases
             Check.Equal(1, GameFrameTick.Count("A08 chapter"), "暂停前条件轨道已挂");
             m.Move(EMoviePlayState.Paused);
             Check.Equal(0, GameFrameTick.Entries.Count, "暂停立即撤销条件检查");
+            AudioDescriptionHandler.SetEnabled(false);
+            item.Showing = true;
+            AudioDescriptionHandler.Caption(item, true);
+            item.Showing = false;
+            AudioDescriptionHandler.Caption(item, false);
+            AudioDescriptionHandler.SetEnabled(true);
             m.Move(EMoviePlayState.StartSequencePlaying);
             Harness.Advance(0);
             for (int ms = 36800; ms <= 50000; ms += 300)
@@ -266,14 +272,25 @@ internal static class ChapterCases
             Check.Equal(1, A11yTolk.Spoken.Count, "暂停前已读首句");
             m.Move(EMoviePlayState.Paused);
             Check.Equal(0, GameFrameTick.Entries.Count, "固定轨道暂停撤销");
+            for (int i = 0; i < 100; i++)
+            {
+                AudioDescriptionHandler.SetEnabled(false);
+                AudioDescriptionHandler.SetEnabled(true);
+            }
+            Check.Equal(0, GameFrameTick.Entries.Count, "反复切换不在暂停中登记任务");
             m.Move(EMoviePlayState.StartSequencePlaying);
             Harness.Advance(0);
             for (int i = 0; i < 4; i++) Harness.Advance(300);
             Check.Equal(1, A11yTolk.Spoken.Count, "恢复不重播已消费句");
+            Check.Equal(1, GameFrameTick.Count("A08 chapter"), "只恢复一个任务");
+            Pump(m, 11100, 13500);
+            var expected = CatalogCases.Lines("chapters.tsv").Select(l => l.Split('\t'))
+                .Where(x => x[1] == "10101201").Take(2).Select(x => x[8]);
+            Check.Sequence(expected, A11yTolk.Spoken.Select(x => x.Text), "按原进度续播第二句");
             m.Move(EMoviePlayState.Skipping);
             Check.Equal(0, GameFrameTick.Entries.Count, "跳过撤销固定轨道");
             for (int i = 0; i < 8; i++) Harness.Advance(300);
-            Check.Equal(1, A11yTolk.Spoken.Count, "跳过后不补播");
+            Check.Equal(2, A11yTolk.Spoken.Count, "跳过后不补播");
         });
     }
 }

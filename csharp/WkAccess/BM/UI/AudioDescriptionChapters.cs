@@ -124,7 +124,7 @@ internal static partial class AudioDescriptionHandler
 
     internal static void SequenceConfirmed(UISeqMediaPlayer page, string asset)
     {
-        if (!_running || !Enabled || _chapters == null || !FThreading.IsInGameThread() ||
+        if (!_running || !ObserveCurrent || _chapters == null || !FThreading.IsInGameThread() ||
             !GameWindow.IsForeground() || !NarrationStory.MediaActive) return;
         int id = SequenceMediaId(page);
         int parent = 0, movie = -1;
@@ -175,7 +175,9 @@ internal static partial class AudioDescriptionHandler
         GameFrameTick.Unregister(_chapterTick);
         _chapterRequest = _chapterTick = null;
         if (_chapter == null) return;
-        if (_chapter.Conditional) EndGap(_chapter);
+        // Keep an already validated gap through a pause. Caption changes still retire it.
+        if (_chapter.Conditional && (_chapter.Track == null ||
+            reason is not ("muted" or "pause" or "paused" or "world-pause"))) EndGap(_chapter);
         ClearVoice();
         if (reason == "pause") _chapter.Paused = true;
         if (HasFeedback) LogChapter(_chapter, $"event={reason} last={_chapter.Previous}");
@@ -199,7 +201,7 @@ internal static partial class AudioDescriptionHandler
 
     internal static void ChapterPauseChanged(bool paused)
     {
-        if (_chapter == null) return;
+        if (_chapter == null) { if (!paused) ResumeOpening(); return; }
         if (paused) SuspendChapter("world-pause");
         else QueueChapter("world-resume");
     }
@@ -307,7 +309,7 @@ internal static partial class AudioDescriptionHandler
     {
         if (_chapter is not Chapter c) return;
         if (reason == "resume") c.Paused = false;
-        if (c.Paused || c.Hidden || c.Covered || _chapterRequest != null) return;
+        if (!Enabled || c.Paused || c.Hidden || c.Covered || _chapterRequest != null) return;
         // 固定轨道在没有观察者时不另加一次性任务；有 FeedbackLine 时允许发出
         // begin/seek/stop 等真实事件。条件缺口本身始终依赖 caption/gap 事件。
         if (!c.Conditional && !HasFeedback &&
@@ -503,7 +505,7 @@ internal static partial class AudioDescriptionHandler
             {
                 c.Track = _edges?.Begin(c.Id, c.Asset!, length, ms);
             }
-            else if (c.Conditional && reason!=null)
+            else if (c.Conditional && c.Track == null && reason != null)
             {
                 if (c.Widget==null || !c.Widget.TryGetTarget(out var widget) ||
                     widget.GetOwnerPage() is not GSUIPage owner || !Visible(owner)) return;

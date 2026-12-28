@@ -108,6 +108,7 @@ bink	5099	/Movies/ChapterEnd/chapterend_50.bk2	434017	406240	406580	1039	479d5a2
 bink	5099	/Movies/ChapterEnd/chapterend_50.bk2	434017	410368	410659	2999	94706ce496d21b4672c43bb37d936cc780b7f12cdbb0f312ac49ed6e1dd0700e	牛魔王托着悟空，悟空嘴角带血。
 bink	5099	/Movies/ChapterEnd/chapterend_50.bk2	434017	414858	415049	2329	561a3c2522e8b8ec6194bebfac895ca5b5f16e5f756fdd7963c2214c8d9c3be5	牛魔王仰头，金光迸开。
 bink	5099	/Movies/ChapterEnd/chapterend_50.bk2	434017	426018	426438	2049	5062f209c5fc8760b5f0ad8ebe4e9b65088fc3e9d03c03369953c9e497425067	第五回，日落红尘。
+bink	6099	/Movies/ChapterEnd/chapterend_60.bk2	261417	720	1240	2949	54ce22c93eb4f8ee15d579146a2a0c3978b16acd9c26ff764ba1aca87829bbda	天命人双眼猛地睁开，白光一闪。
 bink	6099	/Movies/ChapterEnd/chapterend_60.bk2	261417	5150	5570	3146	58c07bcfe521f784ea0626acc2c7e3938a3d6208c31b2d7fba4c66c7edf6e508	金光划破黑云，露出一排排长枪。
 bink	6099	/Movies/ChapterEnd/chapterend_60.bk2	261417	60900	61320	1559	a3d620e5b075380dd56d7c3f4045a79352f9bff118f9cc2703c563250c5580e9	浪花化作云团。
 bink	6099	/Movies/ChapterEnd/chapterend_60.bk2	261417	81050	81470	1289	a67b840724b5fa76689d4e51c822117c1ccc0d6ea5be936866a160a2a00c5896	孩子关在笼里。
@@ -147,3 +148,6 @@ bink	4002	/Movies/Seq/LS_psd_cpt040_seq020.bk2	94683	38550	38900	1539	547ca2ff93
 bink	9001	/Movies/Seq/LS_psd_pv03.bk2	272067	100160	100500	746	96c431c67e5e71fd7e10537b8ba2be47235c8ca19fda2d8c11a23762ef54c0da	金蜘蛛。
 bink	9001	/Movies/Seq/LS_psd_pv03.bk2	272067	190570	190910	1299	d9a41b38a647f4a1cc3492db9a509def0f423343727e9c761f52c4fc1aa37ee2	蓝衣女子转身。
 bink	9001	/Movies/Seq/LS_psd_pv03.bk2	272067	257230	257580	1426	5fbfb0fddd3d716b77487873471df6443ad9ae96eba57537f135c1c920a6a9a6	红裙上缀着花纹。
+start	10210075	/Game/00Main/Maps/HFS01_OldGYCY_YKX/Sequence/LS_hfs_ykxgycy_enter.LS_hfs_ykxgycy_enter	12983	3440	3890	3076	6ea27b63930a46e119f3f886a16b7850ed7398ccbc737041a23cc8f99a914b33	旧观音禅院，枯树间，山门敞开。
+start	10210075	/Game/00Main/Maps/HFS01_OldGYCY_YKX/Sequence/LS_hfs_ykxgycy_enter.LS_hfs_ykxgycy_enter	12983	9390	9840	2369	07e3b507c8a78093ea5db1e518141007b776dd9cef7cd93a84cae41f4ea8742b	小猴握着棍，站在石阶下。
+start	61104202	/Game/00Main/Maps/End_A02/Sequence/InGameCinematic/LS_enda_cpt040_seq020_B.LS_enda_cpt040_seq020_B	284483	13750	14250	1546	757067d9edc21b5581db1e1e15e90dc4b34c44e555ca7907ede09b6173f37fb0	天命人缓缓抬头。

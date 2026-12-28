@@ -10,7 +10,7 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\tools\NarrationCheck\f
 
 ## 链接的是哪些真实生产文件
 
-工程 `NarrationCheck.csproj` 直接编译主副本的 `A11y\ResidentAudio.cs`、`StorySounds.cs`、`NarrationAudio.cs`、`NarrationClock.cs`、`NarrationLog.cs`、`DescriptionBank.cs`、`ChapterDescriptions.cs`、`ChapterGaps.cs`，以及 `BM\UI\NarrationStory.cs`、`AudioDescriptionDialogue.cs`、`AudioDescriptionHandler.cs`、`AudioDescriptionChapters.cs`、`A11yMod\NarrationSettings.cs`。子资源用真实 `BM\Locale\SubtitleStrings.resx`、`assets\wkad-zh-Hans` 的四张正式表、旧试听对照表及 659 份 WAV、`tools\audio_description` 三表。没有另写一套口述算法；`--pack` 始终指向真实素材目录。
+工程 `NarrationCheck.csproj` 直接编译主副本的 `A11y\ResidentAudio.cs`、`StorySounds.cs`、`NarrationAudio.cs`、`NarrationClock.cs`、`NarrationLog.cs`、`DescriptionBank.cs`、`ChapterDescriptions.cs`、`ChapterGaps.cs`，以及 `BM\UI\NarrationStory.cs`、`AudioDescriptionDialogue.cs`、`AudioDescriptionHandler.cs`、`AudioDescriptionChapters.cs`、`A11yMod\NarrationSettings.cs`。子资源用真实 `BM\Locale\SubtitleStrings.resx`、`assets\wkad-zh-Hans` 的四张正式表、旧试听对照表及 663 份 WAV、`tools\audio_description` 三表。没有另写一套口述算法；`--pack` 始终指向真实素材目录。
 
 仅替换外部边界：
 
@@ -25,9 +25,9 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\tools\NarrationCheck\f
 
 | 组 | 数量 | 重点 |
 |---|---:|---|
-| A01–A09 | 9 | 批准索引与五表正文76/148/307/128/预览1逐行；序章76行/7片段；章节固定148行；条件缺口128行；端点307行；659份唯一WAV文件名=SHA256、四表引用双向一致；PCM16/单声道/24kHz、逐条时长、逐一解码并做响度处理后的完整双声道输出（非静音、有限、峰值≤0.92）；打包不含试听索引，保留序章共用录音 |
-| B01–B11 | 11 | 非剧情零任务、共享输出静音；序章830/4380ms真实时钟；旁白关闭走现有读屏、旁白开启走共享混音；对白忙避让；对白/字幕开关独立；暂停不误播/不补播；跳过；总开关关闭；卸载/释放/重入；设备真正保真输出 |
-| C01–C10 | 10 | 真实章节 start、条件缺口三段、edge head、暂停恢复丢弃、变速歧义跳过、第二回310/335/302/330ms非等间隔帧实际回放、Bink帧/媒体时钟确认、章节本地录音输出、暂停/跳过撤销 |
+| A01–A09 | 9 | 批准索引与五表正文76/152/307/128/预览1逐行；序章76行/7片段；章节固定152行；条件缺口128行；端点307行；663份唯一WAV文件名=SHA256、四表引用双向一致；PCM16/单声道/24kHz、逐条时长、逐一解码并做响度处理后的完整双声道输出（非静音、有限、峰值≤0.92）；打包不含试听索引，保留序章共用录音 |
+| B01–B11 | 11 | 非剧情零任务、共享输出静音；序章830/4380ms真实时钟；旁白关闭走现有读屏、旁白开启走共享混音；对白忙避让；对白/字幕开关独立；暂停不误播/不补播；跳过；总开关反复切换后续播；卸载/释放/重入；设备真正保真输出 |
+| C01–C10 | 10 | 真实章节 start、条件缺口三段、edge head、暂停中字幕变更使旧缺口失效、变速歧义跳过、第二回310/335/302/330ms非等间隔帧实际回放、Bink帧/媒体时钟确认、章节本地录音输出、暂停/跳过撤销 |
 | D01–D11 | 11 | 本组两条F3设置顺序/名称/稳定键/默认值/文案；口述与旁白独立；浏览与切换开关无试听或额外读屏；录音↔文字切换；未安装、忽略旧试听文件、自动句篡改、自动句缺失、设备初始化失败、Stop/Dispose 抛错的隔离/重试/释放 |
 | M01–M04 | 4 | 二郎神过场第二句跳过后十秒静音、隐藏字幕及多说话人、主设备失败与断线、声部切换与清理 |
 | E01–E03 | 3 | `FeedbackLine` 无订阅者时不拼文本、不写普通日志；订阅时正文为原导出格式允许的单行（≤1024 byte，不含时间戳/换行）；异常订阅者不影响口述 |

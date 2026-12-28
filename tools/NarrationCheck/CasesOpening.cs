@@ -316,7 +316,7 @@ internal static class OpeningCases
             Check.True(!NarrationAudio.IsPlaying, "旧回调不能复活声部");
         });
 
-        Program.Case("B10", "关闭画面口述立即撤销当前任务/声部，重新开启不复活旧片段或补响", () =>
+        Program.Case("B10", "关闭画面口述立即撤销当前任务/声部，反复开启后续播当前片段且不补响", () =>
         {
             AudioDescriptionHandler.SetNarrationEnabled(false);
             Harness.Apply();
@@ -329,10 +329,26 @@ internal static class OpeningCases
             Check.Equal(0, GameFrameTick.Entries.Count, "关闭撤销任务");
             Harness.Advance(5000); TickTo(m, 5.0);
             Check.Equal(1, A11yTolk.Spoken.Count, "关闭期间无新播");
+            A11yTolk.Suppressed = true;
+            for (int i = 0; i < 10; i++)
+            {
+                AudioDescriptionHandler.SetEnabled(false);
+                AudioDescriptionHandler.SetEnabled(true);
+            }
+            Check.Equal(0, GameFrameTick.Entries.Count, "设置静音期间不调度");
+            A11yTolk.Suppressed = false;
+            AudioDescriptionHandler.ResumeDescription();
+            AudioDescriptionHandler.ResumeDescription();
+            Harness.Advance(0);
+            Check.Equal(1, A11yTolk.Spoken.Count, "跳过关闭期间错过的第二句");
+            Check.Equal(1, GameFrameTick.Count("A08 prologue"), "仅恢复一个任务");
+            TickTo(m, 8.3);
+            Check.Equal(2, A11yTolk.Spoken.Count, "续播第三句");
+            AudioDescriptionHandler.SetEnabled(false);
+            AudioDescriptionHandler.Closed(m.SequenceId, m.MovieId);
             AudioDescriptionHandler.SetEnabled(true);
-            Harness.Advance(5000); TickTo(m, 8.8);
-            Check.Equal(1, A11yTolk.Spoken.Count, "重新开启不补旧片段");
-            Check.Equal(0, GameFrameTick.Entries.Count, "旧片段仍无任务");
+            Harness.Advance(0);
+            Check.Equal(0, GameFrameTick.Entries.Count, "关闭期间已结束的片段不能复活");
         });
 
         Program.Case("B11", "卸载释放听感设备、全部任务和状态；旧时钟推进/旧回调无输出，可重新装载", () =>
