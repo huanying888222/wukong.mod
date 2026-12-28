@@ -78,7 +78,7 @@ internal static class CatalogCases
         {
             var approved = File.ReadAllLines(Path.Combine(HarnessRoot, "tools", "audio_description", "approved_edition.tsv"), Encoding.UTF8)
                 .Select(l => l.Split('\t')).ToDictionary(c => c[0], c => (Count: int.Parse(c[1]), Hash: c[2]));
-            var expected = new Dictionary<string, int> { ["prologue-trial.tsv"] = 76, ["chapters.tsv"] = 148,
+            var expected = new Dictionary<string, int> { ["prologue-trial.tsv"] = 76, ["chapters.tsv"] = 152,
                 ["chapter-edges.tsv"] = 307, ["chapter-gaps.tsv"] = 128, ["preview.tsv"] = 1 };
             Check.Equal(6, approved.Count, "批准索引总行");
             foreach (var pair in expected)
@@ -90,9 +90,9 @@ internal static class CatalogCases
                 Check.Equal(pair.Value, File.ReadAllLines(file, Encoding.UTF8).Length - 1, pair.Key + " 实际正文行数");
                 Check.Equal(a.Hash, Hex(SHA256.HashData(raw)), pair.Key + " 批准SHA256");
             }
-            Check.Equal(659, approved["wwise-events.tsv"].Count, "Wwise索引声明的事件数；仅保留批准表，不附事件文件");
+            Check.Equal(663, approved["wwise-events.tsv"].Count, "Wwise索引声明的事件数；仅保留批准表，不附事件文件");
             Check.True(!File.Exists(Path.Combine(Program.Pack, "wwise-events.tsv")), "本项只交付本地WAV，无wwise-events.tsv");
-            Check.Sequence(new[] { 76, 148, 307, 128, 1 }, new[] { "prologue-trial.tsv", "chapters.tsv", "chapter-edges.tsv", "chapter-gaps.tsv", "preview.tsv" }.Select(n => expected[n]), "五表正文合计660引用");
+            Check.Sequence(new[] { 76, 152, 307, 128, 1 }, new[] { "prologue-trial.tsv", "chapters.tsv", "chapter-edges.tsv", "chapter-gaps.tsv", "preview.tsv" }.Select(n => expected[n]), "五表正文合计664引用");
         });
 
         Program.Case("A02", "安装目录不含试听索引，序章共用录音仍在", () =>
@@ -134,12 +134,12 @@ internal static class CatalogCases
             Check.Equal(76, seen.Values.Sum(), "实际逐行核对序章数");
         });
 
-        Program.Case("A04", "章节固定表148行逐行被正式读表器识别", () =>
+        Program.Case("A04", "章节固定表152行逐行被正式读表器识别", () =>
         {
             var chapters = ChapterDescriptions.Load(Program.Pack, out var gaps, out var edges, (source, ex) => throw new CheckFailed(source + ": " + ex.Message));
             Check.True(chapters.Available && gaps?.Available == true && edges?.Available == true, "章节与两套边界表可用");
             var rows = Lines("chapters.tsv").Select(l => l.Split('\t')).ToList();
-            Check.Sequence(new[] { 13, 135 }, new[] { rows.Count(r => r[0] == "start"), rows.Count(r => r[0] == "bink") }, "固定表start/bink数");
+            Check.Sequence(new[] { 16, 136 }, new[] { rows.Count(r => r[0] == "start"), rows.Count(r => r[0] == "bink") }, "固定表start/bink数");
             int count = 0;
             foreach (var group in rows.GroupBy(r => (Kind: r[0], Id: int.Parse(r[1]), Asset: r[2], Length: int.Parse(r[3]))))
             {
@@ -160,7 +160,7 @@ internal static class CatalogCases
                     count++;
                 }
             }
-            Check.Equal(148, count, "逐行固定表被正式读表后保留数（影片映射还可扩充实际回放行）");
+            Check.Equal(152, count, "逐行固定表被正式读表后保留数（影片映射还可扩充实际回放行）");
             Check.True(chapters.Match("start", 10101201, "not-an-asset", 97150) == null, "错资产不借ID命中");
             Check.True(chapters.Match("start", 10101201, rows[0][2], 97149) == null, "错长度不错误命中");
         });
@@ -216,23 +216,23 @@ internal static class CatalogCases
             Check.True(edges.Begin(int.MaxValue, "/Game/X.X", 1, 0) == null, "未知片段不产生头段");
         });
 
-        Program.Case("A07", "659个唯一WAV文件名等于内容SHA256且四表无一遗漏", () =>
+        Program.Case("A07", "663个唯一WAV文件名等于内容SHA256且四表无一遗漏", () =>
         {
             EnsureAudit();
-            Check.Equal(659, Cached.Facts.Count, "WAV唯一文件数");
-            Check.Equal(659, Cached.Facts.Select(f => f.Hash).Distinct().Count(), "WAV名去重");
+            Check.Equal(663, Cached.Facts.Count, "WAV唯一文件数");
+            Check.Equal(663, Cached.Facts.Select(f => f.Hash).Distinct().Count(), "WAV名去重");
             Check.True(Cached.Facts.All(f => f.HashNamed), "每个文件名=真实SHA256");
             var refs = new HashSet<string>(StringComparer.Ordinal);
             foreach (var r in Lines("prologue-trial.tsv")) refs.Add(r.Split('\t')[2]);
             foreach (var r in Lines("chapters.tsv")) refs.Add(r.Split('\t')[7]);
             foreach (var r in Lines("chapter-gaps.tsv")) refs.Add(r.Split('\t')[7]);
             foreach (var r in Lines("chapter-edges.tsv")) refs.Add(r.Split('\t')[7]);
-            Check.Equal(659, refs.Count, "正文的唯一录音引用数");
-            Check.True(refs.SetEquals(Cached.Facts.Select(f => f.Hash)), "引用集合与659文件集合双向一致");
-            Check.Equal(659, Lines("prologue-trial.tsv").Length + Lines("chapters.tsv").Length + Lines("chapter-gaps.tsv").Length + Lines("chapter-edges.tsv").Length, "正文总引用行");
+            Check.Equal(663, refs.Count, "正文的唯一录音引用数");
+            Check.True(refs.SetEquals(Cached.Facts.Select(f => f.Hash)), "引用集合与663文件集合双向一致");
+            Check.Equal(663, Lines("prologue-trial.tsv").Length + Lines("chapters.tsv").Length + Lines("chapter-gaps.tsv").Length + Lines("chapter-edges.tsv").Length, "正文总引用行");
         });
 
-        Program.Case("A08", "659份录音PCM16单声道24kHz、文件名哈希校验及表内时长逐一吻合", () =>
+        Program.Case("A08", "663份录音PCM16单声道24kHz、文件名哈希校验及表内时长逐一吻合", () =>
         {
             EnsureAudit();
             Check.True(Cached.Facts.All(f => f.ReadOk), "全部可经生产DescriptionBank.ReadAudio解码：坏=" + string.Join(",", Cached.Facts.Where(f => !f.ReadOk).Select(f => f.Hash + ":" + f.Error).Take(4)));
@@ -250,7 +250,7 @@ internal static class CatalogCases
             }
         });
 
-        Program.Case("A09", "659份录音逐一做协作版响度处理后仍为有限非静音完整双声道输出", () =>
+        Program.Case("A09", "663份录音逐一做协作版响度处理后仍为有限非静音完整双声道输出", () =>
         {
             EnsureAudit();
             Check.True(Cached.Facts.All(f => f.ReadOk && f.OutputOk), "输出坏=" + string.Join(",", Cached.Facts.Where(f => !f.OutputOk).Select(f => $"{f.Hash}:ok={f.ReadOk},frames={f.OutputFrames},peak={f.Peak},finite={f.Finite},nonzero={f.NonZero},err={f.Error}").Take(4)));

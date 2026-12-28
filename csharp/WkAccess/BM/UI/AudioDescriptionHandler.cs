@@ -93,8 +93,33 @@ internal static partial class AudioDescriptionHandler
 
     internal static void SetEnabled(bool value)
     {
+        if (Enabled == value) return;
         Enabled = value;
-        if (!value) Reset();
+        if (value) { ResumeDescription(); return; }
+
+        // Muting cancels delivery but keeps the owner, cursor and played set.
+        GameFrameTick.Unregister(_chapterRequest);
+        GameFrameTick.Unregister(_chapterTick);
+        _chapterRequest = _chapterTick = null;
+        StopOpening();
+        Cancel();
+    }
+
+    // Keep listening for native end, skip and caption events while muted.
+    private static bool ObserveCurrent => Enabled || _chapter != null || _shot != null;
+
+    internal static void ResumeDescription()
+    {
+        if (!_running || !Enabled || A11yTolk.Suppressed) return;
+        if (_chapter != null) QueueChapter("description-on");
+        else ResumeOpening();
+    }
+
+    private static void ResumeOpening()
+    {
+        if (!_running || !Enabled || _shot?.Part == null || _openingTick != null ||
+            _shot.WaitingForGame || _shot.WaitingForFade || _shot.AfterSkip || A11yTolk.Suppressed) return;
+        Schedule("start"); // "visible" would reset the original time reference.
     }
 
     internal static void SetNarrationEnabled(bool value)
@@ -190,7 +215,7 @@ internal static partial class AudioDescriptionHandler
     // NarrationStory has already confirmed playback. Never use an ID alone as a trigger.
     internal static void ChapterConfirmed(UIChapterMovie page, string? asset = null)
     {
-        if (!_running || !Enabled || _chapters?.Available != true) return;
+        if (!_running || !ObserveCurrent || _chapters?.Available != true) return;
         try
         {
             if (!FThreading.IsInGameThread() || !GameWindow.IsForeground()) return;
@@ -279,7 +304,7 @@ internal static partial class AudioDescriptionHandler
 
     private static void Transition(MovieInstance.MovieStateBase __instance, MovieInstance __0, EMoviePlayState __1)
     {
-        if (!_running || !Enabled) return;
+        if (!_running || !ObserveCurrent) return;
         try
         {
             if (!FThreading.IsInGameThread() || __0 == null || __0.IsDestroyed || !__0.IsInState(__1)) return;
@@ -317,7 +342,7 @@ internal static partial class AudioDescriptionHandler
                 return;
             }
             // A resume re-enters the previous state without starting a new shot.
-            if (__instance.StateTag == EMoviePlayState.Paused) return;
+            if (__instance.StateTag == EMoviePlayState.Paused) { ResumeOpening(); return; }
             if (__instance.StateTag == EMoviePlayState.Skipping)
             {
                 if (same && _shot!.AfterSkip) ResumeClosing(_shot);
@@ -380,7 +405,7 @@ internal static partial class AudioDescriptionHandler
 
     internal static void Caption(VISubfixItem item, bool showing)
     {
-        if (!_running || !Enabled) return;
+        if (!_running || !ObserveCurrent) return;
         _captions.RemoveAll(w => !w.Item.TryGetTarget(out _));
         int index = _captions.FindIndex(w => w.Item.TryGetTarget(out var current) && ReferenceEquals(current, item));
         Shot? origin = index >= 0 ? _captions[index].Shot : null;
@@ -428,7 +453,7 @@ internal static partial class AudioDescriptionHandler
     private static void Schedule(string kind, WeakReference<GSUIPage>? owner = null)
     {
         var shot = _shot;
-        if (shot == null || _pending != null) return;
+        if (!Enabled || shot == null || _pending != null) return;
         int epoch = _generation;
         GameFrameTick.Entry? entry = null;
         entry = GameFrameTick.Register("AudioDescription", 1, () =>

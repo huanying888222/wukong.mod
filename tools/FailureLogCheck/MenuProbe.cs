@@ -13,7 +13,7 @@ internal static partial class MenuProbe
     }
 
     static void StopSoundPreview() { }
-    static class AudioDescriptionHandler { public static void StopPreview() { } }
+    static class AudioDescriptionHandler { public static void StopPreview() { } public static void ResumeDescription() { } }
     static bool _open;
     static readonly List<object> _groupTrail = new();
     static readonly List<int> _trailIndex = new();

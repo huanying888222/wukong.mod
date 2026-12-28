@@ -37,7 +37,7 @@ internal static partial class AudioDescriptionHandler
     {
         try
         {
-            if (!_running || !Enabled || !FThreading.IsInGameThread() ||
+            if (!_running || !ObserveCurrent || !FThreading.IsInGameThread() ||
                 (_shot == null && _chapter == null) || ___CurSubtitleReqID == 0 || ___CurSubtitleReqID == __state ||
                 __2 != ___CurSubtitle_BindPlayingID) return;
             RemoveSpeaker(__instance);

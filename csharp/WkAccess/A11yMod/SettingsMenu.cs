@@ -162,6 +162,7 @@ public static class SettingsMenu
         _trailIndex.Clear();
         Speak("设置菜单关闭");
         A11yTolk.Suppressed = false;
+        AudioDescriptionHandler.ResumeDescription();
         A11yLog.Info("[SettingsMenu] 关闭（静音闸 OFF）");
     }
 
@@ -186,6 +187,7 @@ public static class SettingsMenu
         _groupTrail.Clear();
         _trailIndex.Clear();
         A11yTolk.Suppressed = false;
+        AudioDescriptionHandler.ResumeDescription();
         A11yLog.Info("[SettingsMenu] 静默让位（静音闸 OFF）");
     }
 

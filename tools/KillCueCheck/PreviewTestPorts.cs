@@ -1,6 +1,6 @@
 namespace WkAccess.BM.UI
 {
-    internal static class AudioDescriptionHandler { internal static void StopPreview() { } }
+    internal static class AudioDescriptionHandler { internal static void StopPreview() { } public static void ResumeDescription() { } }
 }
 namespace WkAccess.A11yMod
 {
