@@ -89,7 +89,7 @@ public static class MapBoundsProvider
     ///
     /// 新判定（只用 mod 已有数据，不碰游戏内部接口）：
     ///   ① 实时目标（世界里有活实体）→ 一定同图，直接放行；
-    ///   ② 目标名能在游戏原生土地庙表查到 → 比 MapID（FUStRebirthPointDesc.MapID，权威）；
+    ///   ② 土地庙按完整站名归图，未登记时再查唯一的原生条目，避免短名串图；
     ///   ③ 目标名在 areas.json 里有登记 → 比它登记的那张图（按点名找，不按坐标范围）；
     ///   ④ 以上都判不出 → 退回老边界框逻辑（保持原行为，不乱放行）。
     /// 为什么不能按坐标范围判：火焰山(50) 与碧水洞(70) 的坐标范围大面积重叠（碧水洞-水火道
@@ -155,7 +155,7 @@ public static class MapBoundsProvider
 
     static bool IsKnownMap(int mapId) => mapId > 0 && AreasData.ChapterFromMapId(mapId) > 0;
 
-    /// <summary>目标属于哪张图：原生土地庙表 MapID → areas.json 登记归属 → -1（判不出）。</summary>
+    /// <summary>目标属于哪张图：土地庙全名或唯一原生条目 → areas.json 其他登记点 → -1（判不出）。</summary>
     static int TargetMapId(FVector pos, string? stationName, int curMapId)
     {
         if (string.IsNullOrEmpty(stationName)) return -1;

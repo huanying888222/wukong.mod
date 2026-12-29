@@ -106,7 +106,6 @@ public sealed class WkAccess : ICSharpMod
         // AD659-04 第40项：先按设置贴回的明确选择校验既有额度，再把本次生命周期交给口述反馈桥。
         NarrationFeedback.Start(Path.Combine(AppDomain.CurrentDomain.BaseDirectory ?? ".", Common.ModDir, BuildInfo.ModName));
         NarrationFeedbackBridge.Start();
-        StatusOnset.Start(() => new StatusOnsetPolicy());          // 第43/45项：四灾/特殊状态只订游戏通知；世界晚到时由 SceneMonitor.TryInit 对账
 #if !WKA_STABLE
         InvisibleMonitor.TryInit();   // 无限隐身轮询兜底（开关在 F3 设置菜单 → 战斗辅助，2026-08-16）
                                       // 正式版 v1.0.0 起不编译（整份 InvisibleMonitor.cs 进同一道闸）
@@ -159,12 +158,11 @@ public sealed class WkAccess : ICSharpMod
         TalentOverviewSpeaker.SetAlive();    // 灵光点修正任务存活标志（热重载复位，2026-08-11）
         // AD659-42：先接策略订阅，再启动事实观察；只订成功事件，不建计时器/线程。
         global::WkAccess.A11yMod.Features.Control.StanceSwitchSpeech.Start();
-        PlayerStanceFacts.Start();
         XInputPoller.Start();
         MouseHoldKeys.Start();   // 键盘 J/K = 鼠标左/右键按住松开（2026-10-03 用户键位表）
         CameraTurnKeys.Start();  // 方向键 = 转镜头（只在游戏内战斗主界面生效，2026-10-04 用户需求）
         KeyboardPoller.Start();  // 键盘所有"按一下"类键位（2026-10-10 §四.7·7.1 起订游戏按键事件，不再轮询，2026-10-06 用户要求）
-        RightSideKeys.Start();   // 右Shift/右Ctrl = 左Shift/左Ctrl（2026-12-14：照 J/K 那套订事件注入，零轮询）
+        RightSideKeys.Start();   // 注册模拟左 Shift 和左 Ctrl，按玩家绑定触发
 
         // 剧情导航数据（story.json 剧情表；进度记录已按用户要求移除，2026-08-10）
         StoryData.TryLoad();
@@ -310,7 +308,6 @@ public sealed class WkAccess : ICSharpMod
         EquipChangeAnnouncer.OnAnnounce -= equipChangeAnnounce;
         EquipChangeAnnouncer.OnAnnounce += equipChangeAnnounce;
         _onEquipChangeAnnounce = equipChangeAnnounce;
-        EquipChangeAnnouncer.Start();
         var farmAnnounce = _onFarmAnnounce;
         if (farmAnnounce != null) FarmAnnouncer.OnAnnounce -= farmAnnounce;
         farmAnnounce ??= (text) => A11yTolk.Speak(text, true);
@@ -361,7 +358,14 @@ public sealed class WkAccess : ICSharpMod
         _harmony.PatchAll();
         // 必须在热重载清理之后挂位置回调，先接好雷达再接收原生锁定初值。
         EnemyRadar.Start(modDir, _harmony);
-        NativeLockObserver.Start(new global::WkAccess.A11yMod.Features.Control.LockHealthPolicy()); // AD659-48/49：原生锁敌名字与当前敌人血量；只订事件，无轮询
+        // 只登记启动动作。由本轮读档的三个条件共同放行，切图时退订。
+        SceneMonitor.SetPlayerStartup(() =>
+        {
+            StatusOnset.Start(() => new StatusOnsetPolicy());
+            PlayerStanceFacts.Start();
+            EquipChangeAnnouncer.Start();
+            NativeLockObserver.Start(new global::WkAccess.A11yMod.Features.Control.LockHealthPolicy());
+        });
         // 棍式切换闸门（左/上/右 十字键的切棍式）：2026-09-20 首版按用户要求**整体删除**，
         // 2026-10-04 照筋斗云闸门重做了一版（非战斗连按三下才切），**同日按用户要求再撤掉**——
         // 实机反馈：闸门按住了棍式，却把"非战斗双击问传送"的手感改坏了（询问被压后 0.4 秒、

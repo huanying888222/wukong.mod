@@ -48,6 +48,7 @@ namespace WkAccess.BM
 {
     public static class GameState
     {
+        public static bool IsInGame => true;
         public static bool IsPageOpen(int id) => true;
         public static string CurrentMapName { get; set; } = "";
     }

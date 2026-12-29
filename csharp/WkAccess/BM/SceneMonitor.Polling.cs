@@ -34,7 +34,6 @@ public static partial class SceneMonitor
     static readonly RetryGate _gateKeyboard = new();
     static readonly RetryGate _gateMouse = new();
     static readonly RetryGate _gateXInput = new();
-    static readonly RetryGate _gateRightKeys = new();   // 右侧键（右Shift/右Ctrl）的按键事件订阅（2026-12-14，独立一条闸）
 
     /// <summary>一个"订阅重试闸"：到点才允许再试一次；订上了就永久停表。</summary>
     sealed class RetryGate
@@ -82,20 +81,24 @@ public static partial class SceneMonitor
     /// 唯一还会去对账的时机（2026-10-12 §0.3）。</summary>
     internal static void ResetSubscribeGates()
     {
+        ResetGameplayGates();
         _gateMonitor.Reset();
-        _gateBattleDamage.Reset();
-        _gateAttackAlert.Reset();
         _gateCg.Reset();
-        _gateDefeat.Reset();
-        _gateDefeatBanner.Reset();
         _gateChapterCard.Reset();
         _gateTipsSpeaker.Reset();
         _gateLoadingAnnouncer.Reset();
-        _gateSoundHint.Reset();
         _gateKeyboard.Reset();
         _gateMouse.Reset();
         _gateXInput.Reset();
-        _gateRightKeys.Reset();
+    }
+
+    static void ResetGameplayGates()
+    {
+        _gateBattleDamage.Reset();
+        _gateAttackAlert.Reset();
+        _gateDefeat.Reset();
+        _gateDefeatBanner.Reset();
+        _gateSoundHint.Reset();
     }
 
     // 单位事件未接管时继续补扫。仅全局起手/受击未接好时，沿用原退避表重试。
@@ -108,10 +111,102 @@ public static partial class SceneMonitor
         }
     }
 
+    static void PollGameplay(UObject? world, long gateNowMs)
+    {
+        if (!GameState.IsInGame) return;
+        // 原生坐标库收集（2026-08-13）：2 秒节流枚举当前场景土地庙坐标入库
+        // 血条事件已接管时，进图/血条回调和低频兜底表负责收集，不再蹭总心跳。
+        if (!RebirthPointLibrary.EventDriven) RebirthPointLibrary.PollCollect();
+
+        // 敌人名字表（CardDesc 等）独立尝试加载，内部防重
+        try
+        {
+            EnemyTracker.EnsureNameTables();
+        }
+        catch (Exception ex)
+        {
+            A11yLog.Warning($"[SceneMonitor] EnemyTracker 初始化失败: {ex.Message}");
+        }
+
+        // ── 订阅重试闸（2026-10-12 性能改造 §0.3）──────────────────────────────
+        // 这几路的 TryInit 原来每 2 秒无条件再订一次、再做一次引用比对（对象根本没换）。
+        // 现在：① 还没订上 → 按 1/2/4/8/16/30 秒退避重试（覆盖"mod 比世界先起来"那一段）；
+        // ② 订上了 → 停表，只在"换图/新世界"那几拍被 ResetSubscribeGates() 放行一次做对账
+        // （TryInit 内部本来就是"引用换了才重订"）。
+        // ⚠ 失败路径上还干着真活的（CombatGate / AttackAlertMonitor 的全场扫描那一类）**不套退避**，
+        // 仍旧 2 秒一次——退避只用在"失败=只是没订上"的地方，绝不把兜底路径的节拍拉长。
+        // 与 StartFallbackTimer 的 gateMs 同一时间基准（进程内单调毫秒）；攻击预警仍用自己的 NowMs。
+
+
+        // 战斗伤害事件监听（BBC 事件）独立尝试初始化，内部防重
+        // （另有一笔真活：无敌/锁血锁蓝开着时它每拍要按当前 pawn 维护属性钩子，那一档照旧 2 秒直调）
+        if (BattleDamageMonitor.LockVitalsEnabled)
+        {
+            try
+            {
+                if (world != null) BattleDamageMonitor.TryInit(world);
+            }
+            catch (Exception ex)
+            {
+                A11yLog.Warning($"[SceneMonitor] BattleDamageMonitor 初始化失败: {ex.Message}");
+            }
+        }
+        else
+        {
+            TrySubscribe(_gateBattleDamage, gateNowMs, world, "BattleDamageMonitor 初始化失败",
+                BattleDamageMonitor.TryInit, () => BattleDamageMonitor.Subscribed);
+        }
+
+        // 攻击预警信号探针（Phase 0：全局起手/命中 + 单位级预警事件订阅，纯日志）
+        // 2026-10-12 性能改造 §1.2：它自己的 TryInit 里混着"全场枚举找新怪"那笔真活，
+        // 所以退避闸只在"事件已订上（EventDriven）"时才停表；没订上照旧 2 秒一次。
+        if (!AttackAlertMonitor.FullySubscribed)
+        {
+            try
+            {
+                PollAttackAlert(world, AttackAlertMonitor.NowMs);
+            }
+            catch (Exception ex)
+            {
+                A11yLog.Warning($"[SceneMonitor] AttackAlertMonitor 初始化失败: {ex.Message}");
+            }
+        }
+
+        // 战斗状态轮询（2026-08-21；2026-10-07 起**不再挡任何按键**，只维护"现在算不算一场战斗"）：
+        // 内部 1 秒节流，结果供筋斗云闸门（CloudMoveGate）、进/出战斗日志、
+        // 战斗追踪（CombatTracker，它自己另有 3 秒定时器，只读 IsActive）三处用
+        // （2026-10-08 前还有 NavMenu 那条锁怪雷达，雷达当天撤掉，需求改由战斗追踪承担）
+        if (!CombatGate.EventDriven) CombatGate.Poll();
+
+        // 提示音播报（2026-09-27 捞回，原本 2026-09-21）：2026-10-12 性能改造 §3.5 起
+        // 经验绑定改由登录/读档/换人三条通知维护；这里订那三条通知（订上就停表、没订上退避），
+        // Tick() 保留为兜底（它内部自己判 EventDriven，订上后第一句就早退）
+        TrySubscribe(_gateSoundHint, gateNowMs, world, "SoundHintSpeaker 订阅失败",
+            SoundHintSpeaker.TryInit, () => SoundHintSpeaker.EventDriven);
+        if (!SoundHintSpeaker.EventDriven) SoundHintSpeaker.Tick();
+
+        // 击败播报（2026-09-04 事件驱动）：订阅原生被击杀事件；§0.3 起订上就不再每 2 秒重试
+        TrySubscribe(_gateDefeat, gateNowMs, world, "DefeatSpeaker 异常",
+            DefeatSpeaker.TryInit, () => DefeatSpeaker.Subscribed);
+
+        // 击败横幅（2026-10-13，计划《击败横幅-原生接入-实施计划-20261013》Step 1）：
+        // 另订游戏原生 Evt_DefeatedStateChange（横幅真正的上游，载荷 DefeatedId = 横幅查表钥匙）。
+        // 独立一条闸，与上面 _gateDefeat（Evt_BGW_BeKilled 那条）互不影响；当前只记日志不出声。
+        TrySubscribe(_gateDefeatBanner, gateNowMs, world, "DefeatBannerSpeaker 异常",
+            DefeatBannerSpeaker.TryInit, () => DefeatBannerSpeaker.Subscribed);
+    }
+
+    // 标题和加载时只有未完成的界面、输入和场景通知接线需要世界上下文。
+    static bool NeedsContext(long now) => GameState.IsInGame || _gateMonitor.Due(now) ||
+        _gateKeyboard.Due(now) || _gateMouse.Due(now) || _gateXInput.Due(now) ||
+        _gateCg.Due(now) || _gateChapterCard.Due(now) || _gateTipsSpeaker.Due(now) ||
+        _gateLoadingAnnouncer.Due(now);
+
     public static void StartFallbackTimer()
     {
         if (_fallbackRun != null) return;
         // 同一程序集停用后再启用时，上轮的订阅已解除，停表和失败等待都要重新开始。
+        _lastFsmCheck = DateTime.MinValue; // 同一程序集重启也要在首拍确认当前场景
         ResetSubscribeGates();
         var run = _fallbackRun = new object();
         _fallbackTimer = new Timer(_ =>
@@ -123,19 +218,14 @@ public static partial class SceneMonitor
                     if (run != _fallbackRun) return;
                     // 2026-10-12 性能改造 §0.2：这一拍只取一次 World，往下传
                     // （WkUtils.GetWorld() 内部是 GCHelper.FindRef(FGlobals.GWorld)，没有缓存）
-                    var world = WkUtils.GetWorld();
-                    // §0.3：这四路（键盘/鼠标/手柄开关键/右侧键）也改走"订上就停表、没订上退避、换图对账"
-                    // 订阅闸统一用 A11y 的 64 位单调毫秒：有符号 TickCount 在开机约 24.9 天后变负，
-                    // 负值期间，初始或重置后的 _nextMs = 0 会被判成“没到点”。转为 long 仍是负值。
                     long gateMs = MonotonicClock.Now;
+                    var world = NeedsContext(gateMs) ? WkUtils.GetWorld() : null;
                     TrySubscribe(_gateKeyboard, gateMs, world, "键盘按键事件订阅失败",
                         KeyboardPoller.TryInit, () => KeyboardPoller.Subscribed);
                     TrySubscribe(_gateMouse, gateMs, world, "鼠标按键事件订阅失败",
                         MouseHoldKeys.TryInit, () => MouseHoldKeys.Subscribed);
                     TrySubscribe(_gateXInput, gateMs, world, "手柄开关键事件订阅失败",
                         XInputPoller.TryInitKeyEvents, () => XInputPoller.Subscribed);
-                    TrySubscribe(_gateRightKeys, gateMs, world, "右侧键事件订阅失败",
-                        RightSideKeys.TryInit, () => RightSideKeys.Subscribed);
                     if (run == _fallbackRun) OnTick(1.0f, world);
                 });
             }
@@ -172,11 +262,13 @@ public static partial class SceneMonitor
     {
         // 滑块界面检测（亮度调整）：2026-10-10 性能改造删掉这里的 Poll——
         // 改由 UIInitSetting.ShowBriAnim / ShowPbSettingAnim 两个后置补丁驱动（§四.6·6.3）
-        // 页面提示检测（用户协议等固定流程页的进入播报）
-        PageHintDetector.Poll();
+        // 页面提示检测（用户协议等固定流程页的进入播报）。
+        // 已订上页面 IsShowing 后，页面自己的回调负责整条链路，2 秒心跳不再重复进入。
+        if (!PageHintDetector.EventDriven) PageHintDetector.Poll();
 
-        // 学习天赋页详情播报（进入时朗读面板内容）
-        LearnTalentAnnouncer.Poll();
+        // 学习天赋页详情播报（进入时朗读面板内容）。
+        // 事件链失效时仍保留旧兜底。
+        if (!LearnTalentAnnouncer.EventDriven) LearnTalentAnnouncer.Poll();
 
         // 弹窗引导自动朗读：2026-10-10 性能改造删掉这里的 Poll——
         // 改挂 UIGuidePopbox.UpdatePageContent 后置（正文刚写完就念，晚绑定不用再等，§四.6·6.2）
@@ -200,15 +292,16 @@ public static partial class SceneMonitor
         // 那支 200ms 表改成订 TargetRecipeItem 的 prop（CanInput/ItemId/Num），
         // "属性提升"展示改钩 VIDropSpecial.UpdateContent，见 §四.8
 
-        // 通关结算/章节奖励页朗读（2026-08-14）：⚠ 这一支 2 秒档**必须保留**——
-        // 实测该页收不到 Evt_UIActived，位置判断只能靠它（见计划 §四.3 必须保留第 6 条）
-        ChapterAwardAnnouncer.Poll();
+        // 通关结算/章节奖励页朗读：正常路径走页面构造/恢复显示钩子，
+        // 热重载补偿改为 GSG 可用时的一次性栈顶对账，不再占总心跳。
+        if (ChapterAwardAnnouncer.NeedsTopPageReconcile)
+            ChapterAwardAnnouncer.ReconcileTopPage();
 
         // Boss 挑战结算页（复战/连战，2026-10-08 用户报「连战打完停在结算页一声不吭」）
         BossRushSettlementAnnouncer.Poll();
 
-        // 性能测试结果页（页 74，2026-12-07）：热重载后页面早就开着、事件不补发，
-        // 这条腿是唯一能补念的通道。沿用本次 2 秒检查机会。
+        // 性能测试结果页（页 74，2026-12-07）：结果文字没有可靠的“内容已填完”通知，
+        // 仍需短时检查，避免开跑前占位文字和跑完后的真实数据混在一起。
         BenchMarkPage.Poll();
 
         // 根器页朗读（2026-08-15）：2026-10-10 起 Poll 已删（见上一条注释）
@@ -219,78 +312,8 @@ public static partial class SceneMonitor
         // 热重载那条腿由 ConfirmSpeaker.Stop() 复位 _eventDriven 之后照旧走这里。
         if (!ConfirmSpeaker.EventDriven) ConfirmSpeaker.Poll();
 
-        // 原生坐标库收集（2026-08-13）：2 秒节流枚举当前场景土地庙坐标入库
-        RebirthPointLibrary.PollCollect();
-
-        // 版本谢礼界面格子物品朗读：2026-10-08 五改**移除**（原来这里是 2 秒兜底 Poll，
-        // 页内还挂着 120ms 定时器）。现在改挂游戏自己的格子选中回调，见 EditionAwardPatch。
-
-        // 键盘按键事件订阅对账（2026-10-10 §四.7·7.1）：换图/新 GameInstance 后事件集换对象，
-        // 靠 TryInit 的引用比对重订；顺带在还没订上时重试（不产生任何引擎往返）
-
-        // 敌人名字表（CardDesc 等）独立尝试加载，内部防重
-        try
-        {
-            EnemyTracker.EnsureNameTables();
-        }
-        catch (Exception ex)
-        {
-            A11yLog.Warning($"[SceneMonitor] EnemyTracker 初始化失败: {ex.Message}");
-        }
-
-        // ── 订阅重试闸（2026-10-12 性能改造 §0.3）──────────────────────────────
-        // 这几路的 TryInit 原来每 2 秒无条件再订一次、再做一次引用比对（对象根本没换）。
-        // 现在：① 还没订上 → 按 1/2/4/8/16/30 秒退避重试（覆盖"mod 比世界先起来"那一段）；
-        // ② 订上了 → 停表，只在"换图/新世界"那几拍被 ResetSubscribeGates() 放行一次做对账
-        // （TryInit 内部本来就是"引用换了才重订"）。
-        // ⚠ 失败路径上还干着真活的（CombatGate / AttackAlertMonitor 的全场扫描那一类）**不套退避**，
-        // 仍旧 2 秒一次——退避只用在"失败=只是没订上"的地方，绝不把兜底路径的节拍拉长。
-        // 与 StartFallbackTimer 的 gateMs 同一时间基准（进程内单调毫秒）；攻击预警仍用自己的 NowMs。
         long gateNowMs = MonotonicClock.Now;
-
-        // 战斗伤害事件监听（BBC 事件）独立尝试初始化，内部防重
-        // （另有一笔真活：无敌/锁血锁蓝开着时它每拍要按当前 pawn 维护属性钩子，那一档照旧 2 秒直调）
-        if (BattleDamageMonitor.LockVitalsEnabled)
-        {
-            try
-            {
-                if (world != null) BattleDamageMonitor.TryInit(world);
-            }
-            catch (Exception ex)
-            {
-                A11yLog.Warning($"[SceneMonitor] BattleDamageMonitor 初始化失败: {ex.Message}");
-            }
-        }
-        else
-        {
-            TrySubscribe(_gateBattleDamage, gateNowMs, world, "BattleDamageMonitor 初始化失败",
-                BattleDamageMonitor.TryInit, () => BattleDamageMonitor.Subscribed);
-        }
-
-        // 攻击预警信号探针（Phase 0：全局起手/命中 + 单位级预警事件订阅，纯日志）
-        // 2026-10-12 性能改造 §1.2：它自己的 TryInit 里混着"全场枚举找新怪"那笔真活，
-        // 所以退避闸只在"事件已订上（EventDriven）"时才停表；没订上照旧 2 秒一次。
-        try
-        {
-            PollAttackAlert(world, AttackAlertMonitor.NowMs);
-        }
-        catch (Exception ex)
-        {
-            A11yLog.Warning($"[SceneMonitor] AttackAlertMonitor 初始化失败: {ex.Message}");
-        }
-
-        // 战斗状态轮询（2026-08-21；2026-10-07 起**不再挡任何按键**，只维护"现在算不算一场战斗"）：
-        // 内部 1 秒节流，结果供筋斗云闸门（CloudMoveGate）、进/出战斗日志、
-        // 战斗追踪（CombatTracker，它自己另有 3 秒定时器，只读 IsActive）三处用
-        // （2026-10-08 前还有 NavMenu 那条锁怪雷达，雷达当天撤掉，需求改由战斗追踪承担）
-        CombatGate.Poll();
-
-        // 提示音播报（2026-09-27 捞回，原本 2026-09-21）：2026-10-12 性能改造 §3.5 起
-        // 经验绑定改由登录/读档/换人三条通知维护；这里订那三条通知（订上就停表、没订上退避），
-        // Tick() 保留为兜底（它内部自己判 EventDriven，订上后第一句就早退）
-        TrySubscribe(_gateSoundHint, gateNowMs, world, "SoundHintSpeaker 订阅失败",
-            SoundHintSpeaker.TryInit, () => SoundHintSpeaker.EventDriven);
-        SoundHintSpeaker.Tick();
+        if (GameState.IsInGame) PollGameplay(world, gateNowMs);
 
         // 剧情 CG 状态（2026-09-18）：订阅游戏电影事件（开始/结束）；§0.3 起订上就不再每 2 秒重试
         TrySubscribe(_gateCg, gateNowMs, world, "CgSpeaker 初始化失败",
@@ -316,16 +339,6 @@ public static partial class SceneMonitor
         // 「完成」那一刻以 SceneMonitor 的 Evt_SetGamePause(LoadingScreen→恢复) 为准（比关屏早 3 秒）。
         TrySubscribe(_gateLoadingAnnouncer, gateNowMs, world, "LoadingAnnouncer 订阅失败",
             LoadingAnnouncer.TryInit, () => LoadingAnnouncer.Subscribed);
-
-        // 击败播报（2026-09-04 事件驱动）：订阅原生被击杀事件；§0.3 起订上就不再每 2 秒重试
-        TrySubscribe(_gateDefeat, gateNowMs, world, "DefeatSpeaker 异常",
-            DefeatSpeaker.TryInit, () => DefeatSpeaker.Subscribed);
-
-        // 击败横幅（2026-10-13，计划《击败横幅-原生接入-实施计划-20261013》Step 1）：
-        // 另订游戏原生 Evt_DefeatedStateChange（横幅真正的上游，载荷 DefeatedId = 横幅查表钥匙）。
-        // 独立一条闸，与上面 _gateDefeat（Evt_BGW_BeKilled 那条）互不影响；当前只记日志不出声。
-        TrySubscribe(_gateDefeatBanner, gateNowMs, world, "DefeatBannerSpeaker 异常",
-            DefeatBannerSpeaker.TryInit, () => DefeatBannerSpeaker.Subscribed);
 
         // 场景总事件集（本类自己的订阅）：§0.3 起订上就不再每 2 秒重试
         TrySubscribe(_gateMonitor, gateNowMs, world, "OnTick 获取 World 失败",
@@ -372,7 +385,7 @@ public static partial class SceneMonitor
             else if (_lifeTime.IsInFSMState(SGI_Global.InBattleStandAlone))
             {
                 UpdateScene(GameState.GameScene.InGame);
-                TryBackfillMapName();
+                if (GameState.IsInGame) TryBackfillMapName();
             }
             else if (_lifeTime.IsInFSMState(SGI_Global.WaitGameStart))
                 UpdateScene(GameState.GameScene.Startup);

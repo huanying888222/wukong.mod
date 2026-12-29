@@ -198,7 +198,7 @@ public static class SummonKeeper
             {
                 try
                 {
-                    if (!_enabled) return;   // 关着 = 零开销
+                    if (!_enabled || !GameState.IsInGame) return;   // 未进场不投递游戏线程
                     FThreading.RunOnGameThread(OnPollTick);
                 }
                 catch { }
@@ -213,6 +213,7 @@ public static class SummonKeeper
     /// 事件没订上就按老口径每秒跑一次（功能一字不少）。</summary>
     static void OnPollTick()
     {
+        if (!GameState.IsInGame) return;
         if (!_started || !_enabled) return;
         TryInitEvents();
         if (!_eventDriven) { Pass(PassReason.Periodic); return; }
@@ -228,6 +229,7 @@ public static class SummonKeeper
     /// 三条各自独立：哪条订不上，相关那一半就继续由 1 秒对账兜住。</summary>
     static void TryInitEvents()
     {
+        if (!GameState.IsInGame) return;
         SubscribeBgsEvents();
         SubscribeBgwEvents();
     }
@@ -289,6 +291,7 @@ public static class SummonKeeper
     /// 所以这一拍 <c>CollectMonkeys</c> 里可能还看不到它——下次对账会补上，按住晚几秒不影响寿命判定。</summary>
     static void OnRegisterServant(FServantInstanceBase servant)
     {
+        if (!GameState.IsInGame) return;
         try
         {
             if (!_enabled || servant == null) return;
@@ -360,6 +363,7 @@ public static class SummonKeeper
     /// 关开关那一趟本来就是"全部放开"，写入前再确认一次使开关语义不会被事件顶掉。</summary>
     static void OnMarkSummonCantLifeOver(FServantInstanceBase s, bool cantLifeOver)
     {
+        if (!GameState.IsInGame) return;
         try
         {
             if (cantLifeOver || !_enabled) return;      // 只认"被放开"那一半
@@ -449,6 +453,7 @@ public static class SummonKeeper
     /// <summary>一趟干活：数出玩家自己的召唤物 → 毛猴按需按住/放开，其余只记一次日志。</summary>
     static void Pass(PassReason reason)
     {
+        if (!GameState.IsInGame) return;
         try
         {
             if (!_started) return;
@@ -651,6 +656,7 @@ public static class SummonKeeper
     /// <summary>游戏线程里数一遍并念出来。数不成也要出声（让用户分清"没数成"和"没听见"）。</summary>
     static void SpeakCountNow(bool interrupt)
     {
+        if (!GameState.IsInGame) return;
         try
         {
             int n = CollectMonkeys(out var fail);

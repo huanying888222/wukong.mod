@@ -27,7 +27,7 @@ function Invoke-Step {
 }
 
 # The two phases have separate obj/bin folders. Before compiles only byte-identical baseline snapshots;
-# After compiles current production sources and the new estimator. Never reuse a before binary as after.
+# After compiles current production sources without the former estimator. Never reuse a before binary as after.
 Invoke-Step -Name 'build-before' -FilePath 'dotnet' -Arguments @('build', $proj, '-c', 'Release', '-p:Phase=Before', '-v:minimal', '--nologo') -Log (Join-Path $reportDir 'build-before.log') -Allowed @(0)
 $beforeExe = Join-Path $tool 'bin\Before\net8.0\BossDistanceCheck.exe'
 $beforeReport = Join-Path $reportDir 'before-behavior.txt'
@@ -68,6 +68,11 @@ foreach ($id in $order) {
 }
 $mergedPath = Join-Path $reportDir 'before-after.txt'
 [IO.File]::WriteAllLines($mergedPath, $merged.ToArray(), (New-Object System.Text.UTF8Encoding($false)))
-Write-Host "OK before-after merged: $mergedPath"
+$different = @($order | Where-Object { $rows[$_]['Before'] -cne $rows[$_]['After'] })
+if ($order.Count -ne 11 -or $different.Count) {
+    Write-Host "Mismatch: cases=$($order.Count) different=$different report=$mergedPath"
+    exit 1
+}
+Write-Host "OK 11 comparisons: $mergedPath"
 Write-Host "REPORT_DIR=$reportDir"
 exit 0

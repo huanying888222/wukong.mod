@@ -29,7 +29,6 @@
     <Compile Remove="bin\**\*.cs" />
     <Compile Include="$(BossScanSource)" Link="ModSources\EnvironmentScanSpeaker.cs" />
     <Compile Include="$(BossCombatSource)" Link="ModSources\CombatTracker.cs" />
-    <Compile Include="$(ModRoot)\BM\Battle\BossDistance.cs" Link="ModSources\BossDistance.cs" Condition="'$(Phase)' != 'Before'" />
   </ItemGroup>
 
   <Target Name="GenerateBossDistanceProbeSources" BeforeTargets="BeforeCompile">

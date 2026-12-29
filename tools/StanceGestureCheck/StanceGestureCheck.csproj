@@ -31,7 +31,6 @@
     <Compile Include="$(ModRoot)\BM\InteractMonitor.cs" Link="ModSources\InteractMonitor.cs" />
     <Compile Include="$(ModRoot)\A11yMod\InteractSpeaker.cs" Link="ModSources\InteractSpeaker.cs" />
     <Compile Include="$(ModRoot)\A11yMod\EnvironmentScanSpeaker.cs" Link="ModSources\EnvironmentScanSpeaker.cs" />
-    <Compile Include="$(ModRoot)\BM\Battle\BossDistance.cs" Link="ModSources\BossDistance.cs" />
     <Compile Include="$(ModRoot)\A11yMod\CameraTurnKeys.cs" Link="ModSources\CameraTurnKeys.cs" />
     <Compile Include="$(ModRoot)\A11yMod\GameTargetLock.cs" Link="ModSources\GameTargetLock.cs" />
     <Compile Include="$(ModRoot)\BM\Features\Control\ControlGestureRules.cs" Link="ModSources\ControlGestureRules.cs" />

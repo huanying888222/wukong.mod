@@ -34,7 +34,11 @@ public static class GameState
     public static string CurrentMapName => _currentMapName;
     public static int CurrentLevelId => _currentLevelId;
     public static int CurrentChapter => _currentChapter;
-    public static bool IsInGame => _currentScene == GameScene.InGame;
+    internal static bool InLoadingScene => _currentScene == GameScene.Loading;
+    internal static bool InGameScene => _currentScene == GameScene.InGame;
+    // 场景枚举先于角色或 HUD 就绪时，业务模块仍不得查询玩家或地图。
+    internal static volatile bool GameplayReady;
+    public static bool IsInGame => GameplayReady && InGameScene;
 
     /// <summary>页面是否打开（跨线程安全：锁内查询）。</summary>
     public static bool IsPageOpen(int pageId)
@@ -128,6 +132,7 @@ public static class GameState
 
     internal static void Clear()
     {
+        GameplayReady = false;
         _currentScene = GameScene.Unknown;
         _currentMapName = "";
         _currentLevelId = -1;

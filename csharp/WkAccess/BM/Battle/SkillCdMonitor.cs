@@ -126,7 +126,7 @@ public static class SkillCdMonitor
         {
             try
             {
-                if (!Enabled) return;   // 未开启不投递游戏线程（零开销）
+                if (!Enabled || !GameState.IsInGame) return;   // 未进场不投递游戏线程
                 FThreading.RunOnGameThread(Poll);
             }
             catch { }
@@ -151,6 +151,7 @@ public static class SkillCdMonitor
     /// 1 秒表（<see cref="Poll"/>）的早退原样保留，这条强制路径不构成新一轮轮询。</summary>
     public static void ReapplyNow(string why)
     {
+        if (!GameState.IsInGame) return;
         try
         {
             if (!Enabled) return;
@@ -166,12 +167,8 @@ public static class SkillCdMonitor
         }
     }
 
-    public static void Stop()
+    internal static void LeaveGameplay()
     {
-        _started = false;
-        try { _pollTimer?.Dispose(); } catch { }
-        _pollTimer = null;
-        // 2026-10-12：退订"状态被摘"与"换 pawn"两条事件（热重载防重复回写）
         try
         {
             if (_stateSubscribed && _unitCol != null && _onStateUpdated != null)
@@ -189,6 +186,16 @@ public static class SkillCdMonitor
         _pawnChangeSubscribed = false;
         _eventDriven = false;
         _gotStateEvent = false;
+        _lastApplied = null;
+    }
+
+    public static void Stop()
+    {
+        _started = false;
+        try { _pollTimer?.Dispose(); } catch { }
+        _pollTimer = null;
+        // 2026-10-12：退订"状态被摘"与"换 pawn"两条事件（热重载防重复回写）
+        LeaveGameplay();
         // 关闭时摘掉状态，防热重载残留（新实例按 WkConfig 再贴回来）
         try
         {
@@ -204,6 +211,7 @@ public static class SkillCdMonitor
     /// 2026-10-12：先补订事件（换 pawn / 世界刚起来没订上时靠这里），订上了就整支早退。</summary>
     public static void Poll()
     {
+        if (!GameState.IsInGame) return;
         try
         {
             if (!Enabled) return;
@@ -304,6 +312,7 @@ public static class SkillCdMonitor
     /// 且 <see cref="Apply"/> 是"先查后设"，一跳必收敛。</summary>
     static void OnUnitSimpleStateUpdated(EBGUSimpleState state, bool isRemove)
     {
+        if (!GameState.IsInGame) return;
         try
         {
             if (!Enabled || !isRemove) return;
@@ -329,6 +338,7 @@ public static class SkillCdMonitor
     /// 关开关时照旧连它一起清（<see cref="Remove"/> 的老逻辑一个字没改）。</summary>
     static void OnControlledPawnChange(APawn pawn)
     {
+        if (!GameState.IsInGame) return;
         try
         {
             if (!Enabled) return;

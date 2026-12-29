@@ -313,9 +313,3 @@ public static class TeleportPreloader
         NavTestState.RecordTeleport(new TeleportBoundaryCall { Kind = "PreloadRelease" });
     }
 }
-
-// 本组只检查出行边界。大型 Boss 几何读数由 BossDistanceCheck 回放。
-internal static class BossDistance
-{
-    internal static double ForSpeech(AActor? player, AActor? target, double fallbackMeters) => fallbackMeters;
-}

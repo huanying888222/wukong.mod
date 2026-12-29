@@ -100,7 +100,7 @@ internal static class EquipChangeResultPatch
         __state = default;
         try
         {
-            if (__1 || __0 == null) return;
+            if (!BM.GameState.IsInGame || __1 || __0 == null) return;
             var req = __0.CSMsgReq;
             if (req?.Head == null) return;
             bool wear = req.Head.Cmd == CSMsgCmd.CsCmdActorWearEquipReq;

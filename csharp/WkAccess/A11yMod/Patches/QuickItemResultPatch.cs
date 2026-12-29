@@ -33,6 +33,8 @@ internal static class QuickItemResultPatch
     }
 
     static readonly object LifecycleGate = new object();
+    // 读档时只认回调自带的请求和流水号，不回查角色、世界或背包。弱键不保留旧请求。
+    static readonly System.Runtime.CompilerServices.ConditionalWeakTable<CSRpcAsyncRequest, object> Skipped = new();
     static readonly object SeenGate = new object();
     static readonly List<BindingStamp> SeenBindings = new List<BindingStamp>();
     static readonly QuickItemUseGate UseGate = new QuickItemUseGate();
@@ -48,7 +50,7 @@ internal static class QuickItemResultPatch
         readonly object? _round;
         readonly object? _root;
         internal Scope(object round, object root) { _round = round; _root = root; }
-        internal bool Current => _round != null && ReferenceEquals(_round, _run)
+        internal bool Current => GameState.IsInGame && _round != null && ReferenceEquals(_round, _run)
             && ReferenceEquals(_root, QuickItemResultReader.ReadSessionRoot());
     }
 
@@ -56,7 +58,7 @@ internal static class QuickItemResultPatch
     {
         __state = default;
         var round = _run;
-        if (!_enabled || round == null) return;
+        if (!_enabled || round == null || !GameState.IsInGame) return;
         var root = QuickItemResultReader.ReadSessionRoot();
         if (root != null) __state = new Scope(round, root);
     }
@@ -182,14 +184,11 @@ internal static class QuickItemResultPatch
     {
         try
         {
-            if (!_enabled || !__state.Current || Timeout || __instance == null || CSRpcRequestTask == null) return;
+            if (!_enabled || Timeout || __instance == null || CSRpcRequestTask == null) return;
             var request = CSRpcRequestTask.CSMsgReq;
             var response = CSRpcRequestTask.CSMsgRes;
             if (request?.Head == null || response?.Head == null) return;
             if (response.Head.Ret != MsgErrCode.ErrSuccess) return;
-            var current = GSG.GamePlayer;
-            if (current == null || !ReferenceEquals(__instance.GamePlayer, current)) return;
-
             bool isSet = request.Head.Cmd == CSMsgCmd.CsCmdActorSetShortCutReq;
             bool isUnset = request.Head.Cmd == CSMsgCmd.CsCmdActorUnSetShortCutReq;
             if (!isSet && !isUnset) return;
@@ -209,6 +208,19 @@ internal static class QuickItemResultPatch
                 if (unsetRequest == null || response.ActorUnSetShortCut?.Res == null) return;
             }
 
+            lock (SeenGate)
+            {
+                if (!GameState.IsInGame)
+                {
+                    Skipped.Remove(CSRpcRequestTask);
+                    Skipped.Add(CSRpcRequestTask, request.Head.Txnid);
+                    return;
+                }
+                if (Skipped.TryGetValue(CSRpcRequestTask, out var skipped) && skipped.Equals(request.Head.Txnid)) return;
+            }
+            if (!__state.Current) return;
+            var current = GSG.GamePlayer;
+            if (current == null || !ReferenceEquals(__instance.GamePlayer, current)) return;
             NoteCurrentSession();
             if (!AcceptBinding(__instance, request)) return;
             if (!GameState.IsInGame) return;

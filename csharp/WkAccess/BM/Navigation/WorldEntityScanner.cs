@@ -48,6 +48,7 @@ public static class WorldEntityScanner
     /// <summary>确保缓存有效（一次全量枚举按组件分流三类；跨图保护：地图名变化自动失效）。</summary>
     static void EnsureCache(bool cached)
     {
+        if (!GameState.IsInGame) { InvalidateCache(); return; }
         if (cached && _cacheValid && _cacheEnemies != null) return;
         string mapName = "";
         try { mapName = WkUtils.GetWorld()?.GetName() ?? ""; } catch { }

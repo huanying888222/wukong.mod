@@ -84,7 +84,7 @@ public static class InvisibleMonitor
         {
             try
             {
-                if (!InvisibleEnabled) return;   // 未开启不投递游戏线程（零开销）
+                if (!InvisibleEnabled || !GameState.IsInGame) return;   // 未进场不投递游戏线程
                 FThreading.RunOnGameThread(PollInvisible);
             }
             catch { }
@@ -120,6 +120,7 @@ public static class InvisibleMonitor
     /// 的早退原样保留——这条强制路径不是新一轮轮询，只在用户动开关 / 过场落地时各跑一次。</para></summary>
     public static void ReapplyNow(string why)
     {
+        if (!GameState.IsInGame) return;
         try
         {
             if (!InvisibleEnabled) return;
@@ -146,12 +147,8 @@ public static class InvisibleMonitor
 
     static string Mark(bool on) => on ? "有" : "无";
 
-    public static void Stop()
+    internal static void LeaveGameplay()
     {
-        _started = false;
-        try { _pollTimer?.Dispose(); } catch { }
-        _pollTimer = null;
-        // 2026-10-12：退订"状态被摘"与"换 pawn"两条事件（热重载防重复回写）
         try
         {
             if (_stateSubscribed && _unitCol != null && _onStateUpdated != null)
@@ -169,6 +166,15 @@ public static class InvisibleMonitor
         _pawnChangeSubscribed = false;
         _eventDriven = false;
         _gotStateEvent = false;
+    }
+
+    public static void Stop()
+    {
+        _started = false;
+        try { _pollTimer?.Dispose(); } catch { }
+        _pollTimer = null;
+        // 2026-10-12：退订"状态被摘"与"换 pawn"两条事件（热重载防重复回写）
+        LeaveGameplay();
         // 关闭时移除隐身状态，防热重载残留
         try
         {
@@ -183,6 +189,7 @@ public static class InvisibleMonitor
     /// 2026-10-12：先补订事件（换 pawn / 世界刚起来没订上时靠这里），订上了就整支早退。</summary>
     public static void PollInvisible()
     {
+        if (!GameState.IsInGame) return;
         try
         {
             if (!InvisibleEnabled) return;
@@ -278,6 +285,7 @@ public static class InvisibleMonitor
     /// 且只认 66 / 38 两个 stateID。</summary>
     static void OnUnitSimpleStateUpdated(EBGUSimpleState state, bool isRemove)
     {
+        if (!GameState.IsInGame) return;
         try
         {
             if (!InvisibleEnabled || !isRemove) return;
@@ -303,6 +311,7 @@ public static class InvisibleMonitor
     /// 发点 b1\BGUFuncLibPlayer.cs:43/72。</summary>
     static void OnControlledPawnChange(APawn pawn)
     {
+        if (!GameState.IsInGame) return;
         try
         {
             if (!InvisibleEnabled) return;

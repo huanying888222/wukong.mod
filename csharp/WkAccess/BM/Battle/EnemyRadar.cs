@@ -97,7 +97,7 @@ internal static class EnemyRadar
     {
         try
         {
-            if (!running || !EnemyRadarAudio.Enabled || EnemyRadarAudio.Volume == 0 ||
+            if (!running || !GameState.IsInGame || !EnemyRadarAudio.Enabled || EnemyRadarAudio.Volume == 0 ||
                 player == null || player.IsDestroyed) { Detach(); return; }
             var target = preferForced ? forced : native;
             if (!Valid(target))
@@ -165,7 +165,7 @@ internal static class EnemyRadar
     // 无关角色只比较引用。锁定时一次性读初值，后续不再主动向引擎要位置。
     internal static void AfterPose(BUC_ABPCharacterData __instance, AActor __0)
     {
-        if (current is null || (!ReferenceEquals(__0, player) && !ReferenceEquals(__0, current))) return;
+        if (current is null || !GameState.IsInGame || (!ReferenceEquals(__0, player) && !ReferenceEquals(__0, current))) return;
         try
         {
             if (current.IsDestroyed || player == null || player.IsDestroyed) { Detach(); return; }

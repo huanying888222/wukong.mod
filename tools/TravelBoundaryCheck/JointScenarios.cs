@@ -12,7 +12,7 @@ public static partial class TravelScenarios
             SceneProbe.Calls.Clear();
             SceneProbe.Page(id,active);
             var expected = (active ? open : close).Split(' ').Select(s => s + (active ? "+" : s == "recheck" ? ":" : "-") + id)
-                .Concat(new[]{ $"GameState:{id}:{active}", $"BannerHold:{id}:{active}", "BagTabAnnouncer", "BagSubTabAnnouncer", "MouseHoldKeys", "RightSideKeys", "MenuGate" });
+                .Concat(new[]{ $"GameState:{id}:{active}", $"BannerHold:{id}:{active}", "BagTabAnnouncer", "BagSubTabAnnouncer", "MouseHoldKeys", "MenuGate" });
             Note(result,string.Join(" ", SceneProbe.Calls));
             Check(expected.SequenceEqual(SceneProbe.Calls), "页面通知顺序不符");
         }
@@ -37,7 +37,7 @@ public static partial class TravelScenarios
         SceneProbe.Fire();
         FThreading.FlushQueued();
         Note(result,"新检查 " + string.Join(" ",SceneProbe.Calls));
-        Check(string.Join(" ",SceneProbe.Calls) == "KeyboardPoller MouseHoldKeys XInputPoller RightSideKeys tick","新场景检查未执行一次");
+        Check(string.Join(" ",SceneProbe.Calls) == "KeyboardPoller MouseHoldKeys XInputPoller tick","新场景检查未执行一次");
         SceneProbe.Stop();
     }
     static int Voice(string phrase) => NavTestState.Speeches.Count(s => s.Text == phrase && !s.Interrupt);

@@ -3,6 +3,10 @@ namespace WkAccess.TravelBoundaryCheck;
 // 接收端只记录。开关页、解除订阅和后备定时器的派发方法从正式源码原样提取。
 internal static partial class SceneProbe
 {
+    // 此工具只回放已进场时的按键、页面和场景定时器派发。
+    static void CheckEntry() { }
+    static void ResetEntry() { }
+    static bool NeedsContext(long now) => true;
     public static List<string> Calls = new();
     public static void Page(int id, bool active) => OnEvtUIActived(id, active);
     public static void Fire() => _fallbackTimer!.Fire();
@@ -48,7 +52,6 @@ internal static partial class SceneProbe
     static readonly Receiver BagTabAnnouncer = new("BagTabAnnouncer");
     static readonly Receiver BagSubTabAnnouncer = new("BagSubTabAnnouncer");
     static readonly Receiver MouseHoldKeys = new("MouseHoldKeys");
-    static readonly Receiver RightSideKeys = new("RightSideKeys");
     static readonly Receiver MenuGate = new("MenuGate");
     static readonly Receiver KeyboardPoller = new("KeyboardPoller");
     static readonly Receiver XInputPoller = new("XInputPoller");
@@ -66,8 +69,9 @@ internal static partial class SceneProbe
     }
     static object? _fallbackRun, _events, _lifeTime;
     static bool _eventsSubscribed;
+    static DateTime _lastFsmCheck;
     static Timer? _fallbackTimer;
-    static int _gateKeyboard=1, _gateMouse=2, _gateXInput=3, _gateRightKeys=4;
+    static int _gateKeyboard=1, _gateMouse=2, _gateXInput=3;
     // T18 记录重置时机。各路真实重试及停表逻辑由 SceneClockCheck 回放。
     static void ResetSubscribeGates() => Calls.Add("reset-gates");
     static void UnsubscribeEvents() => Calls.Add($"unsubscribe:{_eventsSubscribed}:{_events}:{_lifeTime}");

@@ -324,6 +324,15 @@ public static class StoryData
 
         if (st.Kind == "shrine")
         {
+            // 实时对象只有短名。目标全名明确属于别图时，不能拿当前图的同名庙冒充并绕过跨图检查。
+            int shrineMap = AreasData.ShrineMapByFullName(key);
+            int currentMap = MapBoundsProvider.CurrentMapId();
+            if (shrineMap > 0 && currentMap > 0 && shrineMap != currentMap)
+            {
+                var remote = FindAreasPos(st.Name, new[] { "teleport" });
+                return remote.HasValue ? new StationResolve { Pos = remote.Value, CoordsFallback = true } : null;
+            }
+
             // ① 实时土地庙 actor（交互列表优先，ECS 全量补充——与建筑扫描同源）
             var seen = new HashSet<AActor>(new ActorRefComparer());
             foreach (var (actor, type) in InteractTracker.GetInteractables())
@@ -793,6 +802,7 @@ public static class StoryData
             }
         }
         if (hasX && hasY) st.Pos = new FVector((float)sx, (float)sy, (float)sz);
+        if (st.Kind == "shrine") AreasData.RegisterStoryShrine(st.Name);
         return st;
     }
 

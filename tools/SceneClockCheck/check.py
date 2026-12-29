@@ -32,7 +32,7 @@ def sha(path: Path) -> str:
 
 
 def mod_files(mod: Path):
-    return [mod / POLLING, mod / SCENEMON, mod / REALCLOCK, mod / "A11yMod/MenuGate.cs", mod / "A11yMod/KeyBindings.cs"]
+    return [mod / POLLING, mod / SCENEMON, mod / "BM/GameplayReadiness.cs", mod / "BM/SceneMonitor.Gameplay.cs", mod / REALCLOCK, mod / "A11yMod/MenuGate.cs", mod / "A11yMod/KeyBindings.cs"]
 
 
 def snapshot(mod: Path):
@@ -68,12 +68,18 @@ def prepare(build: Path, mod: Path):
     generated = [
         "// 由 check.py 从当前正式 BM/SceneMonitor.cs 原样抽取，禁止手改。",
         "using WkAccess.BM.UI;",
+        "using WkAccess.BM.Battle;",
+        "using WkAccess.A11y;",
+        "using WkAccess.A11yMod;",
         "namespace WkAccess.BM;",
         "public static partial class SceneMonitor",
         "{",
         start,
         "",
         stop,
+        method(scene, "static void UpdateScene(GameState.GameScene newScene)"),
+        method(scene, "static void OnEvtPlayerDelayBeginPlayFinished()"),
+        method(scene, "static void OnEvtSetGamePause(EPauseEvent pauseEvent, bool isPaused)"),
         "}",
         "",
     ]

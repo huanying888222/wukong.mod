@@ -101,7 +101,7 @@ internal static partial class Program
         var battle = new SettingGroup { Name = "战斗辅助" };
         var nav = new SettingGroup { Name = "导航辅助" };
         bool dummyBool = true; int dummyInt = 0;
-        OldBool(battle, "battle.rightSideKeys", "右侧跳跃翻滚", false, () => dummyBool, _ => { });
+        OldBool(battle, "battle.followLock", "跟随锁定怪物", false, () => dummyBool, _ => { });
         OldBool(battle, "battle.attackAlert", "攻击预警提示音", true, () => AttackAlertMonitor.Enabled, AttackAlertMonitor.SetEnabled);
         var dodgeTone = OldCycle(battle, "battle.attackAlertTone", "攻击预警提示音效", 0, new[] { "自然", "合成" }, () => SpatialBeep.DodgeTone, SpatialBeep.SetDodgeTone);
         dodgeTone.PreviewAction = () => SpatialBeep.PlayDodgePreview();

@@ -10,7 +10,7 @@ public static class WkUtils
 
     public static APawn? GetControlledPawn()
     {
-        // 2026-08-09 修复：世界/控制器未就绪时返回 null（原直接解引用会 NRE，导致当轮轮询作废）
+        if (!BM.GameState.IsInGame) return null;
         var world = GetWorld();
         if (world == null) return null;
         var controller = UGSE_EngineFuncLib.GetFirstLocalPlayerController(world);
@@ -21,6 +21,7 @@ public static class WkUtils
     /// 与 GetControlledPawn 同源同判空口径。</summary>
     public static AController? GetPlayerController()
     {
+        if (!BM.GameState.IsInGame) return null;
         var world = GetWorld();
         if (world == null) return null;
         return UGSE_EngineFuncLib.GetFirstLocalPlayerController(world);

@@ -356,6 +356,7 @@ public static class MeditationOverview
     /// 两条路都空也不是失败：剩下的交给坐标兜底表。</summary>
     static void EnsureLiveIndex(bool force)
     {
+        if (!GameState.IsInGame) { _liveById = null; return; }
         string map = "";
         try { map = WkUtils.GetWorld()?.GetName() ?? ""; } catch { }
         if (!force && _liveById != null && _liveMapName == map) return;

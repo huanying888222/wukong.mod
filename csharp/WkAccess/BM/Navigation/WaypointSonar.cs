@@ -495,6 +495,7 @@ internal static class WaypointSonar
     /// 全仓没有调用点）。</summary>
     static void Reconcile()
     {
+        if (!GameState.IsInGame) return;
         try
         {
             if (!Enabled || !_temporaryOn) return;          // 关着/待命：零工作
@@ -621,7 +622,7 @@ internal static class WaypointSonar
     /// <summary>清锚点 + 把"最后挂上时刻"抹掉（声呐那一根不再参与 <c>\</c> 的"后挂优先"比较）。
     /// 2026-10-12 §2.3：目标级事件订阅与 1 秒对账表都在这里一起撤——清锚点全 mod 只有一个出口，
     /// 订阅跟着它走，不会漏退。</summary>
-    static void ClearAnchor()
+    internal static void ClearAnchor()
     {
         _anchor = null;
         _anchorMapId = 0;

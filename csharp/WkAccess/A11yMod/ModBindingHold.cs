@@ -19,20 +19,20 @@ internal static class BindingHoldRules
     internal static IReadOnlyList<ModAction> BuildContinuousActions()
     {
         var list = new List<ModAction>(8);
-        void Add(string id, string name, string defaultKey, string source)
+        void Add(string id, string name, string? defaultKey, string source)
         {
             list.Add(new ModAction
             {
                 Id = id, Name = name, Group = "持续动作",
                 SupportsKeyboard = true, SupportsGamepad = true,
-                // 旧 J/K、方向键、右 Shift/右 Ctrl 都不看修饰状态；Any 原样保留“按着 Shift 仍可用”的宽容手感。
-                DefaultKeyboard = new ModKeyChord(defaultKey, BindingModifier.Any, BindingModifier.Any, BindingModifier.Any),
+                // 旧 J/K、方向键都不看修饰状态；Any 原样保留“按着 Shift 仍可用”的宽容手感。
+                DefaultKeyboard = defaultKey == null ? null : new ModKeyChord(defaultKey, BindingModifier.Any, BindingModifier.Any, BindingModifier.Any),
                 DefaultGamepadA = null, DefaultGamepadB = null,
                 KeyboardScopes = BindingContext.World, GamepadScopes = BindingContext.World,
                 CoreNativeKeyboard = true, CoreNativeGamepad = true,
                 Source = source,
                 Timing = "按下沿立即开始，松开/取消即停；同设备重复不重发，两设备同按按动作引用计数",
-                Migration = "第六批第3组新持续核心；键盘默认沿用旧键，手柄默认空等待玩家录入",
+                Migration = defaultKey == null ? "键盘和手柄默认未绑定" : "键盘默认沿用旧键，手柄默认未绑定",
             });
         }
         Add(BindingHold.CameraLeft, "手动左转", "Left", "CameraTurnKeys 手动转向（沿用既有30ms游戏帧泵）");
@@ -41,8 +41,8 @@ internal static class BindingHoldRules
         Add(BindingHold.CameraDown, "手动下转", "Down", "CameraTurnKeys 手动转向（沿用既有30ms游戏帧泵）");
         Add(BindingHold.MouseLeft, "模拟按住鼠标左键", "J", "MouseHoldKeys 持续输出");
         Add(BindingHold.MouseRight, "模拟按住鼠标右键", "K", "MouseHoldKeys 持续输出");
-        Add(BindingHold.LeftShift, "模拟左 Shift", "RightShift", "RightSideKeys 持续输出（受原右侧跳跃翻滚开关控制）");
-        Add(BindingHold.LeftCtrl, "模拟左 Ctrl", "RightControl", "RightSideKeys 持续输出（受原右侧跳跃翻滚开关控制）");
+        Add(BindingHold.LeftShift, "模拟左 Shift", null, "RightSideKeys 持续输出（绑定后生效）");
+        Add(BindingHold.LeftCtrl, "模拟左 Ctrl", null, "RightSideKeys 持续输出（绑定后生效）");
         return list;
     }
 

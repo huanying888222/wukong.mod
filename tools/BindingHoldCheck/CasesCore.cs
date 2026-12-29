@@ -121,23 +121,27 @@ public static partial class Program
             Check(!BindingHold.Release(false, "K"), "C05.16", "取消后迟到松开无动作");
         } };
 
-        yield return new CaseDef { Id = "C07", Title = "右侧映射开关：默认关不注入，打开后按住松开，关开关立即补松开", Run = () => {
+        yield return new CaseDef { Id = "C07", Title = "左修饰键在菜单中和失焦时不注入，打开菜单立即补松开", Run = () => {
             Setup();
-            Check(!BindingHold.Press(BindingHold.LeftShift, false, "RightShift"), "C07.01", "默认关，右 Shift 不开始");
-            Eq(KeyOut.Count, 0, "C07.02", "默认关零输出");
-            RightSideKeys.SetEnabled(true);
-            Check(BindingHold.Press(BindingHold.LeftShift, false, "RightShift"), "C07.03", "开启后右 Shift 开始");
+            SettingsMenu.IsOpen = true;
+            Check(!BindingHold.Press(BindingHold.LeftShift, false, "RightShift"), "C07.01", "菜单中不模拟 Shift");
+            Eq(KeyOut.Count, 0, "C07.02", "菜单中零输出");
+            SettingsMenu.IsOpen = false;
+            Check(BindingHold.Press(BindingHold.LeftShift, false, "RightShift"), "C07.03", "关闭菜单后可模拟 Shift");
             Eq(string.Join(",", KeyOut), "ShiftDown", "C07.04", "立即送 LeftShift 按下一次");
             Check(BindingHold.Press(BindingHold.LeftShift, false, "RightShift"), "C07.05", "重复按仍认领");
             Eq(KeyCount("ShiftDown"), 1, "C07.06", "重复不重发");
-            RightSideKeys.SetEnabled(false);
-            Check(!BindingHold.IsHeld(BindingHold.LeftShift), "C07.07", "关开关立即撤归属");
-            Eq(KeyCount("ShiftUp"), 1, "C07.08", "关开关补一次 LeftShift 抬起");
+            SettingsMenu.IsOpen = true;
+            MouseHoldKeys.RecheckGates();
+            Check(!BindingHold.IsHeld(BindingHold.LeftShift), "C07.07", "打开菜单立即撤归属");
+            Eq(KeyCount("ShiftUp"), 1, "C07.08", "打开菜单补一次 LeftShift 抬起");
             Check(!BindingHold.Release(false, "RightShift"), "C07.09", "随后物理松开为空操作");
             Eq(KeyCount("ShiftUp"), 1, "C07.10", "不重复抬");
-            Check(!BindingHold.Press(BindingHold.LeftCtrl, false, "RightControl"), "C07.11", "关闭状态右 Ctrl 也不开始");
-            RightSideKeys.SetEnabled(true);
-            Check(BindingHold.Press(BindingHold.LeftCtrl, false, "RightControl"), "C07.12", "开启后右 Ctrl 开始");
+            SettingsMenu.IsOpen = false;
+            GameWindow.Foreground = false;
+            Check(!BindingHold.Press(BindingHold.LeftCtrl, false, "RightControl"), "C07.11", "切出游戏不模拟 Ctrl");
+            GameWindow.Foreground = true;
+            Check(BindingHold.Press(BindingHold.LeftCtrl, false, "RightControl"), "C07.12", "回到游戏可模拟 Ctrl");
             Eq(string.Join(",", KeyOut), "ShiftDown,ShiftUp,CtrlDown", "C07.13", "送 LeftCtrl 按下一次");
             BindingHold.Cancel();
             Eq(string.Join(",", KeyOut), "ShiftDown,ShiftUp,CtrlDown,CtrlUp", "C07.14", "取消补 LeftCtrl 抬起一次");

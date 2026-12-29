@@ -344,6 +344,40 @@ public static class AreasData
         }
         return sb.ToString();
     }
+
+    // 土地庙优先按全名归图。剧情表还有地图表未收录的站，如“灰烬林-林外”，
+    // 仅对剧情土地庙允许用明确归属一个地图的区域名补充，不把区域规则套到其他目标。
+    static readonly HashSet<string> _storyShrines = new();
+    internal static void RegisterStoryShrine(string name) => _storyShrines.Add(NormalizeName(name));
+
+    static Dictionary<string, int>? _shrineMaps;
+    internal static int ShrineMapByFullName(string normalizedName)
+    {
+        if (normalizedName.Length == 0 || _areas.Count == 0) return -1;
+        if (_shrineMaps == null)
+        {
+            var maps = new Dictionary<string, int>();
+            // 同一张图的重复楼层可合并，跨图重名则标为不确定。
+            void Add(string key, int id)
+                => maps[key] = maps.TryGetValue(key, out int old) && old != id ? -1 : id;
+
+            foreach (var area in _areas)
+            foreach (var point in area.Points)
+            {
+                if (point.Category != "teleport" || area.Map <= 0) continue;
+                string name = NormalizeName(point.Name);
+                Add(RemoveSep(name), area.Map);
+                int cut = name.LastIndexOf('·');
+                if (cut > 0) Add(name.Substring(0, cut + 1), area.Map);
+            }
+            _shrineMaps = maps;
+        }
+        if (_shrineMaps.TryGetValue(RemoveSep(normalizedName), out int map)) return map;
+        int sep = normalizedName.LastIndexOf('·');
+        return sep > 0 && _storyShrines.Contains(normalizedName) &&
+            _shrineMaps.TryGetValue(normalizedName.Substring(0, sep + 1), out map) ? map : -1;
+    }
+
     /// 2026-08-10 修复：原只搜"当前位置所在区域"，但 areas.json 各区域 range 大面积重叠，
     /// 林外（X≈2986）附近会被误判为盘丝洞区域 → 黑风山的庙找不到 → 改全图搜（全名唯一不串）。
     /// </summary>

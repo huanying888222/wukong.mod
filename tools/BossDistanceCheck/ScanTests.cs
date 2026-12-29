@@ -19,13 +19,13 @@ internal static partial class Program
             var t = TargetFor(b, 120, 0, 80);
             var originalPos = t.Position; var originalActor = t.Actor;
             string text = RunScan("Enemy", t);
-            Need("S01a", text == "巨灵，80%，前方，3米", $"实际整句=[{text}]");
+            Need("S01a", text == "巨灵，80%，前方，120米", $"实际整句=[{text}]");
             Need("S01b", TolkCount() == 1 && EnvironmentScanner.FormatCalls == 1 && EnvironmentScanner.AzimuthWordCalls == 1, $"tolk={TolkCount()} format={EnvironmentScanner.FormatCalls} dir={EnvironmentScanner.AzimuthWordCalls}");
             Need("S01c", SpatialBeep.PlayScanCalls == 1 && SpatialBeep.LastScanKind == ScanKind.Enemy && SpatialBeep.LastScanAzimuth == 0 && SpatialBeep.LastScanDistance == 120, $"PlayScan calls={SpatialBeep.PlayScanCalls} kind={SpatialBeep.LastScanKind} az={F(SpatialBeep.LastScanAzimuth)} dist={F(SpatialBeep.LastScanDistance)}");
             Need("S01d", SpatialBeep.UpdateAzimuthCalls == 1 && SpatialBeep.LastUpdateDistance == 120 && GameFrameTick.RegisterCalls == 1, $"Update calls={SpatialBeep.UpdateAzimuthCalls} dist={F(SpatialBeep.LastUpdateDistance)} register={GameFrameTick.RegisterCalls}");
             Need("S01e", t.Distance == 120 && t.Azimuth == 0 && t.HealthPercent == 80 && ReferenceEquals(t.Actor, originalActor) && t.Position.X == originalPos.X && t.Position.Y == originalPos.Y && t.Position.Z == originalPos.Z, "ScanTarget 只读：Distance/Azimuth/Health/Position/Actor 全未写回");
-            Need("S01f", b.Mesh!.ContactCalls == 1 && b.LocationCalls == 1 && WkUtils.Calls == 2, $"根骨未遍历、估距只读一次目标；另一次是原有跟随窗方位重算：contact={b.Mesh.ContactCalls} targetLoc={b.LocationCalls} playerCalls={WkUtils.Calls}");
-            Need("S01g", EnvironmentScanner.FormatDistances.LastOrDefault() == "2.75", $"实际传 Format 的米数={EnvironmentScanner.FormatDistances.LastOrDefault()}");
+            Need("S01f", b.Mesh!.ContactCalls == 0 && b.BoundsCalls == 0 && b.LocationCalls == 0 && WkUtils.Calls == 1, $"仅原有跟随窗重算方位：contact={b.Mesh.ContactCalls} targetLoc={b.LocationCalls} playerCalls={WkUtils.Calls}");
+            Need("S01g", EnvironmentScanner.FormatDistances.LastOrDefault() == "120", $"实际传 Format 的米数={EnvironmentScanner.FormatDistances.LastOrDefault()}");
         });
 
         Case("S02", "扫描普通小妖：即使外观巨大且有近距离点，也不查几何不改整句", () =>
@@ -67,7 +67,7 @@ internal static partial class Program
             ResetScan(); SetPlayer();
             var bad = NewBoss("异常巨灵", new FVector(12000, 0, 0)); Near(bad.Mesh!, 275, 0, 0); bad.Mesh!.ThrowOnContact = true;
             string b = RunScan("Enemy", TargetFor(bad, 120, 0, 80));
-            Need("S05b", b == "异常巨灵，80%，前方，120米" && TolkCount() == 1 && bad.Mesh.ContactCalls == 1, $"实际=[{b}] contact={bad.Mesh.ContactCalls}");
+            Need("S05b", b == "异常巨灵，80%，前方，120米" && TolkCount() == 1 && bad.Mesh.ContactCalls == 0, $"实际=[{b}] contact={bad.Mesh.ContactCalls}");
 
             ResetScan();
             var badGiant = NewBoss("坏玩家巨灵", new FVector(12000, 0, 0)); Near(badGiant.Mesh!, 275, 0, 0);
@@ -76,15 +76,15 @@ internal static partial class Program
             Need("S05c", c == "坏玩家巨灵，80%，前方，120米" && TolkCount() == 1 && badGiant.Mesh.ContactCalls == 0 && t.Distance == 120, $"实际=[{c}] contact={badGiant.Mesh.ContactCalls}");
         });
 
-        Case("S06", "PlayScan 不响时不登记跟随窗，但文字仍按需估算一次；不新增朗读", () =>
+        Case("S06", "PlayScan 不响时不登记跟随窗，文字沿用扫描距离；不新增朗读", () =>
         {
             ResetScan(); SetPlayer();
             var b = NewBoss("巨灵", new FVector(12000, 0, 0)); Near(b.Mesh!, 275, 0, 0);
             var t = TargetFor(b, 120, 0, 80);
             string text = RunScan("Enemy", t, beforeTrigger: () => SpatialBeep.PlayScanResult = false);
-            Need("S06a", text == "巨灵，80%，前方，3米" && TolkCount() == 1, $"实际=[{text}] tolk={TolkCount()}");
+            Need("S06a", text == "巨灵，80%，前方，120米" && TolkCount() == 1, $"实际=[{text}] tolk={TolkCount()}");
             Need("S06b", SpatialBeep.PlayScanCalls == 1 && SpatialBeep.UpdateAzimuthCalls == 0 && GameFrameTick.RegisterCalls == 0, $"play={SpatialBeep.PlayScanCalls} update={SpatialBeep.UpdateAzimuthCalls} register={GameFrameTick.RegisterCalls}");
-            Need("S06c", badMeshCalls(b) && t.Distance == 120, $"contact={b.Mesh!.ContactCalls} t.Distance={F(t.Distance)}");
+            Need("S06c", b.Mesh!.ContactCalls == 0 && b.BoundsCalls == 0 && t.Distance == 120, $"contact={b.Mesh!.ContactCalls} t.Distance={F(t.Distance)}");
         });
 
         Case("S07", "扫描连续多轮：上一只的身体/最近值不带进下一只；Stop 后旧延时不出声", () =>
@@ -105,8 +105,8 @@ internal static partial class Program
             Trigger(TargetFor(c, 120, 0, 80));
             Sim.WaitFor(() => TolkCount() >= 3, 3000);
             var texts = Sim.Snapshot().Where(e => e.Kind == "tolk-receive").Select(e => e.Text).ToList();
-            Need("S07a", texts.Count == 3 && texts[0] == "同名，80%，前方，3米" && texts[1] == "小妖，80%，前方，30米" && texts[2] == "同名，80%，前方，8米", "三轮整句=" + string.Join(" / ", texts));
-            Need("S07b", a.Mesh!.ContactCalls == 1 && b.Mesh!.ContactCalls == 0 && c.Mesh!.ContactCalls == 1 && GameFrameTick.RegisterCalls == 3 && SpatialBeep.PlayScanCalls == 3, $"a={a.Mesh.ContactCalls} b={b.Mesh.ContactCalls} c={c.Mesh.ContactCalls} register={GameFrameTick.RegisterCalls}");
+            Need("S07a", texts.Count == 3 && texts[0] == "同名，80%，前方，120米" && texts[1] == "小妖，80%，前方，30米" && texts[2] == "同名，80%，前方，120米", "三轮整句=" + string.Join(" / ", texts));
+            Need("S07b", a.Mesh!.ContactCalls == 0 && b.Mesh!.ContactCalls == 0 && c.Mesh!.ContactCalls == 0 && GameFrameTick.RegisterCalls == 3 && SpatialBeep.PlayScanCalls == 3, $"a={a.Mesh.ContactCalls} b={b.Mesh.ContactCalls} c={c.Mesh.ContactCalls} register={GameFrameTick.RegisterCalls}");
 
             // 新一次扫描已排 300ms 任务；立即 Stop 作废旧代际，不得再出声。
             Trigger(TargetFor(a, 120, 0, 80));
@@ -118,6 +118,5 @@ internal static partial class Program
         });
     }
 
-    static bool badMeshCalls(BGUCharacterCS b) => b.Mesh!.ContactCalls == 1;
 #endif
 }

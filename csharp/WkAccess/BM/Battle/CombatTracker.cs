@@ -152,10 +152,8 @@ public static class CombatTracker
     /// 正常战斗里 4.5 秒内被我打过的单位不会超过十几只。</summary>
     const int HIT_TABLE_CAP = 64;
 
-    /// <summary>战斗追踪开关（设置菜单／WkConfig.json 共用；**默认开**）。
-    /// <para>2026-12-13（v1.5.0）从"默认关"改成"默认开"：用户口径"正式版的默认设置要和我自己
-    /// 现在用的那套一样"，他存档里这条是 <c>true</c>。只动默认值，开关逻辑一字未改。</para></summary>
-    public static volatile bool Enabled = true;
+    /// <summary>战斗追踪开关，默认关闭。启动时应用玩家保存的设置。</summary>
+    public static volatile bool Enabled = false;
 
     /// <summary>剧情 CG 期间静默（2026-12-05 用户要求：「进入剧情 cg 的状态下不能再播报了，影响玩家看
     /// boss 剧情；剧情结束后就恢复」）。
@@ -407,12 +405,6 @@ public static class CombatTracker
             var attack = FindAttackTarget(playerPos, nowMs, out float attackHp, out double attackDist);
 
             string text;
-            AActor announcedActor;
-            string announcedName;
-            float announcedHp;
-            string announcedDir;
-            double announcedOriginalDistance;
-            string announcedHeight = "";
             if (attack != null)
             {
                 if (!ReferenceEquals(attack, _hitTarget))
@@ -423,34 +415,22 @@ public static class CombatTracker
                 }
                 FVector ap;
                 try { ap = attack.GetActorLocation(); } catch { return; }
-                announcedActor = attack;
-                announcedName = _hitName;
-                announcedHp = attackHp;
-                announcedDir = EnvironmentScanner.AzimuthToWord(EnvironmentScanner.RecalcAzimuth(ap));
-                announcedOriginalDistance = attackDist;
                 text = EnvironmentScanner.FormatAliveTarget(_hitName, attackHp,
-                    announcedDir, attackDist);
+                    EnvironmentScanner.AzimuthToWord(EnvironmentScanner.RecalcAzimuth(ap)), attackDist);
                 double dzA = (ap.Z - playerPos.Z) / 100.0;
                 if (Math.Abs(dzA) >= VERTICAL_HINT_M)
-                    announcedHeight = $"，目标在你正{(dzA > 0 ? "上方" : "下方")}约{Math.Abs(dzA):F0}米";
-                text += announcedHeight;
+                    text += $"，目标在你正{(dzA > 0 ? "上方" : "下方")}约{Math.Abs(dzA):F0}米";
             }
             else
             {
                 _hitTarget = null;      // 这几跳没打人（躲招/跑位/刚开打）→ 回到老口径
                 _hitName = "";
                 double dist = HorizontalDistance(playerPos, bossPos);
-                announcedActor = boss;
-                announcedName = _bossName;
-                announcedHp = pick.HpPercent;
-                announcedDir = EnvironmentScanner.AzimuthToWord(EnvironmentScanner.RecalcAzimuth(bossPos));
-                announcedOriginalDistance = dist;
                 text = EnvironmentScanner.FormatAliveTarget(_bossName, pick.HpPercent,
-                    announcedDir, dist);
+                    EnvironmentScanner.AzimuthToWord(EnvironmentScanner.RecalcAzimuth(bossPos)), dist);
                 double dzM = (bossPos.Z - playerPos.Z) / 100.0;
                 if (Math.Abs(dzM) >= VERTICAL_HINT_M)
-                    announcedHeight = $"，目标在你正{(dzM > 0 ? "上方" : "下方")}约{Math.Abs(dzM):F0}米";
-                text += announcedHeight;
+                    text += $"，目标在你正{(dzM > 0 ? "上方" : "下方")}约{Math.Abs(dzM):F0}米";
             }
 
             // 菜单让位（照抄撤掉那条雷达的规矩）：mod 自己的剧情站点/传送确认菜单开着，
@@ -469,11 +449,6 @@ public static class CombatTracker
             }
             // 第三阶段第 3 项第七批：只发布整句，由 ModMain 固定按 CombatTracker 来源交 SpeechRouter；
             // 通道排队/菜单静音/横幅占用/失败回退仍由 PassiveSpeech 现有逻辑处理。
-            // 第 54 项：到这里才确认这一跳真要开口。只在最终拼句处换大型 Boss 的播报距离；前面被菜单/忙闲
-            // 让路时不算几何。名字、血量、方位、中心高差原文、标点与触发顺序全保留；失败原样回 announcedOriginalDistance。
-            double spokenDistance = BossDistance.ForSpeech(player, announcedActor, announcedOriginalDistance);
-            text = EnvironmentScanner.FormatAliveTarget(announcedName, announcedHp, announcedDir, spokenDistance)
-                 + announcedHeight;
             OnAnnounce?.Invoke(text);
             _spoken++;
             if (attack != null) _hitTicks++;   // 真念出去了才算（被让路/静音挡下的不计，与 _spoken 同口径）

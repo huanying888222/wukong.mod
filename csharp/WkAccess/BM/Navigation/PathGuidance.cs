@@ -15,8 +15,7 @@ public static class PathGuidance
     {
         try
         {
-            var world = WkUtils.GetWorld();
-            var controller = UGSE_EngineFuncLib.GetFirstLocalPlayerController(world);
+            var controller = WkUtils.GetPlayerController();
             if (controller == null) return 0;
             return controller.GetControlRotation().Yaw;
         }

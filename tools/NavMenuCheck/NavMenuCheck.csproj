@@ -40,7 +40,6 @@
     <Compile Include="$(ModRoot)\BM\Navigation\ScanTeleport.cs" Link="ModSources\ScanTeleport.cs" />
     <Compile Include="$(ModRoot)\BM\Navigation\TeleportHelper.Scan.cs" Link="ModSources\TeleportHelper.Scan.cs" />
     <Compile Include="$(ModRoot)\BM\Navigation\NavMenu.ScanTeleport.cs" Link="ModSources\NavMenu.ScanTeleport.cs" />
-    <Compile Include="$(ModRoot)\BM\Battle\BossDistance.cs" Link="ModSources\BossDistance.cs" />
     <Compile Include="$(NavMenuStoryMenuSource)" Condition="'$(NavMenuStoryMenuSource)' != ''" Link="ModSources\NavMenu.StoryMenu.cs" />
     <Compile Include="$(NavMenuTeleportSource)" Condition="'$(NavMenuTeleportSource)' != ''" Link="ModSources\NavMenu.Teleport.cs" />
   </ItemGroup>

@@ -554,7 +554,7 @@ public static partial class NavMenu
     /// <paramref name="speak"/> = false 时由调用方负责出声（回车兜底只要一句结果"强行锁定成功"，
     /// 过程不啰嗦，见 <see cref="ForceLockEnemy"/>）。
     /// 返回 true = 锁装上了。</summary>
-    static bool LockEnemy(bool speak = true)
+    static bool LockEnemy(bool speak = true, bool startNavigation = true)
     {
         var t = EnvironmentScanner.LastSpokenEnemy;
         if (t == null)
@@ -568,6 +568,14 @@ public static partial class NavMenu
             if (speak) Speak("目标已消失");
             return false;
         }
+        // 原生锁模式只保留锁位，不接管已有的建筑/交互导航。
+        // 如果旧的怪物锁正占着路线，先只清掉它，避免旧路线在新原生锁之后继续跑。
+        if (!startNavigation && _enemyLock != null)
+        {
+            RouteFollower.StopIfOwner(_enemyLock);
+            SetEnemyLock(null);
+        }
+
         var point = new NavPoint
         {
             Name = t.Name,
@@ -580,10 +588,17 @@ public static partial class NavMenu
         NoteLockAttached();   // 锁定挂上时刻（路标声呐"后挂优先"比较用，2026-10-09）
         A11yLog.Debug($"[NavMenu] 锁定怪物: {point.Name}");
         if (speak) Speak("已锁定");
-        // 2026-08-17 用户要求：怪物锁改为锁定即导航（原仅追踪播报）。
-        // 锁定即启动 AI 完整跟随（弯道/进度/偏离/到达，起步播全长），owner=怪物锁（只有下键长按能停）
-        StealNavigation(point);   // 导航归别人 → 撕旧票（锁与导航一一对应）
-        RouteFollower.StartFollowTo(t.Name, t.Position.X, t.Position.Y, t.Position.Z, point);
+        if (startNavigation)
+        {
+            // 2026-08-17 用户要求：怪物锁改为锁定即导航（原仅追踪播报）。
+            // 锁定即启动 AI 完整跟随（弯道/进度/偏离/到达，起步播全长），owner=怪物锁（只有下键长按能停）
+            StealNavigation(point);   // 导航归别人 → 撕旧票（锁与导航一一对应）
+            RouteFollower.StartFollowTo(t.Name, t.Position.X, t.Position.Y, t.Position.Z, point);
+        }
+        else
+        {
+            A11yLog.Debug($"[NavMenu] 锁定怪物: {point.Name}，原生锁模式不启动路线导航");
+        }
         return true;
     }
 
@@ -595,11 +610,11 @@ public static partial class NavMenu
     /// <para><paramref name="speak"/> 默认 false：调用方（<c>GameTargetLock</c>）自己说结果那一句
     /// （2026-10-04 用户要求播报只留"原生锁定成功/强行锁定成功"，过程全进日志）。
     /// 装完锁后导航的起步播报是**排队式**（<c>interrupt: false</c>），不会掐掉结果那一句。</para></summary>
-    public static bool ForceLockEnemy(bool speak = false)
+    public static bool ForceLockEnemy(bool speak = false, bool startNavigation = true)
     {
         if (TutorialBlocked()) return false;
         if (CurrentMode != Mode.Idle) return false;
-        return LockEnemy(speak);
+        return LockEnemy(speak, startNavigation);
     }
 
     /// <summary>解除怪物锁（长按下键与回车兜底共用一支；只停"怪物锁自己发起的导航"——不误伤别的槽，
@@ -649,6 +664,7 @@ public static partial class NavMenu
 
     public static void PollLockedTarget()
     {
+        if (!GameState.IsInGame) return;
         try
         {
             if (!_eventDriven) TryInitLockEvents();
@@ -792,6 +808,7 @@ public static partial class NavMenu
     /// <summary>换人/变身：把玩家 pawn 级订阅重挂到新 pawn（目标级订阅由 SyncTargetSubs 每拍比对自动跟）。</summary>
     static void OnControlledPawnChange(APawn pawn)
     {
+        if (!GameState.IsInGame) return;
         try
         {
             var actor = pawn as AActor;
@@ -1065,6 +1082,12 @@ public static partial class NavMenu
     {
         if (CurrentMode != Mode.Idle) Exit("");
         EnvironmentScanSpeaker.SpeechGen++;   // 作废 300ms 延迟播报
+        LeaveGameplay();
+    }
+
+    // 只撤下旧场景监听，不改站点记忆、选中目标和路线。
+    internal static void LeaveGameplay()
+    {
         UnhookSlotSub(_enemySub);
         UnhookSlotSub(_interactSub);
         try
@@ -1571,8 +1594,7 @@ public static partial class NavMenu
     static void SpeakTarget(NavPoint? target)
     {
         if (target == null) return;
-        var playerPawn = WkUtils.GetControlledPawn();
-        var playerPos = playerPawn?.GetActorLocation();
+        var playerPos = WkUtils.GetControlledPawn()?.GetActorLocation();
         if (playerPos == null)
         {
             Speak("无法获取玩家位置");
@@ -1608,15 +1630,7 @@ public static partial class NavMenu
         double dist = System.Math.Sqrt(dx * dx + dy * dy) / 100.0;
         double az = CalcAzimuth(playerPos.Value, (float)tx, (float)ty);
         var dir = EnvironmentScanner.AzimuthToWord(az);
-        // 第 54 项：仅最终念出的数字可由大型 Boss 身体估距替换；下面的方位、中心高差、近距叮声门槛和
-        // PlayNearBeep 传的 dist 仍是原水平中心距离/原坐标，不改锁定、声呐、导航或传送。失败原样回 dist。
-        double spokenDist = dist;
-        if (target.Actor != null && playerPawn != null)
-        {
-            try { spokenDist = BossDistance.ForSpeech(playerPawn, target.Actor, dist); }
-            catch { spokenDist = dist; }
-        }
-        var text = EnvironmentScanner.FormatAliveTarget(target.Name, hpPct, dir, spokenDist);
+        var text = EnvironmentScanner.FormatAliveTarget(target.Name, hpPct, dir, dist);
 
         // 高差提示（2026-09-26）：这里的"距离"是平面的（dx/dy，见上面日志那行），
         // 叠层地图上"右方 2 米"可能实际是正上方 20 米——盘丝洞-底层实测就是这样：

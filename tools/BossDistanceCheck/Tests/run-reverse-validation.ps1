@@ -17,110 +17,16 @@ function Add-Log([string]$s) { Write-Host $s; $log.Add($s) }
 
 $faults = @(
     @{
-        Id = 'F01'; Name = 'ordinary-enemy-wrongly-included'; File = 'BM\Battle\BossDistance.cs'; Expected = @('G03a');
-        Edits = @(@{
-            Old = @'
-        switch (bar.BarType)
-        {
-'@
-            New = @'
-        return true;
-        switch (bar.BarType)
-        {
-'@
-        })
+        Id = 'F01'; Name = 'scan-wrong-distance'; File = 'A11yMod\EnvironmentScanSpeaker.cs'; Expected = @('S01a','S01g');
+        Edits = @(@{ Old = 'FormatAliveTarget(t.Name, t.HealthPercent, dir, t.Distance)'; New = 'FormatAliveTarget(t.Name, t.HealthPercent, dir, 2.75)' })
     },
     @{
-        Id = 'F02'; Name = 'prefer-damage-boosting-part'; File = 'BM\Battle\BossDistance.cs'; Expected = @('G15b');
-        Edits = @(@{
-            Old = @'
-            var part = pair.Value;
-            if (part == null || part.RootBoneName == null) continue;
-'@
-            New = @'
-            var part = pair.Value;
-            if (part == null || part.RootBoneName == null) continue;
-            if (!part.CanReduceUnitHP) continue;
-'@
-        })
+        Id = 'F02'; Name = 'tracker-wrong-distance'; File = 'BM\Battle\CombatTracker.cs'; Expected = @('C01a');
+        Edits = @(@{ Old = 'RecalcAzimuth(bossPos)), dist);'; New = 'RecalcAzimuth(bossPos)), 2.75);' })
     },
     @{
-        Id = 'F03'; Name = 'centimeters-reported-as-meters'; File = 'BM\Battle\BossDistance.cs'; Expected = @('G01b');
-        Edits = @(@{
-            Old = @'
-                    return BossDistanceReading.Contact(rawCm / CmPerMeter, rawCm);
-'@
-            New = @'
-                    return BossDistanceReading.Contact(rawCm, rawCm);
-'@
-        })
-    },
-    @{
-        Id = 'F04'; Name = 'invalid-geometry-fabricates-zero'; File = 'BM\Battle\BossDistance.cs'; Expected = @('G09a');
-        Edits = @(@{
-            Old = @'
-            return BossDistanceReading.Fallback(fallbackMeters, "fallback-geometry-unconfirmed");
-'@
-            New = @'
-            return BossDistanceReading.Fallback(0.0, "fallback-geometry-unconfirmed");
-'@
-        })
-    },
-    @{
-        Id = 'F05'; Name = 'reuse-previous-same-name-body'; File = 'BM\Battle\BossDistance.cs'; Expected = @('G20b');
-        Edits = @(
-            @{
-                Old = @'
-    internal const int MaxRootCandidates = 128;
-'@
-                New = @'
-    internal const int MaxRootCandidates = 128;
-    static AActor? _lastBodyOwner;
-    static double _lastBodyRaw;
-'@
-            },
-            @{
-                Old = @'
-            if (!(maxExtent >= LargeMinExtentCm))
-                return BossDistanceReading.Fallback(fallbackMeters, "fallback-not-large");
-'@
-                New = @'
-            if (!(maxExtent >= LargeMinExtentCm))
-                return BossDistanceReading.Fallback(fallbackMeters, "fallback-not-large");
-            if (_lastBodyOwner != null && !ReferenceEquals(_lastBodyOwner, unit)
-                && string.Equals(_lastBodyOwner.GetName(), unit.GetName(), StringComparison.Ordinal))
-                return BossDistanceReading.Contact(_lastBodyRaw / CmPerMeter, _lastBodyRaw);
-'@
-            },
-            @{
-                Old = @'
-                double rawCm = DistanceCm(origin, point);
-                if (FiniteDouble(rawCm))
-                    return BossDistanceReading.Contact(rawCm / CmPerMeter, rawCm);
-'@
-                New = @'
-                double rawCm = DistanceCm(origin, point);
-                if (FiniteDouble(rawCm))
-                {
-                    _lastBodyOwner = unit;
-                    _lastBodyRaw = rawCm;
-                    return BossDistanceReading.Contact(rawCm / CmPerMeter, rawCm);
-                }
-'@
-            }
-        )
-    },
-    @{
-        Id = 'F06'; Name = 'write-new-distance-back-to-scan-target'; File = 'A11yMod\EnvironmentScanSpeaker.cs'; Expected = @('S01d','S01e');
-        Edits = @(@{
-            Old = @'
-        var name = EnvironmentScanner.FormatAliveTarget(t.Name, t.HealthPercent, dir, spokenDistance);
-'@
-            New = @'
-        t.Distance = spokenDistance;
-        var name = EnvironmentScanner.FormatAliveTarget(t.Name, t.HealthPercent, dir, spokenDistance);
-'@
-        })
+        Id = 'F03'; Name = 'nav-wrong-distance'; File = 'BM\Navigation\NavMenu.cs'; Expected = @('N01a');
+        Edits = @(@{ Old = 'FormatAliveTarget(target.Name, hpPct, dir, dist)'; New = 'FormatAliveTarget(target.Name, hpPct, dir, 2.75)' })
     }
 )
 
@@ -133,7 +39,7 @@ foreach ($f in $faults) {
     $id = $f.Id
     $faultDir = Join-Path $runDir "mutants\$id"
     $mod = Join-Path $faultDir 'csharp\WkAccess'
-    $files = @('BM\Battle\BossDistance.cs', 'A11yMod\EnvironmentScanSpeaker.cs', 'BM\Battle\CombatTracker.cs', 'BM\Navigation\NavMenu.cs')
+    $files = @('A11yMod\EnvironmentScanSpeaker.cs', 'BM\Battle\CombatTracker.cs', 'BM\Navigation\NavMenu.cs')
     foreach ($rel in $files) {
         $dst = Join-Path $mod $rel
         New-Item -ItemType Directory -Force -Path (Split-Path -Parent $dst) | Out-Null
@@ -200,7 +106,7 @@ $cleanRunCode = $LASTEXITCODE
 [IO.File]::WriteAllLines((Join-Path $runDir 'clean-run.log'), [string[]]$cleanOut, $utf8)
 $cleanResult = if (Test-Path -LiteralPath $cleanReport) { @([IO.File]::ReadAllLines($cleanReport, [Text.Encoding]::UTF8) | Where-Object { $_.StartsWith('RESULT ') })[-1] } else { '<missing>' }
 Add-Log "CLEAN buildExit=$cleanBuildCode runExit=$cleanRunCode $cleanResult"
-$cleanOk = ($cleanBuildCode -eq 0) -and ($cleanRunCode -eq 0) -and ($cleanResult -match '^RESULT pass=172 fail=0$')
+$cleanOk = ($cleanBuildCode -eq 0) -and ($cleanRunCode -eq 0) -and ($cleanResult -match '^RESULT pass=[1-9][0-9]* fail=0$')
 
 $summary = New-Object System.Collections.Generic.List[string]
 $summary.Add('BossDistanceCheck reverse validation summary')

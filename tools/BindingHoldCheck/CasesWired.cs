@@ -29,9 +29,9 @@ public static partial class Program
             Eq(Lbl(BindingHold.CameraDown), "方向下键", "H01.10", "下转默认沿用方向下键");
             Eq(Lbl(BindingHold.MouseLeft), "J键", "H01.11", "左键默认沿用 J");
             Eq(Lbl(BindingHold.MouseRight), "K键", "H01.12", "右键默认沿用 K");
-            Eq(Lbl(BindingHold.LeftShift), "右Shift键", "H01.13", "右 Shift 默认沿用");
-            Eq(Lbl(BindingHold.LeftCtrl), "右Ctrl键", "H01.14", "右 Ctrl 默认沿用");
-            Eq(ModBindingCore.Actions.Count(a => a.SupportsKeyboard && a.DefaultKeyboard != null), 38, "H01.15", "28个原默认、路标与试听、8个持续动作");
+            Eq(Lbl(BindingHold.LeftShift), null, "H01.13", "模拟左 Shift 默认空");
+            Eq(Lbl(BindingHold.LeftCtrl), null, "H01.14", "模拟左 Ctrl 默认空");
+            Eq(ModBindingCore.Actions.Count(a => a.SupportsKeyboard && a.DefaultKeyboard != null), 36, "H01.15", "28个原默认、路标与试听、6个持续动作");
         } };
 
         yield return new CaseDef { Id = "H02", WiredOnly = true, Title = "真实键盘入口四向：按下即开始、按住连续帧转、松开当拍停且无残留", Run = () => {
@@ -81,27 +81,52 @@ public static partial class Program
             Eq(MouseCount("LD") + MouseCount("RD") + MouseCount("LU") + MouseCount("RU"), 4, "H03.11", "全程恰两次按下两次松开");
         } };
 
-        yield return new CaseDef { Id = "H04", WiredOnly = true, Title = "真实键盘右Shift/右Ctrl：原开关默认关；开后按住松开注入左修饰并精确配平", Run = () => {
+        yield return new CaseDef { Id = "H04", WiredOnly = true, Title = "真实键盘右Shift/右Ctrl：旧配置关闭时按新绑定模拟左修饰", Run = () => {
             Setup();
-            SetModifierVk(VK_SHIFT, true); RawDown(EKeys.RightShift); SetModifierVk(VK_SHIFT, false);
-            Check(!BindingHold.IsHeld(BindingHold.LeftShift), "H04.01", "默认关闭：右Shift按下不开始");
-            Eq(KeyOut.Count, 0, "H04.02", "默认关闭零输出");
-            RawUp(EKeys.RightShift);
-            RightSideKeys.SetEnabled(true);
+            Store.Values["battle.rightSideKeys"] = false;
+            ModBindingCore.Reload();
             SetModifierVk(VK_SHIFT, true); RawDown(EKeys.RightShift);
-            Check(BindingHold.IsHeld(BindingHold.LeftShift), "H04.03", "开启后右Shift开始");
+            SetModifierVk(VK_SHIFT, false); RawUp(EKeys.RightShift);
+            SetModifierVk(VK_CONTROL, true); RawDown(EKeys.RightControl);
+            SetModifierVk(VK_CONTROL, false); RawUp(EKeys.RightControl);
+            Eq(KeyOut.Count, 0, "H04.empty", "未绑定时右 Shift 和右 Ctrl 均不模拟");
+            Check(SetKb(BindingHold.LeftShift, BK("RightShift", shift: true)).Ok, "H04.bindShift", "手动绑定右 Shift");
+            Check(SetKb(BindingHold.LeftCtrl, BK("RightControl", ctrl: true)).Ok, "H04.bindCtrl", "手动绑定右 Ctrl");
+            SetModifierVk(VK_SHIFT, true); RawDown(EKeys.RightShift);
+            Check(BindingHold.IsHeld(BindingHold.LeftShift), "H04.03", "绑定后右Shift开始");
             Eq(string.Join(",", KeyOut), "ShiftDown", "H04.04", "发一次LeftShift按下");
             RawDown(EKeys.RightShift);
             Eq(KeyCount("ShiftDown"), 1, "H04.05", "系统重复不重发");
-            SetModifierVk(VK_CONTROL, true); RawDown(EKeys.RightControl);
-            Check(BindingHold.IsHeld(BindingHold.LeftCtrl), "H04.06", "右Ctrl独立开始");
-            Eq(KeyCount("CtrlDown"), 1, "H04.07", "发一次LeftCtrl按下");
             SetModifierVk(VK_SHIFT, false); RawUp(EKeys.RightShift);
-            Check(!BindingHold.IsHeld(BindingHold.LeftShift) && BindingHold.IsHeld(BindingHold.LeftCtrl), "H04.08", "松右Shift不误停右Ctrl");
-            Eq(KeyCount("ShiftUp") + "/" + KeyCount("CtrlUp"), "1/0", "H04.09", "只抬LeftShift");
+            Check(!BindingHold.IsHeld(BindingHold.LeftShift) && !BindingHold.IsHeld(BindingHold.LeftCtrl), "H04.06", "松开右 Shift 不误触右 Ctrl");
+            Eq(KeyCount("ShiftUp") + "/" + KeyCount("CtrlUp"), "1/0", "H04.07", "只抬LeftShift");
+            SetModifierVk(VK_CONTROL, true); RawDown(EKeys.RightControl);
+            Check(BindingHold.IsHeld(BindingHold.LeftCtrl), "H04.08", "右Ctrl独立开始");
+            Eq(KeyCount("CtrlDown"), 1, "H04.09", "发一次LeftCtrl按下");
             SetModifierVk(VK_CONTROL, false); RawUp(EKeys.RightControl);
             Check(!BindingHold.IsHeld(BindingHold.LeftCtrl), "H04.10", "松右Ctrl停");
-            Eq(string.Join(",", KeyOut), "ShiftDown,CtrlDown,ShiftUp,CtrlUp", "H04.11", "左右修饰输出严格配平");
+            Eq(string.Join(",", KeyOut), "ShiftDown,ShiftUp,CtrlDown,CtrlUp", "H04.11", "左右修饰输出严格配平");
+            var letter = new FKey("L");
+            Check(SetKb(BindingHold.LeftCtrl, BK("L")).Ok, "H04.L1", "改绑到 L");
+            ModBindingCore.Reload();
+            SetModifierVk(VK_CONTROL, true); RawDown(EKeys.RightControl);
+            SetModifierVk(VK_CONTROL, false); RawUp(EKeys.RightControl);
+            Eq(KeyOut.Count, 4, "H04.L2", "重载后旧键已失效");
+            RawDown(letter); RawUp(letter);
+            Eq(string.Join(",", KeyOut), "ShiftDown,ShiftUp,CtrlDown,CtrlUp,CtrlDown,CtrlUp", "H04.L3", "L 按下和松开各发一次");
+            RawDown(letter);
+            Check(ClearKb(BindingHold.LeftCtrl).Ok, "H04.L4", "按住 L 时清空绑定");
+            Eq((KeyCount("CtrlDown"), KeyCount("CtrlUp")), (3, 3), "H04.L5", "清空立即释放左 Ctrl");
+            RawUp(letter); RawDown(letter); RawUp(letter);
+            Eq(KeyOut.Count, 8, "H04.L6", "清空后不触发，迟到松开不重复释放");
+            Check(SetKb(BindingHold.LeftCtrl, BK("L")).Ok, "H04.L7", "重新绑定 L");
+            RawDown(letter);
+            GameWindow.Foreground = false; TickFrame();
+            Eq((KeyCount("CtrlDown"), KeyCount("CtrlUp")), (4, 4), "H04.L8", "失焦释放左 Ctrl");
+            GameWindow.Foreground = true; RawUp(letter);
+            Check(RestoreKb().Ok, "H04.12", "恢复键盘默认");
+            Eq(Lbl(BindingHold.LeftShift), null, "H04.13", "恢复后模拟左 Shift 未绑定");
+            Eq(Lbl(BindingHold.LeftCtrl), null, "H04.14", "恢复后模拟左 Ctrl 未绑定");
         } };
 
         yield return new CaseDef { Id = "H06", WiredOnly = true, Title = "真实手柄入口：A临时绑左转，按下即转、松开停；录入前默认全空", Run = () => {
@@ -253,7 +278,7 @@ public static partial class Program
 
         yield return new CaseDef { Id = "H14", WiredOnly = true, Title = "真实键盘录入单独右Shift：先松开才提交，标签不重复Shift前缀，随后该键可按住左转", Run = () => {
             Setup();
-            Check(ClearKb(BindingHold.LeftShift).Ok, "H14.01", "腾出默认右Shift");
+            Eq(Lbl(BindingHold.LeftShift), null, "H14.01", "右 Shift 未被默认占用");
             Check(ModBindingCore.BeginCapture(BindingHold.CameraLeft, BindingDevice.Keyboard).Ok, "H14.02", "进入左转录入");
             SetModifierVk(VK_SHIFT, true); RawDown(EKeys.RightShift);
             Check(ModBindingCore.CaptureInfo.Active, "H14.03", "右Shift按下暂不结单，等确认单独修饰或组合");
@@ -411,9 +436,9 @@ public static partial class Program
 
         yield return new CaseDef { Id = "H25", WiredOnly = true, Title = "模拟左修饰回送不递归触发自己/其它快捷：镜头绑LeftShift遇RightShift注入仍保持停止", Run = () => {
             Setup();
+            Check(SetKb(BindingHold.LeftShift, BK("RightShift", shift: true)).Ok, "H25.bind", "手动绑定右 Shift");
             Check(SetKb(BindingHold.CameraLeft, BK("LeftShift", shift: true)).Ok, "H25.01", "把左转临时绑到LeftShift（含其物理Shift位）这个模拟输出去向");
             Eq(Lbl(BindingHold.CameraLeft), "左Shift键", "H25.02", "标签为左Shift键");
-            RightSideKeys.SetEnabled(true);
             _echoSynthetic = true;
             SetModifierVk(VK_SHIFT, true); RawDown(EKeys.RightShift); SetModifierVk(VK_SHIFT, false);
             Check(BindingHold.IsHeld(BindingHold.LeftShift), "H25.03", "RightShift正常启动右侧注入动作");

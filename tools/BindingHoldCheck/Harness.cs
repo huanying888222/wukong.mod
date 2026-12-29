@@ -81,7 +81,6 @@ public static partial class Program
         var pawn = new APawn { Name = "hold-player" };
         var pc = new APlayerController();
         WkUtils.ControlledPawn = pawn; WkUtils.PlayerController = pc;
-        RightSideKeys.SetEnabled(false);
         BindingInput.Start();
         // 主副本用同一公开新接口逐项验核心；完整镜像这两句已由真实 BindingInput.Start 调用，幂等。
         ModBindingCore.RegisterHoldActions();

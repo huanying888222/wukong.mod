@@ -33,7 +33,7 @@ internal static partial class Program
         bool sameOld = w.Legacy.All(p => w.All.Any(x => ReferenceEquals(x, p.Value)));
         Check("G05a", "12个既有声音条目是原对象迁移，配置键不变，未重建/重置其状态", sameOld && w.Legacy.Count == 12 && w.Legacy.Keys.All(k => all.Count(x => x.Key == k) == 1));
         var movedKeys = new HashSet<string>(w.Legacy.Keys);
-        Check("G05b", "原战斗辅助/导航辅助不再保留这些旧声音行，非声音哨兵仍原样", w.Battle.Items.All(x => !movedKeys.Contains(x.Key)) && w.Nav.Items.All(x => !movedKeys.Contains(x.Key)) && w.Battle.Items.Any(x => x.Key == "battle.rightSideKeys") && w.Nav.Items.Any(x => x.Key == "nav.autopath"));
+        Check("G05b", "原战斗辅助/导航辅助不再保留这些旧声音行，非声音哨兵仍原样", w.Battle.Items.All(x => !movedKeys.Contains(x.Key)) && w.Nav.Items.All(x => !movedKeys.Contains(x.Key)) && w.Battle.Items.Any(x => x.Key == "battle.followLock") && w.Nav.Items.Any(x => x.Key == "nav.autopath"));
         Check("G05c", "第三批击杀条目对象与稳定键原样保留", ReferenceEquals(w.Combat.Items.Single(x => x.Key == "audio.combat.kill"), SettingsRegistry.Groups.SelectMany(g => g.AllSettings()).Single(x => x.Key == "audio.combat.kill")) && w.Combat.Items.Single(x => x.Key == "audio.combat.kill").DefaultBool);
         Check("G05d", "导航旧三类扫描距离设置在导航辅助原处未被声音页吞掉", w.Nav.Items.Any(x => x.Key == ScanRadiusSettings.EnemyKey) && w.Nav.Items.Any(x => x.Key == ScanRadiusSettings.InteractKey) && w.Nav.Items.Any(x => x.Key == ScanRadiusSettings.BuildingKey) && w.All.All(x => !x.Key.StartsWith("nav.scanRadius")));
 

@@ -43,7 +43,7 @@ internal static partial class Program
         }
 
         // 1) 实际编译输入就是磁盘上这些文件；拒绝旧 exe 冒充修改后源码的测试结论。
-        bool allHash = SourceInfo.Phase == "After" && SourceInfo.Files.Length == 4;
+        bool allHash = SourceInfo.Phase == "After" && SourceInfo.Files.Select(row => row.Path).ToHashSet().SetEquals(Probes);
         foreach (var row in SourceInfo.Files)
         {
             string p = Path.Combine(root, row.Path.Replace('/', Path.DirectorySeparatorChar));
@@ -52,7 +52,7 @@ internal static partial class Program
             Need("Q01-" + Path.GetFileName(row.Path), ok, $"{row.Path} buildSha={row.Sha256} diskSha={actual}");
             allHash &= ok;
         }
-        Need("Q01", allHash, "四份编译输入：新增 BossDistance + 三个实际接线生产文件，编译时与运行时哈希一致");
+        Need("Q01", allHash, "三个实际播报入口，编译时与运行时哈希一致");
 
         // 2) 修前快照必须是 baseline 里的原字节；不是手抄的“参考算法”。
         string tool = Path.Combine(root, "tools", "BossDistanceCheck", "Baseline");
@@ -92,43 +92,16 @@ internal static partial class Program
         string refs = string.Join(",", formatterRefs);
         Need("Q04", refs == "A11yMod/EnvironmentScanSpeaker.cs,BM/Battle/CombatTracker.cs,BM/Navigation/EnvironmentScanner.cs,BM/Navigation/NavMenu.cs", "FormatAliveTarget 的实际引用文件=" + refs);
 
-        // 5) 三个接线文件各只有一处 BossDistance.ForSpeech，且都只是最终拼句前取数。
+        // 5) 三个入口均已移除大型 Boss 估距。
         foreach (var rel in new[] { "A11yMod/EnvironmentScanSpeaker.cs", "BM/Battle/CombatTracker.cs", "BM/Navigation/NavMenu.cs" })
         {
             string src = File.ReadAllText(Path.Combine(prod, rel.Replace('/', Path.DirectorySeparatorChar)), Encoding.UTF8);
             int uses = Count(src, "BossDistance.ForSpeech");
-            Need("Q05-" + Path.GetFileName(rel), uses == 1, $"{rel} BossDistance.ForSpeech 引用数={uses}");
+            Need("Q05-" + Path.GetFileName(rel), uses == 0, $"{rel} BossDistance.ForSpeech 引用数={uses}");
         }
 
-        // 6) 新增估距源码没有写接口、定时器/线程/事件/缓存；不是只靠注释声称。
-        string bd = File.ReadAllText(Path.Combine(prod, "BM", "Battle", "BossDistance.cs"), Encoding.UTF8);
-        // 仅检查真实代码行：先去掉 // 后注释（引号里没有 //），说明里提到参考模块名不算调用。
-        string bdCode = string.Join("\n", bd.Replace("\r\n", "\n").Split('\n').Select(line =>
-        {
-            int c = line.IndexOf("//", StringComparison.Ordinal);
-            return c >= 0 ? line.Substring(0, c) : line;
-        }));
-        string[] banned = { "System.Threading", "Task.", "new Timer", "RegisterWindow", "OnAnnounce", "event ", " += ", " -= ", "SetActor", "SetControlRotation", "UpdateAzimuth", "PlayRadar", "PlayScan", "SpatialBeep", "Teleport", "LockTarget", "AimBody" };
-        var hits = banned.Where(b => bdCode.Contains(b, StringComparison.Ordinal)).ToArray();
-        Need("Q06a", hits.Length == 0, "BossDistance 写侧/调度/参考模块禁词命中=" + (hits.Length == 0 ? "无" : string.Join("|", hits)));
-        Need("Q06b", bdCode.Contains("GetAllPartInfo", StringComparison.Ordinal) && !bdCode.Contains("CanReduceUnitHP", StringComparison.Ordinal) && !bdCode.Contains("ReduceHPAdditionRatio", StringComparison.Ordinal) && !bdCode.Contains("IsBreak", StringComparison.Ordinal) && !bdCode.Contains("IsPartHPLocked", StringComparison.Ordinal) && !bdCode.Contains("GetHitPartID", StringComparison.Ordinal),
-            "主路 Contact + 备路根骨只读几何；生产代码不读 CanReduceUnitHP/ReduceHPAdditionRatio/IsBreak/IsPartHPLocked/Match");
-        var staticFields = System.Text.RegularExpressions.Regex.Matches(bdCode,
-            @"(?m)^\s*(?:public|internal|private|protected)?\s*static\s+(?!class\b)(?:readonly\s+)?[\w<>,.\[\]?]+\s+(\w+)\s*(?:=|;)");
-        Need("Q06c", staticFields.Count == 0 && !bdCode.Contains(" volatile", StringComparison.Ordinal),
-            "BossDistance 无静态可变字段/缓存：static/readonly/volatile 字段匹配数=" + staticFields.Count + "；仅 const、方法与一次调用内局部集合");
-
-        // 7) 关键不改文件与 baseline 字节一致。完整基线另由交付脚本逐条核对 578 份。
-        foreach (var rel in new[] { "BM/Navigation/EnvironmentScanner.cs", "BM/Navigation/WaypointSonar.cs", "A11yMod/GameTargetLock.cs", "BM/Battle/FollowLock.cs", "BM/Battle/DefeatSpeaker.cs", "A11y/SpatialBeep.cs", "BM/Navigation/NavMenu.Teleport.cs" })
-        {
-            string diskRel = "csharp/WkAccess/" + rel;
-            string p = Path.Combine(root, diskRel.Replace('/', Path.DirectorySeparatorChar));
-            string actual = File.Exists(p) ? ShaOf(p) : "<missing>";
-            bool match = baseline.TryGetValue(diskRel, out var expect) && actual == expect;
-            bool joint = baseline.TryGetValue("joint/" + diskRel, out var agreed) && actual == agreed;
-            bool soundMenu = baseline.TryGetValue("joint4/" + diskRel, out var batch4) && actual == batch4;
-            Need("Q07-" + Path.GetFileName(rel), match || joint || soundMenu, $"{rel} 源文件符合原始底稿或联合验收指纹 {actual}");
-        }
+        Need("Q06", !File.Exists(Path.Combine(prod, "BM", "Battle", "BossDistance.cs")), "已移除大型 Boss 估距文件");
+        Need("Q07", !WkAccess.BM.Battle.CombatTracker.Enabled, "未加载配置时战斗追踪默认关闭");
 
         sb.AppendLine("SOURCE_PROVENANCE:");
         foreach (var row in SourceInfo.Files) sb.AppendLine("  " + row.Path + " = " + row.Sha256);

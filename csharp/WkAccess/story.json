@@ -520,7 +520,10 @@
         "name": "支线1·毒统领",
         "route": [
           { "name": "山脚-见鹿林", "kind": "shrine" },
-          { "name": "毒统领", "kind": "boss", "optional": true, "note": "共4只，打1只得图鉴/七十难" }
+          { "name": "毒统领1", "kind": "boss", "optional": true, "x": 1685, "y": 1385, "z": -490, "note": "共4只，打1只得图鉴/七十难。第一只用花果山路线网记录的游戏坐标，另三只按编号查 areas.json。" },
+          { "name": "毒统领2", "kind": "boss", "optional": true },
+          { "name": "毒统领3", "kind": "boss", "optional": true },
+          { "name": "毒统领4", "kind": "boss", "optional": true }
         ]
       },
       {

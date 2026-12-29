@@ -50,7 +50,6 @@ $navOut = $header + "`n" + $utf8NoBomMethod + "`n}`n"
 [IO.File]::WriteAllText((Join-Path $OutDir 'NavSpeechProbe.g.cs'), $navOut, $utf8)
 
 $files = @(
-    @{ Path = [IO.Path]::GetFullPath((Join-Path $ModRoot 'BM\Battle\BossDistance.cs')); Display = 'csharp/WkAccess/BM/Battle/BossDistance.cs' },
     @{ Path = [IO.Path]::GetFullPath((Join-Path $ModRoot 'A11yMod\EnvironmentScanSpeaker.cs')); Display = 'csharp/WkAccess/A11yMod/EnvironmentScanSpeaker.cs' },
     @{ Path = [IO.Path]::GetFullPath((Join-Path $ModRoot 'BM\Battle\CombatTracker.cs')); Display = 'csharp/WkAccess/BM/Battle/CombatTracker.cs' },
     @{ Path = $navPath; Display = 'csharp/WkAccess/BM/Navigation/NavMenu.cs' }

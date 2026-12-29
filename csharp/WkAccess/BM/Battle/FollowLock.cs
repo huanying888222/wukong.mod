@@ -67,12 +67,8 @@ namespace WkAccess.BM.Battle;
 public static class FollowLock
 {
     // ── 开关 ──
-    /// <summary>总开关（设置菜单／WkConfig.json 共用，**默认开**）。
-    /// 关着 = 本功能不存在：不订阅、不播报、不回锁、零开销，游戏怎么锁还怎么锁。
-    /// <para>2026-12-13（v1.5.0）从"默认关"改成"默认开"（用户口径：默认设置要和他自己现在用的
-    /// 那套一样，他存档里这条是 <c>true</c>）。启动时字段直接为真，事件订阅照样由
-    /// <see cref="OnSceneReady"/>（进图那一拍）挂上 —— <see cref="SetEnabled"/>(true) 走的也是同一条 Activate。</para></summary>
-    public static bool Enabled = true;
+    /// <summary>总开关，默认关闭。启动时应用玩家保存的设置。</summary>
+    public static bool Enabled = false;
 
     // ── 跟着谁 ──
     static AActor? _target;          // 跟着的那只（活着的敌人）
@@ -176,6 +172,7 @@ public static class FollowLock
     /// <b>不会为此起任何定时器。</b></summary>
     static void Activate(string why)
     {
+        if (!GameState.IsInGame) return;
         try
         {
             if (!Enabled) return;

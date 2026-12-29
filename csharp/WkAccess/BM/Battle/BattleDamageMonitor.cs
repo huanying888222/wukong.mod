@@ -83,7 +83,7 @@ public static class BattleDamageMonitor
         }
     }
 
-    public static void Stop()
+    internal static void LeaveGameplay()
     {
         if (_events != null)
         {
@@ -97,7 +97,11 @@ public static class BattleDamageMonitor
         _subscribed = false;
 
         UnhookVitals();
+    }
 
+    public static void Stop()
+    {
+        LeaveGameplay();
         // 热重载复位（2026-08-16 修复）：B1CSharpLoader 热重载时程序集复用，静态字段跨重载保留，
         // 若不清零，上次开启的秒怪/锁血会在 Ctrl+F5 后静默继续生效（玩家会误以为"没开却秒怪"）。
         // 复位到默认关闭，保证热重载后总是回到正常游戏。

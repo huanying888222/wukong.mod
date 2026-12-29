@@ -33,7 +33,8 @@ namespace WkAccess.BM
         public static int FsmState = SGI_Global.InBattleStandAlone;
         public static bool TravelLevel;
         public static bool AlertEventDriven = true;
-        public static bool AlertFullySubscribed = true;
+        public static bool AlertFullySubscribed;
+        public static bool AlertCanSubscribe = true;
 
         public static void Reset()
         {
@@ -45,7 +46,8 @@ namespace WkAccess.BM
             FsmState = SGI_Global.InBattleStandAlone;
             TravelLevel = false;
             AlertEventDriven = true;
-            AlertFullySubscribed = true;
+            AlertFullySubscribed = false;
+            AlertCanSubscribe = true;
         }
     }
 
@@ -122,19 +124,21 @@ namespace WkAccess.BM
         public string GetName() => Name;
     }
 
-    public sealed class GSUIPage
+    public class GSUIPage
     {
         public string Name = "TestPage";
     }
 
     public sealed class PageOperator
     {
+        public GSBindProp<GSUIPage> TopPage = new();
         public bool Showing;
         public bool PageGraphRawIsUiPageShowIng(int pageId) => Showing;
     }
 
     public static class GSG
     {
+        public static object Context = new();
         public static PageOperator? GSPageOP = new PageOperator();
     }
 
@@ -145,11 +149,16 @@ namespace WkAccess.BM
 
     public static class GameState
     {
+        // 原时钟场景假定已进入存档。进场回放从未就绪状态开始。
+        public static bool GameplayReady;
+        public static bool InGameScene => LastScene == GameScene.InGame;
+        public static bool InLoadingScene => LastScene == GameScene.Loading;
+        public static bool IsInGame => GameplayReady && InGameScene;
         public enum GameScene { MainMenu, InGame, Startup, LogIn, Loading }
         public static string? CurrentMapName;
         public static readonly HashSet<int> VisiblePages = new();
         public static GameScene LastScene;
-        public static void SetScene(GameScene scene) { LastScene = scene; }
+        public static void SetScene(GameScene scene) { LastScene = scene; Probe.SceneChanges.Add(scene); }
         public static void SetMapName(string name) => CurrentMapName = name;
         public static void SetPageActive(int pageId, bool active)
         {
@@ -159,6 +168,7 @@ namespace WkAccess.BM
         public static void Clear()
         {
             Probe.GameStateClearCount++;
+            LastScene = GameScene.Startup;
             CurrentMapName = null;
             VisiblePages.Clear();
         }
@@ -187,12 +197,6 @@ namespace WkAccess.BM
         static bool _eventsSubscribed;
         static bool _gsgAvailable;
 
-        static void UpdateScene(GameState.GameScene newScene)
-        {
-            GameState.SetScene(newScene);
-            Probe.SceneChanges.Add(newScene);
-        }
-
         static void UnsubscribeEvents() { }
 
         /// <summary>正式 SceneMonitor.TryInit 的替身：只记录调用与成功状态。</summary>
@@ -217,7 +221,6 @@ namespace WkAccess.BM
             "keyboard" => _gateKeyboard,
             "mouse" => _gateMouse,
             "xinput" => _gateXInput,
-            "right" => _gateRightKeys,
             "scene" => _gateMonitor,
             "attackAlert" => _gateAttackAlert,
             "soundHint" => _gateSoundHint,
@@ -243,6 +246,12 @@ namespace WkAccess.BM
             A11yLog.Entries.Clear();
             Probe.Reset();
             SimEnv.Reset();
+            ResetEntry();
+            GameState.LastScene = GameState.GameScene.InGame;
+            GameState.GameplayReady = true;
+            GSG.GSPageOP = new();
+            BGWGameInstanceCS.Loading = 0;
+            BGUCharacterCS.Initialized = false;
 
             foreach (var field in typeof(SceneMonitor).GetFields(BindingFlags.Static | BindingFlags.NonPublic | BindingFlags.Public | BindingFlags.DeclaredOnly))
             {
@@ -302,7 +311,11 @@ namespace WkAccess.A11y.UE
 
     public static class WkUtils
     {
-        public static UObject? GetWorld() => SimEnv.WorldAvailable ? SimEnv.WorldObject : null;
+        public static UObject? GetWorld()
+        {
+            Probe.Poll("world");
+            return SimEnv.WorldAvailable ? SimEnv.WorldObject : null;
+        }
     }
 }
 
@@ -320,15 +333,18 @@ namespace WkAccess.BM.UI
 
     public static class PageHintDetector
     {
+        public static bool EventDriven => false;
         public static void Poll() => Probe.Poll("PageHintDetector");
     }
     public static class LearnTalentAnnouncer
     {
+        public static bool EventDriven => false;
         public static void Poll() => Probe.Poll("LearnTalentAnnouncer");
     }
     public static class ChapterAwardAnnouncer
     {
-        public static void Poll() => Probe.Poll("ChapterAwardAnnouncer");
+        public static bool NeedsTopPageReconcile => true;
+        public static void ReconcileTopPage() => Probe.Poll("ChapterAwardAnnouncer");
     }
     public static class BossRushSettlementAnnouncer
     {
@@ -345,12 +361,16 @@ namespace WkAccess.BM.UI
     }
     public static class PopupSpeaker
     {
+        public static void BeginGameplay() => Probe.Poll("PopupSpeaker.BeginGameplay");
+        public static void EndGameplay() => Probe.Poll("PopupSpeaker.EndGameplay");
         public static void Start() => Probe.PopupStarts++;
         public static void Stop() => Probe.PopupStops++;
         public static void Poll() => Probe.PopupPolls++;
     }
     public static class SoundHintSpeaker
     {
+        public static void OnPlayerReady() => Probe.Poll("SoundHintSpeaker.OnPlayerReady");
+        public static void EndGameplay() => Probe.Poll("SoundHintSpeaker.EndGameplay");
         public static void TryInit(UObject? world) => Probe.Record("soundHint", world);
         public static bool EventDriven => Probe.IsSubscribed("soundHint");
         public static void Tick() => Probe.Poll("SoundHintSpeaker.Tick");
@@ -373,6 +393,7 @@ namespace WkAccess.BM.UI
     }
     public static class LoadingAnnouncer
     {
+        public static void OnLoadingPauseEnded() => Probe.Poll("LoadingAnnouncer.OnLoadingPauseEnded");
         public static void TryInit(UObject world) => Probe.Record("loadingAnnouncer", world);
         public static bool Subscribed => Probe.IsSubscribed("loadingAnnouncer");
     }
@@ -389,6 +410,9 @@ namespace WkAccess.BM.Navigation
     }
     public static class RebirthPointLibrary
     {
+        public static void NotifySceneReady() => Probe.Poll("RebirthPointLibrary.NotifySceneReady");
+        public static void Stop() => Probe.Poll("RebirthPointLibrary.Stop");
+        public static bool EventDriven => false;
         public static void PollCollect() => Probe.Poll("RebirthPointLibrary.PollCollect");
     }
     public static class EnemyTracker
@@ -408,13 +432,9 @@ namespace WkAccess.A11yMod
     }
     public static class MouseHoldKeys
     {
+        public static void RecheckGates() => Probe.Poll("MouseHoldKeys.RecheckGates");
         public static void TryInit(UObject? world) => Probe.Record("mouse", world);
         public static bool Subscribed => Probe.IsSubscribed("mouse");
-    }
-    public static class RightSideKeys
-    {
-        public static void TryInit(UObject? world) => Probe.Record("right", world);
-        public static bool Subscribed => Probe.IsSubscribed("right");
     }
 }
 
@@ -424,28 +444,38 @@ namespace WkAccess.BM.Battle
 
     public static class BattleDamageMonitor
     {
+        public static void LeaveGameplay() => Probe.Poll("BattleDamageMonitor.LeaveGameplay");
         public static bool LockVitalsEnabled;
         public static void TryInit(UObject context) => Probe.Record("battleDamage", context);
         public static bool Subscribed => Probe.IsSubscribed("battleDamage");
     }
     public static class AttackAlertMonitor
     {
+        public static void Stop() => Probe.Poll("AttackAlertMonitor.Stop");
         public static long NowMs => SimEnv.AlertMs;
         public static bool EventDriven => SimEnv.AlertEventDriven;
         public static bool FullySubscribed => SimEnv.AlertFullySubscribed;
-        public static void TryInit(UObject context) => Probe.Record("attackAlert", context);
+        public static void TryInit(UObject context)
+        {
+            Probe.Record("attackAlert", context);
+            SimEnv.AlertFullySubscribed = EventDriven && SimEnv.AlertCanSubscribe;
+        }
     }
     public static class CombatGate
     {
+        public static void Reset() => Probe.Poll("CombatGate.Reset");
+        public static bool EventDriven => false;
         public static void Poll() => Probe.Poll("CombatGate.Poll");
     }
     public static class DefeatSpeaker
     {
+        public static void Stop() => Probe.Poll("DefeatSpeaker.Stop");
         public static void TryInit(UObject context) => Probe.Record("defeat", context);
         public static bool Subscribed => Probe.IsSubscribed("defeat");
     }
     public static class DefeatBannerSpeaker
     {
+        public static void Stop() => Probe.Poll("DefeatBannerSpeaker.Stop");
         public static void TryInit(UObject world) => Probe.Record("defeatBanner", world);
         public static bool Subscribed => Probe.IsSubscribed("defeatBanner");
     }

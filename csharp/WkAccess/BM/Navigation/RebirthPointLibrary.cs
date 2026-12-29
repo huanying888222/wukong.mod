@@ -37,15 +37,19 @@ public static class RebirthPointLibrary
 {
     public class Entry
     {
-        public string Name = "";     // 游戏 DB 名（与行旅图同源）
+        string _name = "";
+        internal string Key { get; private set; } = "";
+        public string Name
+        {
+            get => _name;
+            set { _name = value; Key = AreasData.NormalizeName(value); }
+        }
         public int MapId;            // 所属地图（FUStRebirthPointDesc.MapID）
         public FVector? Pos;         // 原生坐标（该地图被游览过才有）；null=未收集
     }
 
     /// <summary>ConfigID → 条目（ID 是全局唯一 key，比名字稳）。</summary>
     static readonly Dictionary<int, Entry> _byId = new();
-    /// <summary>归一化游戏名 → ConfigID（站名匹配用；同名字不同地图取最近一次）。</summary>
-    static readonly Dictionary<string, int> _idByName = new();
     /// <summary>Boss/精英首见位置（2026-08-13）：归一化名 → 位置。Boss 无 ConfigID 全局表，
     /// 只能现场见过时记录（首见位置≈出生点附近）。</summary>
     static readonly Dictionary<string, FVector> _bossPos = new();
@@ -98,7 +102,6 @@ public static class RebirthPointLibrary
                 }
                 if (id <= 0) continue;
                 _byId[id] = new Entry { Name = name, MapId = mapId, Pos = new FVector((float)x, (float)y, (float)z) };
-                _idByName[AreasData.NormalizeName(name)] = id;
                 n++;
             }
             if (n > 0) A11yLog.Info($"[RebirthPointLibrary] 原生坐标加载: {n} 个土地庙");
@@ -273,6 +276,7 @@ public static class RebirthPointLibrary
     /// 60 秒兜底那一拍顺手对一次，换了就把两条事件重挂上去（<c>_eventDriven</c> 保持 true）。</summary>
     static void RebindPlayerColIfChanged()
     {
+        if (!GameState.IsInGame) return;
         try
         {
             if (!_eventDriven) return;
@@ -317,6 +321,7 @@ public static class RebirthPointLibrary
 
     static void CollectShrines()
     {
+        if (!GameState.IsInGame) return;
         bool changed = false;
 
         // ① 全局表：全量 ID→名字/MapID（跨场景索引；GameDB 数据就绪后每次只构建一次）
@@ -343,7 +348,6 @@ public static class RebirthPointLibrary
                             if (nm != "" && nm != e.Name) { e.Name = nm; changed = true; }   // 覆盖旧原始键
                             if (e.MapId == 0) e.MapId = d.MapID;
                         }
-                        if (nm != "") _idByName[AreasData.NormalizeName(nm)] = kv.Key;
                     }
                     _globalTableOk = true;
                     A11yLog.Info($"[RebirthPointLibrary] 全局表加载: {all.Count} 个土地庙");
@@ -379,8 +383,6 @@ public static class RebirthPointLibrary
                 {
                     e = new Entry { Name = ResolveName(rp.RebirthPointConfigID), Pos = pos };
                     _byId[rp.RebirthPointConfigID] = e;
-                    var nm = AreasData.NormalizeName(e.Name);
-                    if (nm != "") _idByName[nm] = rp.RebirthPointConfigID;
                 }
                 changed = true;
             }
@@ -412,6 +414,7 @@ public static class RebirthPointLibrary
     /// ——20 秒兜底表 / <see cref="TryCollectBosses"/> 的 20 秒节流）。</summary>
     static void CollectBossesByEnum()
     {
+        if (!GameState.IsInGame) return;
         bool bossChanged = false;
         foreach (var actor in WorldEntityScanner.GetEnemyActors(cached: true))
         {
@@ -501,6 +504,7 @@ public static class RebirthPointLibrary
     /// （<see cref="SaveBossPos"/> 里照旧复查血条类型/名字/首见/原点）。</summary>
     static void RecordBossFirstSight(AActor actor, bool isAdd, string evt)
     {
+        if (!GameState.IsInGame) return;
         try
         {
             if (!isAdd) return;
@@ -596,16 +600,19 @@ public static class RebirthPointLibrary
                 }
                 if (name == "") continue;
                 if (!IsValidPos(new FVector((float)x, (float)y, (float)z))) continue;   // 原点脏数据不迁移
-                // 先试土地庙（ID 索引），再试 Boss（名字索引）
-                if (_idByName.TryGetValue(AreasData.NormalizeName(name), out int id))
+                // 迁移也不能把同名旧坐标写给最后加载的那座庙。
+                var key = AreasData.NormalizeName(name);
+                var map = AreasData.ShrineMapByFullName(key);
+                var e = FindNativeShrine(key, map, out bool matched);
+                if (e != null)
                 {
-                    if (_byId.TryGetValue(id, out var e) && e.Pos != null) continue;   // 只补空位
+                    if (e.Pos != null) continue;   // 只补空位
                     e.Pos = new FVector((float)x, (float)y, (float)z);
                     n++;
                 }
-                else if (!_bossPos.ContainsKey(AreasData.NormalizeName(name)))
+                else if (!matched && map <= 0 && !_bossPos.ContainsKey(key))
                 {
-                    _bossPos[AreasData.NormalizeName(name)] = new FVector((float)x, (float)y, (float)z);
+                    _bossPos[key] = new FVector((float)x, (float)y, (float)z);
                     n++;
                 }
             }
@@ -621,37 +628,43 @@ public static class RebirthPointLibrary
         }
     }
 
-    /// <summary>
-    /// 按剧情站名查该土地庙"属于哪张地图"（原生 FUStRebirthPointDesc.MapID，权威；同图判定用，2026-09-18）。
-    /// 站名常带区域前缀（"灰烬林-春秋寨" vs 游戏名"春秋寨"）：先整名匹配，再取最后一段匹配
-    /// （与 FindPosByStationName 同思路）。返回 -1 = 查不到（不是土地庙 / 名字对不上）。
-    /// 注意：只认土地庙，Boss 首见位置库（_bossPos）没有地图信息。
-    /// </summary>
-    public static int FindMapIdByStationName(string stationName)
+    // 原生表只有“上层”“寺门”等短名，不能用短名覆盖另一张图的同名条目。
+    // 按需查询已有的 ID 表，先找全名，再在指定地图内找唯一短名。未登记地图时也不猜重名项。
+    static Entry? FindNativeShrine(string key, int map, out bool matched)
     {
-        try
+        matched = false;
+        if (key.Length == 0) return null;
+        int cut = key.LastIndexOf('·');
+        string tail = cut >= 0 ? key.Substring(cut + 1) : key;
+        Entry? exact = null, shortHit = null;
+        bool duplicateExact = false, duplicateShort = false;
+        foreach (var e in _byId.Values)
         {
-            var key = AreasData.NormalizeName(stationName);
-            if (key.Length == 0) return -1;
-            if (TryGetMapIdByName(key, out int mapId)) return mapId;
-            int idx = key.LastIndexOf('·');
-            if (idx >= 0 && idx < key.Length - 1 && TryGetMapIdByName(key.Substring(idx + 1), out mapId)) return mapId;
+            if (e.Key.Length == 0 || (e.Key != key && e.Key != tail)) continue;
+            matched = true;
+            if (map > 0 && e.MapId != map) continue;
+            if (e.Key == key)
+            {
+                duplicateExact |= exact != null;
+                exact = e;
+            }
+            else
+            {
+                duplicateShort |= shortHit != null;
+                shortHit = e;
+            }
         }
-        catch (Exception ex)
-        {
-            A11yLog.Warning($"[RebirthPointLibrary] 查地图编号异常: {ex.Message}");
-        }
-        return -1;
+        if (exact != null) return duplicateExact ? null : exact;
+        return duplicateShort ? null : shortHit;
     }
 
-    /// <summary>归一化名 → MapID（查不到或 MapID=0 都算没有）。</summary>
-    static bool TryGetMapIdByName(string normalizedName, out int mapId)
+    public static int FindMapIdByStationName(string stationName)
     {
-        mapId = -1;
-        if (!_idByName.TryGetValue(normalizedName, out int id)) return false;
-        if (!_byId.TryGetValue(id, out var e) || e.MapId <= 0) return false;
-        mapId = e.MapId;
-        return true;
+        var key = AreasData.NormalizeName(stationName);
+        int map = AreasData.ShrineMapByFullName(key);
+        if (map > 0) return map;
+        var e = FindNativeShrine(key, map, out _);
+        return e != null && e.MapId > 0 ? e.MapId : -1;
     }
 
     /// <summary>
@@ -674,23 +687,12 @@ public static class RebirthPointLibrary
     static bool IsValidPos(FVector p)
         => System.Math.Abs(p.X) + System.Math.Abs(p.Y) + System.Math.Abs(p.Z) > 100f;
 
-    /// <summary>按剧情站名查原生坐标（站名最后一段与游戏名一致即匹配，与 StoryData.NameMatch 同思路）。
-    /// 返回 null = 该站坐标还没收集到（地图没游览过）。</summary>
+    /// <summary>只返回本站所属地图的原生坐标，缺失或重名无法区分时由调用方按全名查静态点。</summary>
     public static FVector? FindPosByStationName(string stationName)
     {
         var key = AreasData.NormalizeName(stationName);
-        if (_idByName.TryGetValue(key, out int id))
-        {
-            if (_byId.TryGetValue(id, out var e) && e.Pos != null && IsValidPos(e.Pos.Value)) return e.Pos;
-            return null;
-        }
-        // 站名带区域前缀（如"苍狼林-林外"）：最后一段匹配
-        int idx = key.LastIndexOf('·');
-        if (idx >= 0 && idx < key.Length - 1 && _idByName.TryGetValue(key.Substring(idx + 1), out id))
-        {
-            if (_byId.TryGetValue(id, out var e) && e.Pos != null && IsValidPos(e.Pos.Value)) return e.Pos;
-        }
-        return null;
+        var e = FindNativeShrine(key, AreasData.ShrineMapByFullName(key), out _);
+        return e != null && e.Pos.HasValue && IsValidPos(e.Pos.Value) ? e.Pos : null;
     }
 
     static long Num(object v)

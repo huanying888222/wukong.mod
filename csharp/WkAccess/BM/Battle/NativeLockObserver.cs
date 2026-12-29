@@ -222,7 +222,7 @@ internal static class NativeLockObserver
         {
             if (!IsCurrent) return;
             var oldTarget = _observedTarget;
-            if (oldTarget != null && !IsAliveEnemy(oldTarget)) _rules.Forget(oldTarget); // 只清已死/已毁旧命；仍活着的切走再切回保留。
+            if (GameState.IsInGame && oldTarget != null && !IsAliveEnemy(oldTarget)) _rules.Forget(oldTarget); // 只清已死/已毁旧命；仍活着的切走再切回保留。
             DetachHealth();
             _observedTarget = null;
             UnsubscribeTargetInfo();

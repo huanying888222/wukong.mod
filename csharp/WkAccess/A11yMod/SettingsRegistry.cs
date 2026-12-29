@@ -378,10 +378,9 @@ public static class SettingsRegistry
         // 本开关只读扫战场，不装锁槽、不起导航、不动锁定状态（"\"/G 那两条按键播报也没碰）。
         // 没做快捷键：不跟"\"、G 抢键，也免得战斗中误触。实现见 BM\Battle\CombatTracker.cs。
         // 注意：这里的字段名与本类同名的类会冲突，所以下面的回调写全名 global::WkAccess.BM.Battle.CombatTracker。
-        CombatTracker = Bool(battle, "battle.combatTracker", "战斗追踪", true,
+        CombatTracker = Bool(battle, "battle.combatTracker", "战斗追踪", false,
             () => global::WkAccess.BM.Battle.CombatTracker.Enabled,
             global::WkAccess.BM.Battle.CombatTracker.SetEnabled);
-        // 2026-12-13（v1.5.0）：默认值 true（用户实机那条是开的；字段默认值同步改了）。
         // 跟随锁定怪物（2026-10-27 用户需求；计划与口径定稿 docs\跟随锁定怪物-计划-20261027.md）：
         // **紧跟「战斗追踪」之后**（本组第 14 条；2026-12-05 上面插了「攻击预警提示音效」，从 13 挪到 14），
         // 前面各条的位置一个不动。
@@ -391,17 +390,9 @@ public static class SettingsRegistry
         // **全程不轮询**（用户明确口径）：回锁只由"目标的状态层变化"与"玩家扫到它"两处触发。
         // 开关打开那一刻如果正锁着一只，立刻开始跟。实现见 BM\Battle\FollowLock.cs。
         // 注意：这里的字段名与本类同名的类会冲突，所以回调写全名 global::WkAccess.BM.Battle.FollowLock。
-        FollowLock = Bool(battle, "battle.followLock", "跟随锁定怪物", true,
+        FollowLock = Bool(battle, "battle.followLock", "跟随锁定怪物", false,
             () => global::WkAccess.BM.Battle.FollowLock.Enabled,
             global::WkAccess.BM.Battle.FollowLock.SetEnabled);
-        // 右侧跳跃翻滚（2026-12-14 用户需求）：开着 = 键盘右侧那对 Shift / Ctrl 顶上
-        // 左Shift（疾奔）/ 左Ctrl（跳跃）；关着 = 一个字节都不注入（等于功能整个不存在）。
-        // **放在「战斗辅助」最后一条**，默认关闭——右侧那两个键不是每个玩家都想动，得自己去开。
-        // 加在末尾不动任何人：老条目序号一个没变，只是玩家版这一组由 10 条变 11 条。
-        // 做法见 A11yMod\RightSideKeys.cs（照 J/K 那套订游戏事件、按下注入、松开收回，零轮询）。
-        Bool(battle, "battle.rightSideKeys", "右侧跳跃翻滚", false,
-            () => RightSideKeys.Enabled, RightSideKeys.SetEnabled);
-        // 2026-12-13（v1.5.0）：默认值 true（用户实机那条是开的；字段默认值同步改了）。
         // 复查播报记录**不进面板**（2026-09-23 用户明确要求）：它继续只用 Ctrl+L 一条路，
         // 面板与复查不共享任何状态。原来这里挂过一个"复查播报记录"动作条目，已按用户要求撤掉。
 

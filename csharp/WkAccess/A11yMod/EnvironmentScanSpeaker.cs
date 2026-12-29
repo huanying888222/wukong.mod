@@ -2,9 +2,7 @@ using System.Diagnostics;
 using System.Threading;
 using System.Threading.Tasks;
 using WkAccess.A11y;
-using WkAccess.A11y.UE;
 using WkAccess.BM;
-using WkAccess.BM.Battle;
 using WkAccess.BM.Navigation;
 
 namespace WkAccess.A11yMod;
@@ -222,15 +220,7 @@ public static class EnvironmentScanSpeaker
         // 停顿后播报名字（主线程）。活物统一格式：名字，血量%，方位，距离米
         // （交互物 HealthPercent=-1 自动省略血量段）
         var dir = EnvironmentScanner.AzimuthToWord(t.Azimuth);
-        // 第 54 项：只改怪物/Boss扫描最终念出的距离；上面 PlayScan/UpdateAzimuth 的定位音仍用原 t.Distance，
-        // 不写回 t.Distance/Position，也不动扫描排序、指针、方位或血量。失败原样回 t.Distance。
-        double spokenDistance = t.Distance;
-        if (kind == ScanKind.Enemy && t.Actor != null)
-        {
-            try { spokenDistance = BossDistance.ForSpeech(WkUtils.GetControlledPawn(), t.Actor, t.Distance); }
-            catch { spokenDistance = t.Distance; }
-        }
-        var name = EnvironmentScanner.FormatAliveTarget(t.Name, t.HealthPercent, dir, spokenDistance);
+        var name = EnvironmentScanner.FormatAliveTarget(t.Name, t.HealthPercent, dir, t.Distance);
         Task.Run(async () =>
         {
             try

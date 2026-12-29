@@ -818,6 +818,13 @@ namespace WkAccess.BM.Navigation
             return ForceLockResult;
         }
 
+        // 生产锁定入口允许原生锁只挂锁位、不启动路线。旧边界检查仍使用同一替身，
+        // 这里保留无参行为并提供兼容重载，测试不改变原有计数和结果。
+        public static bool ForceLockEnemy(bool startNavigation)
+        {
+            return ForceLockEnemy();
+        }
+
         public static bool IsEnemyLockedOn(AActor? target)
             => target != null && (ReferenceEquals(ForcedLockActor, target) || (Sim.GameLockIsForcedSlot && ReferenceEquals(LockedEnemyActor, target)));
 

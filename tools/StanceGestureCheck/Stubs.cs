@@ -865,7 +865,7 @@ namespace WkAccess.BM.Navigation
         public static bool IsLandmarkLocked;
         public static bool IsInteractLocked;
 
-        public static bool ForceLockEnemy()
+        public static bool ForceLockEnemy(bool speak = false, bool startNavigation = true)
         {
             ForceLockCalls++;
             if (ForceLockResult) ForcedLockActor = Sim.ForcedLockCandidate ?? EnvironmentScanner.LastSpokenEnemy?.Actor;

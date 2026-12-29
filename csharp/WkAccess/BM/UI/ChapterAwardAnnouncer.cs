@@ -106,7 +106,11 @@ public static class ChapterAwardAnnouncer
     static GSUIPage? _page;
     static GSUIBiProp<bool>? _showingProp;
     static bool _subscribed;
+    static bool _topPageReconciled;
     static readonly GSUIBiProp<bool>.ValueChangedHandler _hShowing = HandleShowingChanged;
+
+    /// <summary>启动对账是否还没完成。只用于允许 SceneMonitor 在 GSG 尚未就绪时补一次。</summary>
+    public static bool NeedsTopPageReconcile => !_topPageReconciled;
 
     static readonly System.Reflection.BindingFlags _flags =
         System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic
@@ -131,6 +135,7 @@ public static class ChapterAwardAnnouncer
         _showingProp = null;
         _page = null;
         _subscribed = false;
+        _topPageReconciled = false;
     }
 
     static void StopListening()
@@ -140,25 +145,25 @@ public static class ChapterAwardAnnouncer
         _session++;          // 作废在途的延时播报任务
     }
 
-    /// <summary>外部轮询（SceneMonitor.OnTick 兜底调用）。
-    /// <para>这一处**不是**焦点检测，而是"页面在不在栈顶"的兜底闸：
-    /// 结算页不发 <c>Evt_UIActived</c>，热重载时补丁还没挂上也能靠它把摘要念出来。
-    /// 焦点/翻页/结束提示全部走游戏自己的回调（见 <c>Patches/UIChapterAward.cs</c>），
-    /// 它只比一个页面类型名。</para>
-    /// <para><b>2026-10-12 保留不撤</b>：即使 <c>IsShowing</c> 已订上，这条腿仍是"栈顶"口径的
-    /// 唯一真值源（页 53 被别的页盖住时 IsShowing 仍为 true，而那时不该在听）。
-    /// <b>没有</b>加 <c>if (EventDriven) return;</c> —— 与 3.1/3.2 不同，这一处不能撤，
-    /// 理由见 <see cref="EventDriven"/>。</para></summary>
-    public static void Poll()
+    /// <summary>一次性栈顶对账。
+    /// 页面构造/恢复显示负责正常运行。GSG 刚可用时再做一次对账，覆盖热重载时页面已经开着、
+    /// 但原生激活事件没有补发的情况。之后不再依赖 SceneMonitor 的 2 秒心跳。</summary>
+    public static void ReconcileTopPage()
     {
         try
         {
+            if (GSG.UIMgr == null) return;
             var topPage = GSG.UIMgr?.GetStackTopUIPage();
-            if (topPage == null) { if (_active) StopListening(); return; }
+            if (topPage == null)
+            {
+                if (_active) StopListening();
+                _topPageReconciled = true;
+                return;
+            }
             bool isChapter = topPage.GetType().Name == "UIChapterAward";
             if (!_active && isChapter) TryStart();
-            if (!_active) return;
-            if (!isChapter) StopListening();
+            if (_active && !isChapter) StopListening();
+            _topPageReconciled = true;
         }
         catch { }
     }
@@ -183,6 +188,10 @@ public static class ChapterAwardAnnouncer
             TryStart();
         }
     }
+
+    /// <summary>兼容旧调用名。新代码不再把它挂到常驻心跳。</summary>
+    [Obsolete("Use ReconcileTopPage for the one-time startup reconciliation.")]
+    public static void Poll() => ReconcileTopPage();
 
     /// <summary>恢复显示（补丁：<c>UIChapterAward.OnUIPageResumeShowImpl</c> postfix，
     /// 由 <c>GSUIPage.cs:281</c> 调 → <c>:284</c> 才把 IsShowing 置 true）。

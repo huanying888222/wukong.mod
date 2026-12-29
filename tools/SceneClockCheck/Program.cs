@@ -11,10 +11,10 @@ using Timer = WkAccess.BM.Timer;
 
 namespace WkAccess.SceneClockCheck;
 
-internal static class Program
+internal static partial class Program
 {
-    const string K = "keyboard", M = "mouse", X = "xinput", R = "right", S = "scene";
-    static readonly string[] InputNames = { K, M, X, R };
+    const string K = "keyboard", M = "mouse", X = "xinput", S = "scene";
+    static readonly string[] InputNames = { K, M, X };
     static readonly string[] SceneNames =
         { "battleDamage", "soundHint", "cg", "chapterCard", "tipsSpeaker", "loadingAnnouncer", "defeat", "defeatBanner", "scene" };
     // 失败次数 1..8 对应的下一次等待：1/2/4/8/16/30/30/30 秒。
@@ -51,12 +51,13 @@ internal static class Program
         Lines.Add("运行编号：" + (_runId.Length > 0 ? _runId : "(none)"));
         Lines.Add("开始时间(UTC)：" + _started.ToString("yyyy-MM-dd HH:mm:ss"));
         Lines.Add("正式源码根：" + _modRoot);
-        Lines.Add("链接的正式源码（整份直接编译）：BM/SceneMonitor.Polling.cs、A11y/Runtime/MonotonicClock.cs（若存在）");
-        Lines.Add("原样抽取：BM/SceneMonitor.cs 的 Start()/Stop() → 临时 SceneLifecycle.g.cs");
+        Lines.Add("链接的正式源码（整份直接编译）：BM/GameplayReadiness.cs、BM/SceneMonitor.Gameplay.cs、BM/SceneMonitor.Polling.cs、A11y/Runtime/MonotonicClock.cs（若存在）");
+        Lines.Add("原样抽取：BM/SceneMonitor.cs 的 Start/Stop、场景切换、玩家就绪、暂停 → 临时 SceneLifecycle.g.cs");
         Lines.Add("时钟注入：WkAccess.BM.Environment.TickCount=SimEnv.TickCountValue；WkAccess.BM.MonotonicClock.Now=SimEnv.MonoMs；AttackAlertMonitor.NowMs=SimEnv.AlertMs");
         Lines.Add("");
 
         RunAll();
+        EntryScenarios();
 
         Lines.Add("");
         Lines.Add($"TOTAL scenarios={_scenarioCount} pass={_scenarioPass} fail={_scenarioFail} skip={_scenarioSkip} assertions_pass={_pass} assertions_fail={_fail}");
@@ -71,7 +72,7 @@ internal static class Program
     static void RunAll()
     {
         // ── A 首次初始化与系统计时边界回放 ────────────────────────────────
-        Scenario("A01", "开机第24天（正数 TickCount）首次初始化：四个输入组 + 场景组全部订阅", () =>
+        Scenario("A01", "开机第24天（正数 TickCount）首次初始化：三个输入组 + 场景组全部订阅", () =>
         {
             SimEnv.TickCountValue = Day(24);
             SceneMonitor.Start();
@@ -79,7 +80,7 @@ internal static class Program
             CheckInitialAll("第24天正数");
             Note($"TickCount={SimEnv.TickCountValue} MonoMs=5000");
         });
-        Scenario("A02", "开机第25天（负数 TickCount）首次初始化：四个输入组", () =>
+        Scenario("A02", "开机第25天（负数 TickCount）首次初始化：三个输入组", () =>
         {
             SimEnv.TickCountValue = Day(25);
             SceneMonitor.Start();
@@ -290,7 +291,7 @@ internal static class Program
             foreach (var n in InputNames) Check(Probe.Count(n) == 1, $"第一次心跳 {n} 应订阅一次");
             for (long t = 7000; t <= 25000; t += 2000) FireActive(t);
             foreach (var n in InputNames)
-                Check(Probe.Count(n) == 1, $"成功后连续 10 拍四个输入组 {n} 不得再调用 TryInit（实际 {Probe.Count(n)}）");
+                Check(Probe.Count(n) == 1, $"成功后连续 10 拍三个输入组 {n} 不得再调用 TryInit（实际 {Probe.Count(n)}）");
         });
         Scenario("C02", "场景组订阅成功后连续多拍不重复订阅", () =>
         {
@@ -421,6 +422,7 @@ internal static class Program
             Check(first.Disposed, "Stop 应释放第一个定时器");
             SimEnv.MonoMs = 5000;
             SceneMonitor.Start();
+            SceneMonitor.PrepareHotReload();
             Check(Timer.All.Count == 2, $"Stop 后重新 Start 应建立新定时器（实际总数 {Timer.All.Count}）");
             var second = Timer.All[^1];
             Check(!second.Disposed && second.DueTime == 5000 && second.Period == 2000,
@@ -437,8 +439,10 @@ internal static class Program
             CheckInitialAll("旧轮首次心跳");
             var names = InputNames.Concat(SceneNames).Append("attackAlert").ToArray();
             Timer.All[^1].Fire();
+            SimEnv.AlertFullySubscribed = false; // ModMain 在停用 SceneMonitor 前先退订攻击预警。
             SceneMonitor.Stop();
             SceneMonitor.Start();
+            SceneMonitor.PrepareHotReload();
             FThreading.Flush();
             Check(names.All(n => Probe.Count(n) == 1), "重启前已排队的旧回调不能订阅");
             FireActive(10000);
@@ -488,21 +492,21 @@ internal static class Program
         });
 
         // ── E 原有功能保护（离线） ─────────────────────────────────────────
-        Scenario("E01", "输入四闸独立：键盘连续失败不拖累鼠标/手柄/右侧键", () =>
+        Scenario("E01", "输入三闸独立：键盘连续失败不拖累鼠标/手柄", () =>
         {
             SimEnv.TickCountValue = Day(25);
             Probe.SetSubscribed(K, false);
             SceneMonitor.Start();
             FireActive(5000);
-            foreach (var n in InputNames) Check(Probe.Count(n) == 1, $"首次心跳四个输入组都应尝试一次：{n}（实际 {Probe.Count(n)}）");
+            foreach (var n in InputNames) Check(Probe.Count(n) == 1, $"首次心跳三个输入组都应尝试一次：{n}（实际 {Probe.Count(n)}）");
             FireActive(5999);
             Check(Probe.Count(K) == 1, "键盘 1000ms 档到期前 1ms 不得重试");
             FireActive(6000);
             Check(Probe.Count(K) == 2, "键盘 1000ms 档到期应重试第二次");
-            foreach (var n in new[] { M, X, R }) Check(Probe.Count(n) == 1, $"键盘失败不得拖累已成功的 {n}（实际 {Probe.Count(n)}）");
+            foreach (var n in new[] { M, X }) Check(Probe.Count(n) == 1, $"键盘失败不得拖累已成功的 {n}（实际 {Probe.Count(n)}）");
             FireActive(8000);
             Check(Probe.Count(K) == 3, "键盘 2000ms 档到期应重试第三次");
-            foreach (var n in new[] { M, X, R }) Check(Probe.Count(n) == 1, $"键盘继续失败时 {n} 仍保持已订阅停表（实际 {Probe.Count(n)}）");
+            foreach (var n in new[] { M, X }) Check(Probe.Count(n) == 1, $"键盘继续失败时 {n} 仍保持已订阅停表（实际 {Probe.Count(n)}）");
         });
         Scenario("E02", "场景识别映射未变：MainMenu/InGame/Startup/LogIn/Loading", () =>
         {
@@ -530,6 +534,7 @@ internal static class Program
             SimEnv.TickCountValue = Day(25);
             SimEnv.MonoMs = 5000;
             SimEnv.AlertMs = 1000;
+            SimEnv.AlertCanSubscribe = false;
             SimEnv.AlertEventDriven = true;
             SimEnv.AlertFullySubscribed = false;
             SceneMonitor.OnTick(1.0f, SimEnv.WorldObject);
@@ -550,7 +555,10 @@ internal static class Program
             SimEnv.AlertEventDriven = true;
             SimEnv.AlertFullySubscribed = true;
             SceneMonitor.OnTick(1.0f, SimEnv.WorldObject);
-            Check(Probe.Count("attackAlert") == 1, "预警事件已接管时首次尝试一次并停表");
+            Check(Probe.Count("attackAlert") == 0, "已订阅全部预警事件时不重复初始化");
+            SimEnv.AlertFullySubscribed = false;
+            SceneMonitor.OnTick(1.0f, SimEnv.WorldObject);
+            Check(Probe.Count("attackAlert") == 1 && SimEnv.AlertFullySubscribed, "首次补订成功后停表");
             SimEnv.AlertEventDriven = false;
             SimEnv.AlertFullySubscribed = false;
             SimEnv.MonoMs = 2000;
@@ -614,8 +622,8 @@ internal static class Program
             Check(Count(poll, "_nextMs = nowMs + Math.Min(BaseMs << (_fails - 1), MaxMs);") == 1, "RetryGate.Fail 仍按 1/2/4/8/16/30 秒排期");
             Check(Count(poll, "public void Reset() { _fails = 0; _nextMs = 0; }") == 1, "RetryGate.Reset 仍回到放行状态");
             Check(Count(poll, "TrySubscribe(_gateKeyboard, gateMs,") == 1 && Count(poll, "TrySubscribe(_gateMouse, gateMs,") == 1
-                  && Count(poll, "TrySubscribe(_gateXInput, gateMs,") == 1 && Count(poll, "TrySubscribe(_gateRightKeys, gateMs,") == 1,
-                "四个输入订阅组仍共用 StartFallbackTimer 的 gateMs");
+                  && Count(poll, "TrySubscribe(_gateXInput, gateMs,") == 1 && !poll.Contains("_gateRightKeys"),
+                "三个输入订阅组仍共用 StartFallbackTimer 的 gateMs");
             Check(Count(poll, "TrySubscribe(_gateMonitor, gateNowMs,") == 1, "场景总事件集仍用 OnTick 的 gateNowMs");
 
             var clock = Read("A11y/Runtime/MonotonicClock.cs");

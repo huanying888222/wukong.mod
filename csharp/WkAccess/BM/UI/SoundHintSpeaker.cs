@@ -481,6 +481,7 @@ static class SoundHintSpeaker
     /// 而本类不做多余的重复订阅（同一条事件两处订＝两遍回调）。</summary>
     public static void OnPlayerReady()
     {
+        if (!GameState.IsInGame) return;
         try
         {
             if (!_alive) return;
@@ -538,6 +539,15 @@ static class SoundHintSpeaker
     }
 
     /// <summary>退订两条通知（卸载 / 热重载；幂等）。</summary>
+    internal static void EndGameplay()
+    {
+        GameFrameTick.Unregister(_retryEntry);
+        _retryEntry = null;
+        UnhookXpBind();
+        UnsubscribeReadyEvents();
+        _evtDriven = false;
+    }
+
     static void UnsubscribeReadyEvents()
     {
         try
@@ -574,6 +584,7 @@ static class SoundHintSpeaker
     /// 只试一次就丢掉的话这一局的"获得经验"整段哑巴。</summary>
     static void RetryXpBindSoon(string why)
     {
+        if (!GameState.IsInGame) return;
         HookXpBind();                       // 先按老办法当场试一次
         if (_xpBind != null) return;        // 订上了，收工
         if (_retryEntry != null) return;    // 已经有一个重试窗口在跑
@@ -607,6 +618,7 @@ static class SoundHintSpeaker
     /// 防旧实例上残留回调指向已卸载的程序集）。</summary>
     static void HookXpBind()
     {
+        if (!GameState.IsInGame) return;
         try
         {
             var b = GSG.GamePlayer?.Actor?.Progress?.XpBind;

@@ -555,8 +555,22 @@ public static partial class PopupSpeaker
     /// 换 pawn 就是换容器；用的 <c>Evt_OnControlledPawnChange_Local</c>，见字段块里那段说明），
     /// 以及<b>顺带对一次葫芦容器</b>——原来只在"葫芦控件构造"那一刻订，热加载时控件早构造完了，
     /// 于是热加载后要一直等到下一次 HUD 重建才订得上（本局实测差六分半钟）。</para></summary>
+    internal static void BeginGameplay()
+    {
+        if (_running) EnsureSubscriptions();
+    }
+
+    internal static void EndGameplay()
+    {
+        ResetProgressState();
+        UnsubscribeProgress();
+        UnhookGourdContainer();
+        UnsubscribeGourdPawnChange();
+    }
+
     static void EnsureSubscriptions()
     {
+        if (!GameState.IsInGame) return;
         SubscribeProgress();
         EnsureDropPanelSubscription();
         SubscribeGourdPawnChange();
@@ -715,6 +729,7 @@ public static partial class PopupSpeaker
     /// "事件没来"还是"来了但容器还没建好"）。</param></summary>
     public static void HookGourdContainer(APawn? pawn = null, string? by = null)
     {
+        if (!GameState.IsInGame) return;
         try
         {
             var player = pawn ?? WkUtils.GetControlledPawn();

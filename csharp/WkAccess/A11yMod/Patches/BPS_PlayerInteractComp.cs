@@ -13,6 +13,7 @@ static class H_TickForInteractiveActor
 
     static void Postfix(BPS_PlayerInteractComp __instance)
     {
+        if (!GameState.IsInGame) return;
         try
         {
             var context = _getContext(__instance);

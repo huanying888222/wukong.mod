@@ -23,7 +23,6 @@ internal static partial class Program
 
     static readonly string[] Probes =
     {
-        "csharp/WkAccess/BM/Battle/BossDistance.cs",
         "csharp/WkAccess/A11yMod/EnvironmentScanSpeaker.cs",
         "csharp/WkAccess/BM/Battle/CombatTracker.cs",
         "csharp/WkAccess/BM/Navigation/NavMenu.cs",
@@ -46,9 +45,8 @@ internal static partial class Program
             foreach (var row in ComparisonRows()) sb.AppendLine(row);
             sb.AppendLine("BEFORE_ROWS=" + ComparisonRows().Count.ToString(Inv));
 #else
-            sb.AppendLine("模式：After（链接本副本正式生产源码；含几何算法、三个真实播报入口、无副作用、生命周期、来源与对照断言）");
+            sb.AppendLine("模式：After（链接本副本正式生产源码；核对原始距离、三个真实播报入口、无副作用、生命周期、来源与对照断言）");
             SourceChecks(sb);
-            GeometryTests();
             ScanTests();
             CombatTests();
             NavTests();
@@ -75,7 +73,7 @@ internal static partial class Program
         Console.WriteLine($"phase={SourceInfo.Phase} pass={Passed.Count} fail={Failed.Count} report={full}");
         foreach (var f in Failed) Console.WriteLine("FAIL " + f);
 #if BEFORE
-        return 0;
+        return Failed.Count == 0 ? 0 : 1;
 #else
         return Failed.Count == 0 && Passed.Count > 0 ? 0 : 1;
 #endif
@@ -305,7 +303,7 @@ internal static partial class Program
         string c3text = RunCombatPoll().text;
         Row("C03", "combat-normal-size-boss", $"text=[{c3text}];contactCalls={cSmall.Mesh!.ContactCalls}");
 
-        // C5：高差原文和方位不变；几何数字用三维接触距离。
+        // C5：高差原文和方位不变；几何数字用水平距离。
         ResetCombat(); SetPlayer();
         var cHigh = NewBoss("巨灵", new FVector(12000, 0, 5000), 20000, 20000, BtlShare.EBGUBloodBarType.BossBar, 50f);
         Near(cHigh.Mesh!, 275, 0, 400);
@@ -313,7 +311,7 @@ internal static partial class Program
         string cHighText = RunCombatPoll().text;
         Row("C04", "combat-high-difference", $"text=[{cHighText}];contactCalls={cHigh.Mesh!.ContactCalls}");
 
-        // N1：导航键报活体大型 Boss；原中心 80m（<100 会响近距雷达），身体 2.75m。叮声必须原参数、正文才换。
+        // N1：导航键报活体大型 Boss；原中心 80m（<100 会响近距雷达），身体 2.75m。叮声和正文均按原距离。
         ResetNav(); SetPlayer(); NavProbeState.Reset(); NavProbeState.AzimuthDegrees = 40;
         var n1 = NewBoss("巨灵", new FVector(8000, 0, 0), 20000, 20000, BtlShare.EBGUBloodBarType.BossBar, 80f);
         Near(n1.Mesh!, 275, 0, 0);
@@ -330,7 +328,7 @@ internal static partial class Program
         string n2text = RunNavSpeak(n2, n2.Position, n2.DebugName, 40).text;
         Row("N02", "nav-large-boss-center120-body2.75-no-beep", $"text=[{n2text}];beep=[{NavProbeState.BeepCalls},{SpatialBeep.PlayRadarCalls}];contactCalls={n2.Mesh.ContactCalls}");
 
-        // N3：高差句仍由原中心 tz 算，改的只有距离数字。
+        // N3：高差句仍由原中心 tz 算，水平距离单独播报。
         ResetNav(); SetPlayer(); NavProbeState.Reset(); NavProbeState.AzimuthDegrees = 0;
         var nHigh = NewBoss("巨灵", new FVector(12000, 0, 5000), 20000, 20000, BtlShare.EBGUBloodBarType.BossBar, 80f);
         Near(nHigh.Mesh!, 275, 0, 400);
