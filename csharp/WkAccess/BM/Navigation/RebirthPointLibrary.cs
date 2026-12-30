@@ -552,7 +552,7 @@ public static class RebirthPointLibrary
             if (d != null && !string.IsNullOrEmpty(d.Name))
             {
                 var resolved = B1WidgetResolvers.ResolveFText(d.Name);
-                if (!string.IsNullOrEmpty(resolved)) return resolved;
+                if (!string.IsNullOrEmpty(resolved)) return resolved!;
                 return d.Name;   // 解析失败回退原始键
             }
         }

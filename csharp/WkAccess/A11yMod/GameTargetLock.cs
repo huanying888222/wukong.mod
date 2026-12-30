@@ -55,10 +55,10 @@ namespace WkAccess.A11yMod;
 ///
 /// <para><b>转镜头这一段全程静默</b>（用户 2026-10-28 要求）：转镜头、重试原生锁、升级成功，
 /// 全都只写日志，<b>一句播报都不加</b>；「自动转视角」那支在整段里既不抢镜头也不出声
-/// （装锁前落的闸 <see cref="AutoPath.NoteMonsterForcedLock"/> 已经把它按住，等玩家按 Tab 才接回）。</para>
+/// （装锁前落的闸 <see cref="global::WkAccess.Integration.Journey.TakeOver"/> 已经把它按住，等玩家按 Tab 才接回）。</para>
 ///
 /// <para><b>锁完还要"等 Tab"</b>：强行锁定会立刻起导航，而「自动转视角」会在 100~200 毫秒内自己接管
-/// （日志实锤）。所以装锁前先落闸 <see cref="AutoPath.NoteMonsterForcedLock"/>，这一段导航里
+/// （日志实锤）。所以装锁前先落闸 <see cref="global::WkAccess.Integration.Journey.TakeOver"/>，这一段导航里
 /// 任何重算都不接回镜头，只有玩家按 Tab 重询（<c>RouteFollower.RequestRepath</c>）才接回。
 /// <b>只管锁怪</b>：锁建筑/交互物走 <c>NavMenu.ToggleScannedBuilding/ToggleScannedInteract</c>，不经过这里。</para>
 ///
@@ -128,16 +128,9 @@ internal static class GameTargetLock
             // 连一只活怪都没有才说一句实话。
             if (EnvironmentScanner.IsStaleEnemy(enemy))
             {
-                string old = DisplayName(enemy.Name);
-                enemy = EnvironmentScanner.NearestLiveEnemy();
-                if (enemy == null)
-                {
-                    A11yLog.Info($"[锁定] 锁怪：上次扫到的 {old} 已经作废（没了/死了/离太远），重扫也没扫到活怪");
-                    Speak("附近没有活着的怪");
-                    return;
-                }
-                A11yLog.Info($"[锁定] 锁怪：上次扫到的 {old} 已经作废（没了/死了/离太远）→ 重扫，改锁最近的 {DisplayName(enemy.Name)}");
-                EnvironmentScanner.NoteEnemySpoken(enemy.Actor, enemy.Name);
+                // An explicit choice must never silently switch to a different enemy.
+                A11yLog.Info("[锁定] 上一次选择已经失效，等待下一次扫描");
+                return;
             }
 
             string name = DisplayName(enemy.Name);
@@ -186,11 +179,12 @@ internal static class GameTargetLock
                 else if (nativeOnTarget) A11yLog.Info($"[锁定] 解锁：{name} 是游戏自己锁上的（自动锁/技能锁），游戏那一半不硬解");
 
                 bool nativeStill = ReferenceEquals(LockedActor(pawn), target);
+                if (!nativeStill) FollowLock.CancelManual(target);
                 bool forcedStill = forcedOnTarget && !NavMenu.UnlockEnemy();
                 A11yLog.Info($"[锁定] 解锁 {name}｜游戏锁定还剩={nativeStill}、强行锁定还剩={forcedStill}");
                 if (nativeStill && !manualNative) Speak("游戏自己锁的，解不掉");
                 else if (nativeStill || forcedStill) Speak("解不掉");
-                else Speak("已解锁");
+                else Speak(CombatText.Labels["lock.cancel"]);
                 return;
             }
 
@@ -205,7 +199,7 @@ internal static class GameTargetLock
                 }
                 bool ok = InstallForcedSlot(target, name, DistanceMeters(pawn, target),
                     "游戏已锁着它，补装带路锁槽", speak: false);
-                Speak(ok ? "已锁定" : "锁不了");
+                Speak(ok ? CombatText.Format("lock.start", name) : "锁不了");
                 return;
             }
 
@@ -217,7 +211,7 @@ internal static class GameTargetLock
             {
                 A11yLog.Info($"[锁定] 原生锁定成功：{name}（约 {meters:F0} 米）");
                 NavMenu.NoteLockAttached();   // 原生锁也是一次"挂上锁定"（路标声呐"后挂优先"比较用，2026-10-09）
-                Speak("原生锁定成功");
+                Speak(CombatText.Format("lock.start", name));
                 // 两种输入都同步同一只怪的带路锁槽。只报原生锁定结果，补槽失败由内部日志记录。
                 InstallForcedSlot(target, name, meters, "原生已锁上，补装带路锁槽", speak: false);
                 return;
@@ -267,7 +261,7 @@ internal static class GameTargetLock
             return false;
         }
 
-        A11yLog.Info($"[锁定] 锁槽已装：{name}（{why}，约 {meters:F0} 米）——带路导航已开工");
+        A11yLog.Info($"[锁定] 锁槽已装：{name}（{why}，约 {meters:F0} 米）");
         return true;
     }
 
@@ -284,7 +278,7 @@ internal static class GameTargetLock
     /// 装完知道结果才说话，不会出现"说了成功其实没装上"。导航的起步播报"前往X，全长N米"是排队式
     /// （<c>interrupt: false</c>），一般排在这句后面，两不相干。</para>
     ///
-    /// <para><b>2026-10-27：装锁前先给自动转视角落闸</b>（<see cref="AutoPath.NoteMonsterForcedLock"/>）。
+    /// <para><b>2026-10-27：装锁前先给自动转视角落闸</b>（<see cref="global::WkAccess.Integration.Journey.TakeOver"/>）。
     /// 为什么要抢在装锁之前：<see cref="NavMenu.ForceLockEnemy"/> 会**同步**装槽 + 起导航，导航一起来
     /// 就触发一次路线重算、本类那 30ms 的泵下一拍就会接管镜头（实机日志：装锁到接管只隔 97 毫秒）。
     /// 落闸之后再装，那一次重算就不算恢复；玩家按 Tab 重询才接回（用户口径）。
@@ -296,14 +290,13 @@ internal static class GameTargetLock
     static bool ForceLockFallback(AActor pawn, AActor target, string name, double meters, string why, int attempt)
     {
         if (target == null || target.IsDestroyed) { Speak($"{name}已经没了"); return false; }
-        AutoPath.NoteMonsterForcedLock();          // 必须先落闸：下面装锁会同步起导航并触发重算
+        global::WkAccess.Integration.Journey.TakeOver();          // 必须先落闸：下面装锁会同步起导航并触发重算
         if (!InstallForcedSlot(target, name, meters, why, speak: true))
         {
-            AutoPath.ReleaseMonsterForcedLock();   // 没装上：把闸还回去（装锁失败前不会起导航）
             return false;
         }
-        A11yLog.Info($"[锁定] 强行锁定成功：{name}（{why}，约 {meters:F0} 米）——镜头与攻击不会跟着它，但导航带路已开工");
-        Speak("强行锁定成功");
+        A11yLog.Info($"[锁定] 强行锁定成功：{name}（{why}，约 {meters:F0} 米）");
+        Speak(global::WkAccess.Integration.Journey.Active ? "强行锁定成功" : "已锁定，导航未启动");
 
         if (meters > TurnCameraMinMeters)
             BeginTurnThenRetryNative(pawn, target, name, meters, attempt);

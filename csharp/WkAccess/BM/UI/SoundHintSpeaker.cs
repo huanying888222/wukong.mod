@@ -296,8 +296,7 @@ static class SoundHintSpeaker
     public static void Stop()
     {
         _alive = false;
-        _mergeGen++;
-        lock (_lock) _pending.Clear();
+        DiscardPending();
         UnhookXpBind();
         UnsubscribeReadyEvents();
         _retryEntry = null;     // 一次性重试窗口：登记项的令牌放掉即可（GameFrameTick.Reset 会整表清空）
@@ -373,22 +372,9 @@ static class SoundHintSpeaker
             case EvtTutorialTipsShow:
                 break;   // 已知、不念（理由见各常量注释）
 
-            // ── 棍势族：仅剩段数与满这两条还念 ──
+            // PlayerFeedback listens to Evt_OnPEConfigChange. Sound cues are not a second reader.
             case EvtGunshiMax:
-                Queue("棍势已满");
-                break;
-
             default:
-                if (e.StartsWith(EvtGunshiLevelPrefix, StringComparison.Ordinal))
-                {
-                    // 蓄力棍势到第 N 段（1..4）：名字尾部就是段数，读出来比写死四条 case 稳
-                    var tail = e.Substring(EvtGunshiLevelPrefix.Length);
-                    if (tail.Length == 1 && tail[0] >= '1' && tail[0] <= '4')
-                    {
-                        Queue($"棍势{tail}段");
-                        break;
-                    }
-                }
                 break;
         }
 
@@ -660,29 +646,43 @@ static class SoundHintSpeaker
         Queue(text);
     }
 
+    internal static void DiscardPending()
+    {
+        lock (_lock)
+        {
+            _mergeGen++;
+            _pending.Clear();
+        }
+    }
+
     static void Queue(string text)
     {
         if (string.IsNullOrEmpty(text)) return;
-        lock (_lock) _pending.Add(text);
-        int gen = ++_mergeGen;
+        int generation = A11yTolk.OutputGeneration;
+        int gen;
+        lock (_lock)
+        {
+            if (!_alive || !A11yTolk.CanDeliver(generation)) return;
+            _pending.Add(text);
+            gen = ++_mergeGen;
+        }
         Task.Run(async () =>
         {
             try
             {
                 await Task.Delay(MergeWindowMs);
-                if (gen != _mergeGen || !_alive) return;   // 被后来的提示音续上 / mod 已卸载
-                Flush();
+                Flush(gen, generation);
             }
             catch { }
         });
     }
 
-    static void Flush()
+    static void Flush(int gen, int generation)
     {
         string text;
         lock (_lock)
         {
-            if (_pending.Count == 0) return;
+            if (!_alive || gen != _mergeGen || _pending.Count == 0 || !A11yTolk.CanDeliver(generation)) return;
             text = string.Join("。", _pending);
             _pending.Clear();
         }
@@ -690,7 +690,7 @@ static class SoundHintSpeaker
         {
             try
             {
-                if (!_alive) return;
+                if (!_alive || !A11yTolk.CanDeliver(generation)) return;
                 A11yLog.Info($"[SoundHint] 播报: {text}");
                 A11yTolk.Speak(text, interrupt: false);
             }

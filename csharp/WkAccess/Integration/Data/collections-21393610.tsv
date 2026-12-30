@@ -1,0 +1,997 @@
+kind	id	chapter	region	name	map	shrine	reference	cap	source	family	flags
+Chest	1721229401880-719bd9374ae623ee09ed3983024db13e-BPO_TreasureBox_03a_C_1	5	隐·璧水洞	隐·璧水洞·宝箱	70	0	BSD02_Item_Treasure	0			entity
+Chest	1717280150973-6b25c5f04b1967cd5863e485d95e3cd9-BPO_TreasureBox_03a_C_3	5	隐·璧水洞	隐·璧水洞·宝箱	70	0	BSD02_Item_Treasure	0			entity
+Chest	1717280056589-6b25c5f04b1967cd5863e485d95e3cd9-BPO_TreasureBox_04a_C_1	5	隐·璧水洞	隐·璧水洞·宝箱	70	0	BSD02_Item_Treasure	0			entity
+Chest	1717280319240-6b25c5f04b1967cd5863e485d95e3cd9-BPO_TreasureBox_Coffin_01_C_1	5	隐·璧水洞	隐·璧水洞·棺椁	70	0	BSD02_Item_Treasure	0			entity
+Chest	1717281112192-6b25c5f04b1967cd5863e485d95e3cd9-BPO_TreasureBox_Coffin_02_C_1	5	隐·璧水洞	隐·璧水洞·棺椁	70	0	BSD02_Item_Treasure	0			entity
+Chest	1721262139427-6050e2c241f7a9484e3847bad0104ccd-BPO_TreasureBox_06_C_3	6	花果山	花果山·宝箱	98	0	BYS_Item_Start	0			entity
+Chest	1688597575162-6050e2c241f7a9484e3847bad0104ccd-BPO_TreasureBox_08_C_3	2	黄风岭 藏龙洞	黄风岭 藏龙洞·宝箱	24	0	HFM_DustDragon_01	0			arena
+Chest	1713912770072-DESKTOP-GSDCSVP-A683BBF446AB67E137F83786C6D81323-BPO_TreasureBox_01_C_1	1	黑风山 尺木间	黑风山 尺木间·宝箱	12	0	HFS_WoodDragon_01	0			arena
+Chest	1720901292213-6b25c5f04b1967cd5863e485d95e3cd9-BPO_TreasureBox_04a_C_1	2	黄风岭	黄风岭·宝箱	20	0	HFM02_Cave_Item_Treasure	0			entity
+Chest	1720975557905-6b25c5f04b1967cd5863e485d95e3cd9-BPO_TreasureBox_03a_C_1	2	黄风岭	黄风岭·宝箱	20	0	HFM02_MountainVillage_Item_Treasure	0			entity
+Chest	1720977129846-6b25c5f04b1967cd5863e485d95e3cd9-BPO_TreasureBox_05a_C_1	2	黄风岭	黄风岭·宝箱	20	0	HFM02_MountainVillage_Item_Treasure	0			entity
+Chest	1720985632455-6b25c5f04b1967cd5863e485d95e3cd9-BPO_TreasureBox_05a_C_2	2	黄风岭	黄风岭·宝箱	20	0	HFM02_MountainVillage_Item_Treasure	0			entity
+Chest	1676752818712-6b25c5f04b1967cd5863e485d95e3cd9-BPO_TreasureBox_06_C_1	2	黄风岭	黄风岭·宝箱	20	0	HFM02_MountainVillage_Item_Treasure	0			entity
+Chest	1716848344385-6b25c5f04b1967cd5863e485d95e3cd9-BPO_TreasureBox_06_C_1	2	黄风岭	黄风岭·宝箱	20	0	HFM02_MountainVillage_Item_Treasure	0			entity
+Chest	1716849453749-6b25c5f04b1967cd5863e485d95e3cd9-BPO_TreasureBox_Coffin_01_C_1	2	黄风岭	黄风岭·棺椁	20	0	HFM02_MountainVillage_Item_Treasure	0			entity
+Chest	1720985444755-6b25c5f04b1967cd5863e485d95e3cd9-BPO_TreasureBox_Coffin_02_C_1	2	黄风岭	黄风岭·棺椁	20	0	HFM02_MountainVillage_Item_Treasure	0			entity
+Chest	1718116159219-6b25c5f04b1967cd5863e485d95e3cd9-BPO_TreasureBox_04a_C_1	2	黄风岭	黄风岭·宝箱	20	0	HFM02_SandSkiing_Item_Treasure	0			entity
+Chest	1716939038787-6050e2c241f7a9484e3847bad0104ccd-BPO_TreasureBox_05a_C_1	2	黄风岭	黄风岭·宝箱	20	0	HFM02_SandSkiing_Item_Treasure	0			entity
+Chest	1716845460709-6b25c5f04b1967cd5863e485d95e3cd9-BPO_TreasureBox_04a_C_1	2	黄风岭	黄风岭·宝箱	20	0	HFM02_Temple_Item_Treasure	0			entity
+Chest	1716938560202-6050e2c241f7a9484e3847bad0104ccd-BPO_TreasureBox_05a_C_3	2	黄风岭	黄风岭·宝箱	20	0	HFM02_Temple_Item_Treasure	0			entity
+Chest	1720975686906-6b25c5f04b1967cd5863e485d95e3cd9-BPO_TreasureBox_07a_C_3	2	黄风岭	黄风岭·宝箱	20	0	HFM02_Temple_Item_Treasure	0			entity
+Chest	1716846354211-6b25c5f04b1967cd5863e485d95e3cd9-BPO_TreasureBox_Coffin_01_C_4	2	黄风岭	黄风岭·棺椁	20	0	HFM02_Temple_Item_Treasure	0			entity
+Chest	1720976709576-6b25c5f04b1967cd5863e485d95e3cd9-BPO_TreasureBox_06_C_1	2	黄风岭	黄风岭·宝箱	20	0	HFM02_Valley_Item_Treasure	0			entity
+Chest	1721087621583-719bd9374ae623ee09ed3983024db13e-BPO_TreasureBox_08_C_4	2	黄风岭	黄风岭·宝箱	20	0	HFM02_Valley_Item_Treasure	0			entity
+Chest	1716904622461-6b25c5f04b1967cd5863e485d95e3cd9-BPO_TreasureBox_Coffin_01_C_1	2	黄风岭	黄风岭·棺椁	20	0	HFM02_Valley_Item_Treasure	0			entity
+Chest	1716904015616-6b25c5f04b1967cd5863e485d95e3cd9-BPO_TreasureBox_Coffin_02_C_1	2	黄风岭	黄风岭·棺椁	20	0	HFM02_Valley_Item_Treasure	0			entity
+Chest	1720977042653-6b25c5f04b1967cd5863e485d95e3cd9-BPO_TreasureBox_05a_C_1	2	黄风岭	黄风岭·宝箱	20	0	HFM02_Village_Item_Treasure	0			entity
+Chest	1720898451540-6b25c5f04b1967cd5863e485d95e3cd9-BPO_TreasureBox_06_C_2	2	黄风岭	黄风岭·宝箱	20	0	HFM02_Village_Item_Treasure	0			entity
+Chest	1720887611528-6b25c5f04b1967cd5863e485d95e3cd9-BPO_TreasureBox_08_C_0	2	黄风岭	黄风岭·宝箱	20	0	HFM02_Village_Item_Treasure	0			entity
+Chest	1720887531197-6b25c5f04b1967cd5863e485d95e3cd9-BPO_TreasureBox_08_C_1	2	黄风岭	黄风岭·宝箱	20	0	HFM02_Village_Item_Treasure	0			entity
+Chest	1716903749884-6b25c5f04b1967cd5863e485d95e3cd9-BPO_TreasureBox_Coffin_01_C_1	2	黄风岭	黄风岭·棺椁	20	0	HFM02_Village_Item_Treasure	0			entity
+Chest	1715645879080-719bd9374ae623ee09ed3983024db13e-BPO_TreasureBox_01_C_4	2	黄风岭	黄风岭·宝箱	20	0	HFM02_XiaoXuMi_Item	0			entity
+Chest	1652981317179-6b25c5f04b1967cd5863e485d95e3cd9-HFM_Coffin_C_1	2	黄风岭	黄风岭·棺椁	20	0	HFM_HouHu_Cave01	0			special
+Chest	1720972417062-6b25c5f04b1967cd5863e485d95e3cd9-BPO_TreasureBox_02_C_1	1	黑风山	黑风山·宝箱	10	0	HFS01_Item_Treasure_Bamboo	0			entity
+Chest	1716234615221-6b25c5f04b1967cd5863e485d95e3cd9-BPO_TreasureBox_Coffin_01_C_1	1	黑风山	黑风山·棺椁	10	0	HFS01_Item_Treasure_Bamboo	0			entity
+Chest	1716487404232-6050e2c241f7a9484e3847bad0104ccd-BPO_TreasureBox_02_C_1	1	黑风山	黑风山·宝箱	10	0	HFS01_Item_Treasure_Cave	0			entity
+Chest	1717265561592-6050e2c241f7a9484e3847bad0104ccd-BPO_TreasureBox_04a_C_1	1	黑风山	黑风山·宝箱	10	0	HFS01_Item_Treasure_Cave	0			entity
+Chest	1716232542007-6b25c5f04b1967cd5863e485d95e3cd9-BPO_TreasureBox_08_C_1	1	黑风山	黑风山·宝箱	10	0	HFS01_Item_Treasure_Forest	0			entity
+Chest	1716425191877-6050e2c241f7a9484e3847bad0104ccd-BPO_TreasureBox_04a_C_2	1	黑风山	黑风山·宝箱	10	0	HFS01_Item_Treasure_GYCY	0			entity
+Chest	1716481689796-DESKTOP-GSDCSVP-3C44F42647C4F9967EEF5C8682BE146C-BPO_TreasureBox_06_C_1	1	黑风山	黑风山·宝箱	10	0	HFS01_Item_Treasure_GYCY	0			entity
+Chest	1720972195923-6b25c5f04b1967cd5863e485d95e3cd9-BPO_TreasureBox_08_C_1	1	黑风山	黑风山·宝箱	10	0	HFS01_Item_Treasure_GYCY	0			entity
+Chest	1716215495957-6b25c5f04b1967cd5863e485d95e3cd9-BPO_TreasureBox_06_C_1	1	黑风山	黑风山·宝箱	10	0	HFS01_Item_Treasure_Start	0			entity
+Chest	1720972726547-6b25c5f04b1967cd5863e485d95e3cd9-BPO_TreasureBox_08_C_1	1	黑风山	黑风山·宝箱	10	0	HFS01_Item_Treasure_Swamp	0			entity
+Chest	1716498639161-DESKTOP-GSDCSVP-3C44F42647C4F9967EEF5C8682BE146C-BPO_TreasureBox_04a_C_1	1	黑风山	黑风山·宝箱	10	0	HFS01_Item_Treasure_Top	0			entity
+Chest	1716240761260-6b25c5f04b1967cd5863e485d95e3cd9-BPO_TreasureBox_08_C_1	1	黑风山	黑风山·宝箱	10	0	HFS01_Item_Treasure_Top	0			entity
+Chest	1716493735995-DESKTOP-GSDCSVP-3C44F42647C4F9967EEF5C8682BE146C-BPO_TreasureBox_Coffin_01_C_3	1	隐·旧观音禅院	隐·旧观音禅院·棺椁	11	0	HFS01_Map_Item_Old_GYCY_YKX	0			entity
+Chest	1716493754418-DESKTOP-GSDCSVP-3C44F42647C4F9967EEF5C8682BE146C-BPO_TreasureBox_Coffin_01_C_5	1	隐·旧观音禅院	隐·旧观音禅院·棺椁	11	0	HFS01_Map_Item_Old_GYCY_YKX	0			entity
+Chest	1716246727273-6b25c5f04b1967cd5863e485d95e3cd9-BPO_TreasureBox_Coffin_02_C_1	1	隐·旧观音禅院	隐·旧观音禅院·棺椁	11	0	HFS01_Map_Item_Old_GYCY_YKX	0			entity
+Chest	1717269652251-6b25c5f04b1967cd5863e485d95e3cd9-BPO_TreasureBox_03a_C_1	5	火焰山	火焰山·宝箱	50	0	HYS_Item_Treasure_Ashforest	0			entity
+Chest	1718113656125-6b25c5f04b1967cd5863e485d95e3cd9-BPO_TreasureBox_04a_C_1	5	火焰山	火焰山·宝箱	50	0	HYS_Item_Treasure_Ashforest	0			entity
+Chest	1717262919565-6b25c5f04b1967cd5863e485d95e3cd9-BPO_TreasureBox_05a_C_1	5	火焰山	火焰山·宝箱	50	0	HYS_Item_Treasure_Ashforest	0			entity
+Chest	1721172629905-6b25c5f04b1967cd5863e485d95e3cd9-BPO_TreasureBox_05a_C_2	5	火焰山	火焰山·宝箱	50	0	HYS_Item_Treasure_Ashforest	0			entity
+Chest	1717260428589-6b25c5f04b1967cd5863e485d95e3cd9-BPO_TreasureBox_Coffin_01_C_1	5	火焰山	火焰山·棺椁	50	0	HYS_Item_Treasure_Ashforest	0			entity
+Chest	1717261421638-6b25c5f04b1967cd5863e485d95e3cd9-BPO_TreasureBox_Coffin_01_C_5	5	火焰山	火焰山·棺椁	50	0	HYS_Item_Treasure_Ashforest	0			entity
+Chest	1717270633909-6b25c5f04b1967cd5863e485d95e3cd9-BPO_TreasureBox_Coffin_01_C_9	5	火焰山	火焰山·棺椁	50	0	HYS_Item_Treasure_Ashforest	0			entity
+Chest	1717259254606-6b25c5f04b1967cd5863e485d95e3cd9-BPO_TreasureBox_Coffin_02_C_1	5	火焰山	火焰山·棺椁	50	0	HYS_Item_Treasure_Ashforest	0			entity
+Chest	1721159490613-6b25c5f04b1967cd5863e485d95e3cd9-BPO_TreasureBox_Coffin_02_C_3	5	火焰山	火焰山·棺椁	50	0	HYS_Item_Treasure_Ashforest	0			entity
+Chest	1717262307404-6b25c5f04b1967cd5863e485d95e3cd9-BPO_TreasureBox_Coffin_02_C_5	5	火焰山	火焰山·棺椁	50	0	HYS_Item_Treasure_Ashforest	0			entity
+Chest	1721170659811-6b25c5f04b1967cd5863e485d95e3cd9-BPO_TreasureBox_08_C_1	5	火焰山	火焰山·宝箱	50	0	HYS_Item_Treasure_HeavenRoad	0			entity
+Chest	1721170938399-6b25c5f04b1967cd5863e485d95e3cd9-BPO_TreasureBox_Coffin_02_C_2	5	火焰山	火焰山·棺椁	50	0	HYS_Item_Treasure_HeavenRoad	0			entity
+Chest	1721171009346-6b25c5f04b1967cd5863e485d95e3cd9-BPO_TreasureBox_Coffin_02_C_1	5	火焰山	火焰山·棺椁	50	0	HYS_Item_Treasure_HeavenRoad	0			entity
+Chest	1721165270677-6b25c5f04b1967cd5863e485d95e3cd9-BPO_TreasureBox_03a_C_1	5	火焰山	火焰山·宝箱	50	0	HYS_Item_Treasure_LuoChaPalace	0			entity
+Chest	1718113994773-6b25c5f04b1967cd5863e485d95e3cd9-BPO_TreasureBox_04a_C_1	5	火焰山	火焰山·宝箱	50	0	HYS_Item_Treasure_LuoChaPalace	0			entity
+Chest	1717276370206-6b25c5f04b1967cd5863e485d95e3cd9-BPO_TreasureBox_05a_C_1	5	火焰山	火焰山·宝箱	50	0	HYS_Item_Treasure_LuoChaPalace	0			entity
+Chest	1717275688439-6b25c5f04b1967cd5863e485d95e3cd9-BPO_TreasureBox_08_C_1	5	火焰山	火焰山·宝箱	50	0	HYS_Item_Treasure_LuoChaPalace	0			entity
+Chest	1717276824734-6b25c5f04b1967cd5863e485d95e3cd9-BPO_TreasureBox_08_C_2	5	火焰山	火焰山·宝箱	50	0	HYS_Item_Treasure_LuoChaPalace	0			entity
+Chest	1717276185655-6b25c5f04b1967cd5863e485d95e3cd9-BPO_TreasureBox_08_C_3	5	火焰山	火焰山·宝箱	50	0	HYS_Item_Treasure_LuoChaPalace	0			entity
+Chest	1717276449672-6b25c5f04b1967cd5863e485d95e3cd9-BPO_TreasureBox_08_C_7	5	火焰山	火焰山·宝箱	50	0	HYS_Item_Treasure_LuoChaPalace	0			entity
+Chest	1717275746401-6b25c5f04b1967cd5863e485d95e3cd9-BPO_TreasureBox_Coffin_02_C_1	5	火焰山	火焰山·棺椁	50	0	HYS_Item_Treasure_LuoChaPalace	0			entity
+Chest	1709821780451-08410ba74bd7970c2709dc88f879b6cc-BPO_TreasureBox_01_C_1	3	小西天	小西天·宝箱	30	0	LYS_Item_Jianlong	0			entity
+Chest	1721144407643-6b25c5f04b1967cd5863e485d95e3cd9-BPO_TreasureBox_03a_C_1	3	小西天	小西天·宝箱	30	0	LYS_Item_Treasure_Forest	0			entity
+Chest	1717127412034-93f43a114532d6244f3b5d8af717ffaf-BPO_TreasureBox_04a_C_1	3	小西天	小西天·宝箱	30	0	LYS_Item_Treasure_Forest	0			entity
+Chest	1717005329062-6b25c5f04b1967cd5863e485d95e3cd9-BPO_TreasureBox_08_C_1	3	小西天	小西天·宝箱	30	0	LYS_Item_Treasure_Forest	0			entity
+Chest	1717005491876-6b25c5f04b1967cd5863e485d95e3cd9-BPO_TreasureBox_Coffin_01_C_3	3	小西天	小西天·棺椁	30	0	LYS_Item_Treasure_Forest	0			entity
+Chest	1720993110763-6b25c5f04b1967cd5863e485d95e3cd9-BPO_TreasureBox_Coffin_02_C_1	3	小西天	小西天·棺椁	30	0	LYS_Item_Treasure_Forest	0			entity
+Chest	1720987441882-6b25c5f04b1967cd5863e485d95e3cd9-BPO_TreasureBox_05a_C_1	3	小西天	小西天·宝箱	30	0	LYS_Item_Treasure_FrontMountain	0			entity
+Chest	1717015118562-6b25c5f04b1967cd5863e485d95e3cd9-BPO_TreasureBox_08_C_1	3	小西天	小西天·宝箱	30	0	LYS_Item_Treasure_FrontMountain	0			entity
+Chest	1717014677133-6b25c5f04b1967cd5863e485d95e3cd9-BPO_TreasureBox_Coffin_01_C_1	3	小西天	小西天·棺椁	30	0	LYS_Item_Treasure_FrontMountain	0			entity
+Chest	1717015498199-6b25c5f04b1967cd5863e485d95e3cd9-BPO_TreasureBox_Coffin_01_C_3	3	小西天	小西天·棺椁	30	0	LYS_Item_Treasure_FrontMountain	0			entity
+Chest	1717016160441-6b25c5f04b1967cd5863e485d95e3cd9-BPO_TreasureBox_Coffin_01_C_5	3	小西天	小西天·棺椁	30	0	LYS_Item_Treasure_FrontMountain	0			entity
+Chest	1717016798034-6b25c5f04b1967cd5863e485d95e3cd9-BPO_TreasureBox_Coffin_01_C_7	3	小西天	小西天·棺椁	30	0	LYS_Item_Treasure_FrontMountain	0			entity
+Chest	1717016047567-6b25c5f04b1967cd5863e485d95e3cd9-BPO_TreasureBox_Coffin_02_C_1	3	小西天	小西天·棺椁	30	0	LYS_Item_Treasure_FrontMountain	0			entity
+Chest	1720988461544-6b25c5f04b1967cd5863e485d95e3cd9-BPO_TreasureBox_03a_C_1	3	小西天	小西天·宝箱	30	0	LYS_Item_Treasure_LeiYinTemple	0			entity
+Chest	1720994628752-6b25c5f04b1967cd5863e485d95e3cd9-BPO_TreasureBox_03a_C_3	3	小西天	小西天·宝箱	30	0	LYS_Item_Treasure_LeiYinTemple	0			entity
+Chest	1718112463638-6b25c5f04b1967cd5863e485d95e3cd9-BPO_TreasureBox_04a_C_5	3	小西天	小西天·宝箱	30	0	LYS_Item_Treasure_LeiYinTemple	0			entity
+Chest	1720988092941-6b25c5f04b1967cd5863e485d95e3cd9-BPO_TreasureBox_05a_C_3	3	小西天	小西天·宝箱	30	0	LYS_Item_Treasure_LeiYinTemple	0			entity
+Chest	1717098241972-6b25c5f04b1967cd5863e485d95e3cd9-BPO_TreasureBox_05a_C_5	3	小西天	小西天·宝箱	30	0	LYS_Item_Treasure_LeiYinTemple	0			entity
+Chest	1717089496744-6b25c5f04b1967cd5863e485d95e3cd9-BPO_TreasureBox_06_C_1	3	小西天	小西天·宝箱	30	0	LYS_Item_Treasure_LeiYinTemple	0			entity
+Chest	1717095640867-6b25c5f04b1967cd5863e485d95e3cd9-BPO_TreasureBox_07a_C_1	3	小西天	小西天·宝箱	30	0	LYS_Item_Treasure_LeiYinTemple	0			entity
+Chest	1720994832225-6b25c5f04b1967cd5863e485d95e3cd9-BPO_TreasureBox_08_C_1	3	小西天	小西天·宝箱	30	0	LYS_Item_Treasure_LeiYinTemple	0			entity
+Chest	1720994804545-6b25c5f04b1967cd5863e485d95e3cd9-BPO_TreasureBox_08_C_11	3	小西天	小西天·宝箱	30	0	LYS_Item_Treasure_LeiYinTemple	0			entity
+Chest	1720994137748-6b25c5f04b1967cd5863e485d95e3cd9-BPO_TreasureBox_08_C_3	3	小西天	小西天·宝箱	30	0	LYS_Item_Treasure_LeiYinTemple	0			entity
+Chest	1717096194287-6b25c5f04b1967cd5863e485d95e3cd9-BPO_TreasureBox_08_C_7	3	小西天	小西天·宝箱	30	0	LYS_Item_Treasure_LeiYinTemple	0			entity
+Chest	1720988671750-6b25c5f04b1967cd5863e485d95e3cd9-BPO_TreasureBox_08_C_0	3	小西天	小西天·宝箱	30	0	LYS_Item_Treasure_NorthMountain	0			entity
+Chest	1720988593003-6b25c5f04b1967cd5863e485d95e3cd9-BPO_TreasureBox_08_C_1	3	小西天	小西天·宝箱	30	0	LYS_Item_Treasure_NorthMountain	0			entity
+Chest	1721144745770-6b25c5f04b1967cd5863e485d95e3cd9-BPO_TreasureBox_08_C_3	3	小西天	小西天·宝箱	30	0	LYS_Item_Treasure_NorthMountain	0			entity
+Chest	1717035661480-93f43a114532d6244f3b5d8af717ffaf-BPO_TreasureBox_Coffin_01_C_1	3	小西天	小西天·棺椁	30	0	LYS_Item_Treasure_NorthMountain	0			entity
+Chest	1720993786354-6b25c5f04b1967cd5863e485d95e3cd9-BPO_TreasureBox_08_C_1	3	小西天	小西天·宝箱	30	0	LYS_Item_Treasure_OutsideTemple	0			entity
+Chest	1717022200612-6b25c5f04b1967cd5863e485d95e3cd9-BPO_TreasureBox_08_C_3	3	小西天	小西天·宝箱	30	0	LYS_Item_Treasure_OutsideTemple	0			entity
+Chest	1720993851783-6b25c5f04b1967cd5863e485d95e3cd9-BPO_TreasureBox_08_C_5	3	小西天	小西天·宝箱	30	0	LYS_Item_Treasure_OutsideTemple	0			entity
+Chest	1720993737560-6b25c5f04b1967cd5863e485d95e3cd9-BPO_TreasureBox_08_C_6	3	小西天	小西天·宝箱	30	0	LYS_Item_Treasure_OutsideTemple	0			entity
+Chest	1720993888596-6b25c5f04b1967cd5863e485d95e3cd9-BPO_TreasureBox_Coffin_02_C_1	3	小西天	小西天·棺椁	30	0	LYS_Item_Treasure_OutsideTemple	0			entity
+Chest	1717086492624-6b25c5f04b1967cd5863e485d95e3cd9-BPO_TreasureBox_Coffin_02_C_3	3	小西天	小西天·棺椁	30	0	LYS_Item_Treasure_OutsideTemple	0			entity
+Chest	1721158720379-719bd9374ae623ee09ed3983024db13e-BPO_TreasureBox_05a_C_1	3	小西天	小西天·宝箱	30	0	LYS_Item_Treasure_QuietLake	0			entity
+Chest	1716933717553-6b25c5f04b1967cd5863e485d95e3cd9-BPO_TreasureBox_Coffin_02_C_1	3	小西天	小西天·棺椁	30	0	LYS_Item_Treasure_QuietLake	0			entity
+Chest	1721147755504-719bd9374ae623ee09ed3983024db13e-BPO_TreasureBox_05a_C_1	3	小西天	小西天·宝箱	30	0	LYS_Item_Treasure_StupasDungeon	0			entity
+Chest	1716998189286-6b25c5f04b1967cd5863e485d95e3cd9-BPO_TreasureBox_08_C_1	3	小西天	小西天·宝箱	30	0	LYS_Item_Treasure_StupasDungeon	0			entity
+Chest	1720989482369-6b25c5f04b1967cd5863e485d95e3cd9-BPO_TreasureBox_08_C_5	3	小西天	小西天·宝箱	30	0	LYS_Item_Treasure_StupasDungeon	0			entity
+Chest	1717000737489-6b25c5f04b1967cd5863e485d95e3cd9-BPO_TreasureBox_08_C_7	3	小西天	小西天·宝箱	30	0	LYS_Item_Treasure_StupasDungeon	0			entity
+Chest	1716996261443-6b25c5f04b1967cd5863e485d95e3cd9-BPO_TreasureBox_Coffin_01_C_1	3	小西天	小西天·棺椁	30	0	LYS_Item_Treasure_StupasDungeon	0			entity
+Chest	1717000011638-6b25c5f04b1967cd5863e485d95e3cd9-BPO_TreasureBox_Coffin_01_C_11	3	小西天	小西天·棺椁	30	0	LYS_Item_Treasure_StupasDungeon	0			entity
+Chest	1717001166989-6b25c5f04b1967cd5863e485d95e3cd9-BPO_TreasureBox_Coffin_01_C_13	3	小西天	小西天·棺椁	30	0	LYS_Item_Treasure_StupasDungeon	0			entity
+Chest	1717001334932-6b25c5f04b1967cd5863e485d95e3cd9-BPO_TreasureBox_Coffin_01_C_17	3	小西天	小西天·棺椁	30	0	LYS_Item_Treasure_StupasDungeon	0			entity
+Chest	1716996848266-6b25c5f04b1967cd5863e485d95e3cd9-BPO_TreasureBox_Coffin_01_C_3	3	小西天	小西天·棺椁	30	0	LYS_Item_Treasure_StupasDungeon	0			entity
+Chest	1716998312844-6b25c5f04b1967cd5863e485d95e3cd9-BPO_TreasureBox_Coffin_01_C_5	3	小西天	小西天·棺椁	30	0	LYS_Item_Treasure_StupasDungeon	0			entity
+Chest	1716998408521-6b25c5f04b1967cd5863e485d95e3cd9-BPO_TreasureBox_Coffin_01_C_7	3	小西天	小西天·棺椁	30	0	LYS_Item_Treasure_StupasDungeon	0			entity
+Chest	1716998126449-6b25c5f04b1967cd5863e485d95e3cd9-BPO_TreasureBox_Coffin_02_C_1	3	小西天	小西天·棺椁	30	0	LYS_Item_Treasure_StupasDungeon	0			entity
+Chest	1717000518315-6b25c5f04b1967cd5863e485d95e3cd9-BPO_TreasureBox_Coffin_02_C_3	3	小西天	小西天·棺椁	30	0	LYS_Item_Treasure_StupasDungeon	0			entity
+Chest	1718111571062-6b25c5f04b1967cd5863e485d95e3cd9-BPO_TreasureBox_04a_C_1	3	小西天	小西天·宝箱	30	0	LYS_Item_Treasure_Tortoise	0			entity
+Chest	1717013759482-6b25c5f04b1967cd5863e485d95e3cd9-BPO_TreasureBox_Coffin_01_C_1	3	小西天	小西天·棺椁	30	0	LYS_Item_Treasure_Tortoise	0			entity
+Chest	1717014480518-6b25c5f04b1967cd5863e485d95e3cd9-BPO_TreasureBox_Coffin_01_C_3	3	小西天	小西天·棺椁	30	0	LYS_Item_Treasure_Tortoise	0			entity
+Chest	1717013954579-6b25c5f04b1967cd5863e485d95e3cd9-BPO_TreasureBox_Coffin_02_C_1	3	小西天	小西天·棺椁	30	0	LYS_Item_Treasure_Tortoise	0			entity
+Chest	1720984407781-6b25c5f04b1967cd5863e485d95e3cd9-BPO_TreasureBox_05a_C_1	3	小西天	小西天·宝箱	30	0	LYS_Item_Treasure_theGreatBuddha	0			entity
+Chest	1717019499823-6b25c5f04b1967cd5863e485d95e3cd9-BPO_TreasureBox_Coffin_02_C_1	3	小西天	小西天·棺椁	30	0	LYS_Item_Treasure_theGreatBuddha	0			entity
+Chest	1716910487274-DESKTOP-GSDCSVP-E49EC15A4BF516B3BBF9A2B178436772-BPO_TreasureBox_03a_C_1	2	隐·斯哈里国	隐·斯哈里国·宝箱	25	0	HFM_DuJiaoXian_Item_treasure	0			entity
+Chest	1716909766792-DESKTOP-GSDCSVP-E49EC15A4BF516B3BBF9A2B178436772-BPO_TreasureBox_Coffin_02_C_1	2	隐·斯哈里国	隐·斯哈里国·棺椁	25	0	HFM_DuJiaoXian_Item_treasure	0			entity
+Chest	1717173388272-6b25c5f04b1967cd5863e485d95e3cd9-BPO_TreasureBox_04a_C_3	4	盘丝岭	盘丝岭·宝箱	40	0	PSD_Item_Treasure_Erceng	0			entity
+Chest	1721084313732-6b25c5f04b1967cd5863e485d95e3cd9-BPO_TreasureBox_05a_C_1	4	盘丝岭	盘丝岭·宝箱	40	0	PSD_Item_Treasure_Erceng	0			entity
+Chest	1721081898758-6b25c5f04b1967cd5863e485d95e3cd9-BPO_TreasureBox_06_C_1	4	盘丝岭	盘丝岭·宝箱	40	0	PSD_Item_Treasure_Erceng	0			entity
+Chest	1717170988987-6b25c5f04b1967cd5863e485d95e3cd9-BPO_TreasureBox_08_C_1	4	盘丝岭	盘丝岭·宝箱	40	0	PSD_Item_Treasure_Erceng	0			entity
+Chest	1717170466692-6b25c5f04b1967cd5863e485d95e3cd9-BPO_TreasureBox_Coffin_01_C_1	4	盘丝岭	盘丝岭·棺椁	40	0	PSD_Item_Treasure_Erceng	0			entity
+Chest	1721082401103-6b25c5f04b1967cd5863e485d95e3cd9-BPO_TreasureBox_Coffin_02_C_1	4	盘丝岭	盘丝岭·棺椁	40	0	PSD_Item_Treasure_Erceng	0			entity
+Chest	1717168421816-6b25c5f04b1967cd5863e485d95e3cd9-BPO_TreasureBox_JiaSi_07a_C_1	4	盘丝岭	盘丝岭·宝箱	40	0	PSD_Item_Treasure_Erceng	0			entity
+Chest	1717168437882-6b25c5f04b1967cd5863e485d95e3cd9-BPO_TreasureBox_JiaSi_07a_C_3	4	盘丝岭	盘丝岭·宝箱	40	0	PSD_Item_Treasure_Erceng	0			entity
+Chest	1717168455381-6b25c5f04b1967cd5863e485d95e3cd9-BPO_TreasureBox_JiaSi_07a_C_5	4	盘丝岭	盘丝岭·宝箱	40	0	PSD_Item_Treasure_Erceng	0			entity
+Chest	1717168481117-6b25c5f04b1967cd5863e485d95e3cd9-BPO_TreasureBox_JiaSi_07a_C_7	4	盘丝岭	盘丝岭·宝箱	40	0	PSD_Item_Treasure_Erceng	0			entity
+Chest	1717168492709-6b25c5f04b1967cd5863e485d95e3cd9-BPO_TreasureBox_JiaSi_07a_C_9	4	盘丝岭	盘丝岭·宝箱	40	0	PSD_Item_Treasure_Erceng	0			entity
+Chest	1717182566618-6b25c5f04b1967cd5863e485d95e3cd9-BPO_TreasureBox_03a_C_1	4	盘丝岭	盘丝岭·宝箱	40	0	PSD_Item_Treasure_HuangHuaGuan	0			entity
+Chest	1717182525015-6b25c5f04b1967cd5863e485d95e3cd9-BPO_TreasureBox_04a_C_1	4	盘丝岭	盘丝岭·宝箱	40	0	PSD_Item_Treasure_HuangHuaGuan	0			entity
+Chest	1717181233984-6b25c5f04b1967cd5863e485d95e3cd9-BPO_TreasureBox_05a_C_1	4	盘丝岭	盘丝岭·宝箱	40	0	PSD_Item_Treasure_HuangHuaGuan	0			entity
+Chest	1717181942315-6b25c5f04b1967cd5863e485d95e3cd9-BPO_TreasureBox_06_C_1	4	盘丝岭	盘丝岭·宝箱	40	0	PSD_Item_Treasure_HuangHuaGuan	0			entity
+Chest	1721071861097-DESKTOP-GSDCSVP-9A741F2949665BA40BBC63BC5E2696CD-BPO_TreasureBox_06_C_2	4	盘丝岭	盘丝岭·宝箱	40	0	PSD_Item_Treasure_HuangHuaGuan	0			entity
+Chest	1721081374787-6b25c5f04b1967cd5863e485d95e3cd9-BPO_TreasureBox_07a_C_1	4	盘丝岭	盘丝岭·宝箱	40	0	PSD_Item_Treasure_HuangHuaGuan	0			entity
+Chest	1721082726206-6b25c5f04b1967cd5863e485d95e3cd9-BPO_TreasureBox_08_C_1	4	盘丝岭	盘丝岭·宝箱	40	0	PSD_Item_Treasure_HuangHuaGuan	0			entity
+Chest	1717183763101-6b25c5f04b1967cd5863e485d95e3cd9-BPO_TreasureBox_08_C_3	4	盘丝岭	盘丝岭·宝箱	40	0	PSD_Item_Treasure_HuangHuaGuan	0			entity
+Chest	1721082784123-6b25c5f04b1967cd5863e485d95e3cd9-BPO_TreasureBox_Coffin_01_C_3	4	盘丝岭	盘丝岭·棺椁	40	0	PSD_Item_Treasure_HuangHuaGuan	0			entity
+Chest	1717181680187-6b25c5f04b1967cd5863e485d95e3cd9-BPO_TreasureBox_Coffin_02_C_1	4	盘丝岭	盘丝岭·棺椁	40	0	PSD_Item_Treasure_HuangHuaGuan	0			entity
+Chest	1721075575509-DESKTOP-GSDCSVP-9A741F2949665BA40BBC63BC5E2696CD-BPO_TreasureBox_JiaSi_07a_C_3	4	盘丝岭	盘丝岭·宝箱	40	0	PSD_Item_Treasure_HuangHuaGuan	0			entity
+Chest	1720967361836-6b25c5f04b1967cd5863e485d95e3cd9-BPO_TreasureBox_05a_C_1	4	盘丝岭	盘丝岭·宝箱	40	0	PSD_Item_Treasure_Mubei	0			entity
+Chest	1720911463328-6b25c5f04b1967cd5863e485d95e3cd9-BPO_TreasureBox_Coffin_02_C_1	4	盘丝岭	盘丝岭·棺椁	40	0	PSD_Item_Treasure_PanSiDong	0			entity
+Chest	1717165103328-6b25c5f04b1967cd5863e485d95e3cd9-BPO_TreasureBox_04a_C_1	4	盘丝岭	盘丝岭·宝箱	40	0	PSD_Item_Treasure_StartVillage	0			entity
+Chest	1717165320056-6b25c5f04b1967cd5863e485d95e3cd9-BPO_TreasureBox_06_C_1	4	盘丝岭	盘丝岭·宝箱	40	0	PSD_Item_Treasure_StartVillage	0			entity
+Chest	1676757891650-6b25c5f04b1967cd5863e485d95e3cd9-BPO_TreasureBox_08_C_1	4	盘丝岭	盘丝岭·宝箱	40	0	PSD_Item_Treasure_StartVillage	0			entity
+Chest	1721077733074-DESKTOP-GSDCSVP-9A741F2949665BA40BBC63BC5E2696CD-BPO_TreasureBox_08_C_2	4	盘丝岭	盘丝岭·宝箱	40	0	PSD_Item_Treasure_StartVillage	0			entity
+Chest	1720907059480-6b25c5f04b1967cd5863e485d95e3cd9-BPO_TreasureBox_08_C_4	4	盘丝岭	盘丝岭·宝箱	40	0	PSD_Item_Treasure_StartVillage	0			entity
+Chest	1721077784707-DESKTOP-GSDCSVP-9A741F2949665BA40BBC63BC5E2696CD-BPO_TreasureBox_08_C_6	4	盘丝岭	盘丝岭·宝箱	40	0	PSD_Item_Treasure_StartVillage	0			entity
+Chest	1717110548453-6b25c5f04b1967cd5863e485d95e3cd9-BPO_TreasureBox_Coffin_01_C_1	4	盘丝岭	盘丝岭·棺椁	40	0	PSD_Item_Treasure_StartVillage	0			entity
+Chest	1721082912348-6b25c5f04b1967cd5863e485d95e3cd9-BPO_TreasureBox_08_C_1	4	盘丝岭	盘丝岭·宝箱	40	0	PSD_Item_Treasure_Xishuaidating	0			entity
+Chest	1717175542457-6b25c5f04b1967cd5863e485d95e3cd9-BPO_TreasureBox_Coffin_01_C_1	4	盘丝岭	盘丝岭·棺椁	40	0	PSD_Item_Treasure_Xishuaidating	0			entity
+Chest	1717165871733-6b25c5f04b1967cd5863e485d95e3cd9-BPO_TreasureBox_05a_C_1	4	盘丝岭	盘丝岭·宝箱	40	0	PSD_Item_Treasure_Yiceng	0			entity
+Chest	1717166198443-6b25c5f04b1967cd5863e485d95e3cd9-BPO_TreasureBox_06_C_1	4	盘丝岭	盘丝岭·宝箱	40	0	PSD_Item_Treasure_Yiceng	0			entity
+Chest	1719500607702-6b25c5f04b1967cd5863e485d95e3cd9-BPO_TreasureBox_07a_C_1	4	盘丝岭	盘丝岭·宝箱	40	0	PSD_Item_Treasure_Yiceng	0			entity
+Chest	1717166842253-6b25c5f04b1967cd5863e485d95e3cd9-BPO_TreasureBox_08_C_3	4	盘丝岭	盘丝岭·宝箱	40	0	PSD_Item_Treasure_Yiceng	0			entity
+Chest	1720907513032-6b25c5f04b1967cd5863e485d95e3cd9-BPO_TreasureBox_Coffin_01_C_1	4	盘丝岭	盘丝岭·棺椁	40	0	PSD_Item_Treasure_Yiceng	0			entity
+Chest	1717166408076-6b25c5f04b1967cd5863e485d95e3cd9-BPO_TreasureBox_Coffin_02_C_1	4	盘丝岭	盘丝岭·棺椁	40	0	PSD_Item_Treasure_Yiceng	0			entity
+Chest	1717165959164-6b25c5f04b1967cd5863e485d95e3cd9-BPO_TreasureBox_JiaSi_07a_C_1	4	盘丝岭	盘丝岭·宝箱	40	0	PSD_Item_Treasure_Yiceng	0			entity
+Chest	1676318183019-8babc49d433d3a90e11ffca3c77fd39c-BPO_TreasureBox_fsc_C_1	4	盘丝岭	盘丝岭·宝箱	40	0	PSD_Monster_FoShouChong	0			entity
+Chest	1717194347887-6b25c5f04b1967cd5863e485d95e3cd9-BPO_TreasureBox_06_C_1	4	隐·紫云山	隐·紫云山·宝箱	80	0	ZYS01_Item_Treasure_cliff	0			entity
+Chest	1717197840465-6b25c5f04b1967cd5863e485d95e3cd9-BPO_TreasureBox_JiaSi_07a_C_1	4	隐·紫云山	隐·紫云山·宝箱	80	0	ZYS01_Item_Treasure_forest	0			entity
+Chest	1721083860712-6b25c5f04b1967cd5863e485d95e3cd9-BPO_TreasureBox_03a_C_1	4	隐·紫云山	隐·紫云山·宝箱	80	0	ZYS01_Item_Treasure_village	0			entity
+Chest	1721084090568-6b25c5f04b1967cd5863e485d95e3cd9-BPO_TreasureBox_05a_C_1	4	隐·紫云山	隐·紫云山·宝箱	80	0	ZYS01_Item_Treasure_village	0			entity
+Chest	1721084033570-6b25c5f04b1967cd5863e485d95e3cd9-BPO_TreasureBox_05a_C_3	4	隐·紫云山	隐·紫云山·宝箱	80	0	ZYS01_Item_Treasure_village	0			entity
+Chest	1717197043593-6b25c5f04b1967cd5863e485d95e3cd9-BPO_TreasureBox_06_C_1	4	隐·紫云山	隐·紫云山·宝箱	80	0	ZYS01_Item_Treasure_village	0			entity
+Chest	1721084172983-6b25c5f04b1967cd5863e485d95e3cd9-BPO_TreasureBox_08_C_1	4	隐·紫云山	隐·紫云山·宝箱	80	0	ZYS01_Item_Treasure_village	0			entity
+Chest	1717196565912-6b25c5f04b1967cd5863e485d95e3cd9-BPO_TreasureBox_08_C_3	4	隐·紫云山	隐·紫云山·宝箱	80	0	ZYS01_Item_Treasure_village	0			entity
+Chest	1717197530734-6b25c5f04b1967cd5863e485d95e3cd9-BPO_TreasureBox_Coffin_02_C_1	4	隐·紫云山	隐·紫云山·棺椁	80	0	ZYS01_Item_Treasure_village	0			entity
+Harvest	1717280868152-6b25c5f04b1967cd5863e485d95e3cd9-BP_yaocai_huozao_C_1	5	隐·璧水洞	普通火枣	70	0	BSD02_Item_Treasure	0			entity
+Harvest	1716652714696-DESKTOP-GSDCSVP-54CB9F0A46DFB13A026B588C87FBD40A-BP_yaocai_biou_C_1	2	黄风岭	普通碧藕	20	0	HFM02_Start_Item_Treasure	0			entity
+Harvest	1716652777160-DESKTOP-GSDCSVP-54CB9F0A46DFB13A026B588C87FBD40A-BP_yaocai_biou_C_3	2	黄风岭	普通碧藕	20	0	HFM02_Start_Item_Treasure	0			entity
+Harvest	1716652895004-DESKTOP-GSDCSVP-54CB9F0A46DFB13A026B588C87FBD40A-BP_yaocai_gancao_C_1	2	黄风岭	普通甘草	20	0	HFM02_Start_Item_Treasure	0			entity
+Harvest	1716653004912-DESKTOP-GSDCSVP-54CB9F0A46DFB13A026B588C87FBD40A-BP_yaocai_biou_C_5	2	黄风岭	普通碧藕	20	0	HFM02_Start_Item_Treasure	0			entity
+Harvest	1716653081962-DESKTOP-GSDCSVP-54CB9F0A46DFB13A026B588C87FBD40A-BP_yaocai_gancao_C_3	2	黄风岭	普通甘草	20	0	HFM02_Start_Item_Treasure	0			entity
+Harvest	1716653191486-DESKTOP-GSDCSVP-54CB9F0A46DFB13A026B588C87FBD40A-BP_Yaocai_MuJinHua_C_1	2	黄风岭	普通玉漱花	20	0	HFM02_Start_Item_Treasure	0			entity
+Harvest	1716655086460-DESKTOP-GSDCSVP-54CB9F0A46DFB13A026B588C87FBD40A-BP_yaocai_renshen_C_1	2	黄风岭	普通人参	20	0	HFM02_Start_Item_Treasure	0			entity
+Harvest	1716655275237-DESKTOP-GSDCSVP-54CB9F0A46DFB13A026B588C87FBD40A-BP_yaocai_gancao_C_5	2	黄风岭	普通甘草	20	0	HFM02_Start_Item_Treasure	0			entity
+Harvest	1716669095107-6b25c5f04b1967cd5863e485d95e3cd9-BP_yaocai_gancao_C_8	2	黄风岭	普通甘草	20	0	HFM02_Start_Item_Treasure	0			entity
+Harvest	1716673106928-6b25c5f04b1967cd5863e485d95e3cd9-BP_Yaocai_MuJinHua_C_2	2	黄风岭	普通玉漱花	20	0	HFM02_Start_Item_Treasure	0			entity
+Harvest	1716653956351-DESKTOP-GSDCSVP-54CB9F0A46DFB13A026B588C87FBD40A-BP_yaocai_lingzhi_C_1	2	黄风岭	普通灵芝	20	0	HFM02_Start_Item_Treasure	0			entity
+Harvest	1716655508063-DESKTOP-GSDCSVP-54CB9F0A46DFB13A026B588C87FBD40A-BP_yaocai_lingzhi_C_3	2	黄风岭	普通灵芝—采集小怪	20	0	HFM02_Start_Item_Treasure	0			entity
+Harvest	1716666966551-6b25c5f04b1967cd5863e485d95e3cd9-BP_yaocai_lingzhi_C_7	2	黄风岭	普通灵芝	20	0	HFM02_Start_Item_Treasure	0			entity
+Harvest	1716671234060-6b25c5f04b1967cd5863e485d95e3cd9-BP_yaocai_renshen_C_1	2	黄风岭	普通人参	20	0	HFM02_Village_Item_Treasure	0			entity
+Harvest	1716671253374-6b25c5f04b1967cd5863e485d95e3cd9-BP_yaocai_biou_C_1	2	黄风岭	普通碧藕	20	0	HFM02_Village_Item_Treasure	0			entity
+Harvest	1716671366445-6b25c5f04b1967cd5863e485d95e3cd9-BP_yaocai_gancao_C_1	2	黄风岭	普通甘草	20	0	HFM02_Village_Item_Treasure	0			entity
+Harvest	1716671906236-6b25c5f04b1967cd5863e485d95e3cd9-BP_yaocai_gancao_C_5	2	黄风岭	普通甘草	20	0	HFM02_Village_Item_Treasure	0			entity
+Harvest	1716672011239-6b25c5f04b1967cd5863e485d95e3cd9-BP_Yaocai_MuJinHua_C_1	2	黄风岭	普通玉漱花	20	0	HFM02_Village_Item_Treasure	0			entity
+Harvest	1716673195774-6b25c5f04b1967cd5863e485d95e3cd9-BP_yaocai_gancao_C_7	2	黄风岭	普通甘草	20	0	HFM02_Village_Item_Treasure	0			entity
+Harvest	1716674361146-6b25c5f04b1967cd5863e485d95e3cd9-BP_Yaocai_MuJinHua_C_3	2	黄风岭	普通玉漱花	20	0	HFM02_Village_Item_Treasure	0			entity
+Harvest	1716674383285-6b25c5f04b1967cd5863e485d95e3cd9-BP_yaocai_biou_C_5	2	黄风岭	普通碧藕	20	0	HFM02_Village_Item_Treasure	0			entity
+Harvest	1716828157415-6b25c5f04b1967cd5863e485d95e3cd9-BP_yaocai_renshen_C_2	2	黄风岭	普通人参—采集小怪	20	0	HFM02_Village_Item_Treasure	0			entity
+Harvest	1716844574804-6b25c5f04b1967cd5863e485d95e3cd9-BP_yaocai_biou_C_2	2	黄风岭	普通碧藕	20	0	HFM02_Village_Item_Treasure	0			entity
+Harvest	1716671286870-6b25c5f04b1967cd5863e485d95e3cd9-BP_yaocai_lingzhi_C_1	2	黄风岭	普通灵芝	20	0	HFM02_Village_Item_Treasure	0			entity
+Harvest	1716903487936-6b25c5f04b1967cd5863e485d95e3cd9-BP_yaocai_lingzhi_C_3	2	黄风岭	普通灵芝—采集小怪	20	0	HFM02_Village_Item_Treasure	0			entity
+Harvest	1716903619332-6b25c5f04b1967cd5863e485d95e3cd9-BP_Yaocai_MuJinHua_C_2	2	黄风岭	普通玉漱花	20	0	HFM02_Village_Item_Treasure	0			entity
+Harvest	1716903642212-6b25c5f04b1967cd5863e485d95e3cd9-BP_yaocai_gancao_C_2	2	黄风岭	普通甘草	20	0	HFM02_Village_Item_Treasure	0			entity
+Harvest	1716903658631-6b25c5f04b1967cd5863e485d95e3cd9-BP_yaocai_huolingcao_C_1	2	黄风岭	普通火灵草	20	0	HFM02_Village_Item_Treasure	0			entity
+Harvest	1716903718607-6b25c5f04b1967cd5863e485d95e3cd9-BP_yaocai_renshen_C_3	2	黄风岭	普通人参—采集小怪	20	0	HFM02_Village_Item_Treasure	0			entity
+Harvest	1716903822825-6b25c5f04b1967cd5863e485d95e3cd9-BP_Yaocai_MuJinHua_C_5	2	黄风岭	普通玉漱花	20	0	HFM02_Village_Item_Treasure	0			entity
+Harvest	1716874042868-93f43a114532d6244f3b5d8af717ffaf-BP_xianteng_C_1	2	黄风岭	仙藤	20	0	HFM02_Village_Item_Treasure	0			entity
+Harvest	1716829875016-6b25c5f04b1967cd5863e485d95e3cd9-BP_yaocai_huolingcao_C_1	2	黄风岭	普通火灵草	20	0	HFM02_Cave_Item_Treasure	0			entity
+Harvest	1716829893104-6b25c5f04b1967cd5863e485d95e3cd9-BP_yaocai_huolingcao_C_3	2	黄风岭	普通火灵草	20	0	HFM02_Cave_Item_Treasure	0			entity
+Harvest	1716829978579-6b25c5f04b1967cd5863e485d95e3cd9-BP_yaocai_gancao_C_1	2	黄风岭	普通甘草	20	0	HFM02_Cave_Item_Treasure	0			entity
+Harvest	1716830135550-6b25c5f04b1967cd5863e485d95e3cd9-BP_Yaocai_MuJinHua_C_1	2	黄风岭	普通玉漱花	20	0	HFM02_Cave_Item_Treasure	0			entity
+Harvest	1716830187820-6b25c5f04b1967cd5863e485d95e3cd9-BP_yaocai_lingzhi_C_3	2	黄风岭	普通灵芝	20	0	HFM02_Cave_Item_Treasure	0			entity
+Harvest	1716844723559-6b25c5f04b1967cd5863e485d95e3cd9-BP_yaocai_lingzhi_C_1	2	黄风岭	普通灵芝	20	0	HFM02_Cave_Item_Treasure	0			entity
+Harvest	1716844378974-6b25c5f04b1967cd5863e485d95e3cd9-BP_yaocai_renshen_C_1	2	黄风岭	普通人参	20	0	HFM02_Temple_Item_Treasure	0			entity
+Harvest	1716844407378-6b25c5f04b1967cd5863e485d95e3cd9-BP_yaocai_gancao_C_1	2	黄风岭	普通甘草	20	0	HFM02_Temple_Item_Treasure	0			entity
+Harvest	1716844430945-6b25c5f04b1967cd5863e485d95e3cd9-BP_yaocai_renshen_C_3	2	黄风岭	普通人参	20	0	HFM02_Temple_Item_Treasure	0			entity
+Harvest	1716847283328-6b25c5f04b1967cd5863e485d95e3cd9-BP_Yaocai_MuJinHua_C_1	2	黄风岭	普通玉漱花	20	0	HFM02_MountainVillage_Item_Treasure	0			entity
+Harvest	1716847343951-6b25c5f04b1967cd5863e485d95e3cd9-BP_yaocai_renshen_C_1	2	黄风岭	普通人参	20	0	HFM02_MountainVillage_Item_Treasure	0			entity
+Harvest	1716848074472-6b25c5f04b1967cd5863e485d95e3cd9-BP_yaocai_huolingcao_C_1	2	黄风岭	普通火灵草	20	0	HFM02_MountainVillage_Item_Treasure	0			entity
+Harvest	1716848096004-6b25c5f04b1967cd5863e485d95e3cd9-BP_yaocai_gancao_C_3	2	黄风岭	普通甘草	20	0	HFM02_MountainVillage_Item_Treasure	0			entity
+Harvest	1716848264670-6b25c5f04b1967cd5863e485d95e3cd9-BP_yaocai_huolingcao_C_3	2	黄风岭	普通火灵草	20	0	HFM02_MountainVillage_Item_Treasure	0			entity
+Harvest	1716848402061-6b25c5f04b1967cd5863e485d95e3cd9-BP_yaocai_gancao_C_5	2	黄风岭	普通甘草	20	0	HFM02_MountainVillage_Item_Treasure	0			entity
+Harvest	1716848471065-6b25c5f04b1967cd5863e485d95e3cd9-BP_yaocai_huolingcao_C_5	2	黄风岭	普通火灵草	20	0	HFM02_MountainVillage_Item_Treasure	0			entity
+Harvest	1716848563727-6b25c5f04b1967cd5863e485d95e3cd9-BP_yaocai_renshen_C_3	2	黄风岭	普通人参	20	0	HFM02_MountainVillage_Item_Treasure	0			entity
+Harvest	1716848794770-6b25c5f04b1967cd5863e485d95e3cd9-BP_yaocai_huolingcao_C_7	2	黄风岭	普通火灵草	20	0	HFM02_MountainVillage_Item_Treasure	0			entity
+Harvest	1716846687718-6b25c5f04b1967cd5863e485d95e3cd9-BP_yaocai_lingzhi_C_1	2	黄风岭	普通灵芝—采集小怪	20	0	HFM02_MountainVillage_Item_Treasure	0			entity
+Harvest	1716848626543-6b25c5f04b1967cd5863e485d95e3cd9-BP_yaocai_lingzhi_C_3	2	黄风岭	普通灵芝—采集小怪	20	0	HFM02_MountainVillage_Item_Treasure	0			entity
+Harvest	1716849279240-6b25c5f04b1967cd5863e485d95e3cd9-BP_yaocai_huolingcao_C_9	2	黄风岭	普通火灵草	20	0	HFM02_MountainVillage_Item_Treasure	0			entity
+Harvest	1716849407532-6b25c5f04b1967cd5863e485d95e3cd9-BP_yaocai_huolingcao_C_11	2	黄风岭	普通火灵草	20	0	HFM02_MountainVillage_Item_Treasure	0			entity
+Harvest	1716849570741-6b25c5f04b1967cd5863e485d95e3cd9-BP_yaocai_gancao_C_7	2	黄风岭	普通甘草	20	0	HFM02_MountainVillage_Item_Treasure	0			entity
+Harvest	1716849660750-6b25c5f04b1967cd5863e485d95e3cd9-BP_yaocai_lingzhi_C_7	2	黄风岭	普通灵芝	20	0	HFM02_MountainVillage_Item_Treasure	0			entity
+Harvest	1716875486038-93f43a114532d6244f3b5d8af717ffaf-BP_xianteng_C_0	2	黄风岭	仙藤	20	0	HFM02_MountainVillage_Item_Treasure	0			entity
+Harvest	1716903894415-6b25c5f04b1967cd5863e485d95e3cd9-BP_yaocai_gancao_C_1	2	黄风岭	普通甘草	20	0	HFM02_Valley_Item_Treasure	0			entity
+Harvest	1716903982561-6b25c5f04b1967cd5863e485d95e3cd9-BP_yaocai_renshen_C_3	2	黄风岭	普通人参	20	0	HFM02_Valley_Item_Treasure	0			entity
+Harvest	1716904043054-6b25c5f04b1967cd5863e485d95e3cd9-BP_yaocai_huolingcao_C_1	2	黄风岭	普通火灵草	20	0	HFM02_Valley_Item_Treasure	0			entity
+Harvest	1716904107011-6b25c5f04b1967cd5863e485d95e3cd9-BP_yaocai_gancao_C_5	2	黄风岭	普通甘草	20	0	HFM02_Valley_Item_Treasure	0			entity
+Harvest	1716904191949-6b25c5f04b1967cd5863e485d95e3cd9-BP_yaocai_renshen_C_5	2	黄风岭	普通人参	20	0	HFM02_Valley_Item_Treasure	0			entity
+Harvest	1716904377178-6b25c5f04b1967cd5863e485d95e3cd9-BP_yaocai_biou_C_1	2	黄风岭	普通碧藕	20	0	HFM02_Valley_Item_Treasure	0			entity
+Harvest	1716904427282-6b25c5f04b1967cd5863e485d95e3cd9-BP_yaocai_huolingcao_C_3	2	黄风岭	普通火灵草	20	0	HFM02_Valley_Item_Treasure	0			entity
+Harvest	1716904503196-6b25c5f04b1967cd5863e485d95e3cd9-BP_yaocai_renshen_C_7	2	黄风岭	普通人参—采集小怪	20	0	HFM02_Valley_Item_Treasure	0			entity
+Harvest	1716904671948-6b25c5f04b1967cd5863e485d95e3cd9-BP_yaocai_huolingcao_C_5	2	黄风岭	普通火灵草	20	0	HFM02_Valley_Item_Treasure	0			entity
+Harvest	1716904715251-6b25c5f04b1967cd5863e485d95e3cd9-BP_Yaocai_MuJinHua_C_1	2	黄风岭	普通玉漱花	20	0	HFM02_Valley_Item_Treasure	0			entity
+Harvest	1716904745859-6b25c5f04b1967cd5863e485d95e3cd9-BP_yaocai_lingzhi_C_5	2	黄风岭	普通灵芝	20	0	HFM02_Valley_Item_Treasure	0			entity
+Harvest	1716904800193-6b25c5f04b1967cd5863e485d95e3cd9-BP_yaocai_huolingcao_C_7	2	黄风岭	普通火灵草	20	0	HFM02_Valley_Item_Treasure	0			entity
+Harvest	1716904809496-6b25c5f04b1967cd5863e485d95e3cd9-BP_Yaocai_MuJinHua_C_3	2	黄风岭	普通玉漱花	20	0	HFM02_Valley_Item_Treasure	0			entity
+Harvest	1716904821331-6b25c5f04b1967cd5863e485d95e3cd9-BP_yaocai_gancao_C_7	2	黄风岭	普通甘草	20	0	HFM02_Valley_Item_Treasure	0			entity
+Harvest	1716904855733-6b25c5f04b1967cd5863e485d95e3cd9-BP_Yaocai_MuJinHua_C_5	2	黄风岭	普通玉漱花	20	0	HFM02_Valley_Item_Treasure	0			entity
+Harvest	1716904895995-6b25c5f04b1967cd5863e485d95e3cd9-BP_Yaocai_MuJinHua_C_7	2	黄风岭	普通玉漱花	20	0	HFM02_Valley_Item_Treasure	0			entity
+Harvest	1716904967578-6b25c5f04b1967cd5863e485d95e3cd9-BP_yaocai_renshen_C_13	2	黄风岭	普通人参—采集小怪	20	0	HFM02_Valley_Item_Treasure	0			entity
+Harvest	1716904995458-6b25c5f04b1967cd5863e485d95e3cd9-BP_yaocai_lingzhi_C_7	2	黄风岭	普通灵芝	20	0	HFM02_Valley_Item_Treasure	0			entity
+Harvest	1716850160074-6b25c5f04b1967cd5863e485d95e3cd9-BP_yaocai_renshen_C_1	2	黄风岭	普通人参—采集小怪	20	0	HFM02_SandSkiing_Item_Treasure	0			entity
+Harvest	1716903279512-6b25c5f04b1967cd5863e485d95e3cd9-BP_Yaocai_MuJinHua_C_3	2	黄风岭	普通玉漱花	20	0	HFM02_SandSkiing_Item_Treasure	0			entity
+Harvest	1716903358046-6b25c5f04b1967cd5863e485d95e3cd9-BP_Yaocai_MuJinHua_C_5	2	黄风岭	普通玉漱花	20	0	HFM02_SandSkiing_Item_Treasure	0			entity
+Harvest	1716909450737-DESKTOP-GSDCSVP-E49EC15A4BF516B3BBF9A2B178436772-BP_yaocai_gancao_C_1	2	隐·斯哈里国	普通甘草（SHLG）	25	0	HFM_DuJiaoXian_Item_treasure	0			entity
+Harvest	1716909484425-DESKTOP-GSDCSVP-E49EC15A4BF516B3BBF9A2B178436772-BP_yaocai_gancao_C_3	2	隐·斯哈里国	普通甘草（SHLG）	25	0	HFM_DuJiaoXian_Item_treasure	0			entity
+Harvest	1716910409408-DESKTOP-GSDCSVP-E49EC15A4BF516B3BBF9A2B178436772-BP_yaocai_gancao_C_5	2	隐·斯哈里国	普通甘草（SHLG）	25	0	HFM_DuJiaoXian_Item_treasure	0			entity
+Harvest	1716910545665-DESKTOP-GSDCSVP-E49EC15A4BF516B3BBF9A2B178436772-BP_yaocai_gancao_C_7	2	隐·斯哈里国	普通甘草（SHLG）	25	0	HFM_DuJiaoXian_Item_treasure	0			entity
+Harvest	1716910559582-DESKTOP-GSDCSVP-E49EC15A4BF516B3BBF9A2B178436772-BP_yaocai_gancao_C_9	2	隐·斯哈里国	普通甘草（SHLG）	25	0	HFM_DuJiaoXian_Item_treasure	0			entity
+Harvest	1716910625230-DESKTOP-GSDCSVP-E49EC15A4BF516B3BBF9A2B178436772-BP_yaocai_gancao_C_11	2	隐·斯哈里国	普通甘草（SHLG）	25	0	HFM_DuJiaoXian_Item_treasure	0			entity
+Harvest	1716234671385-6b25c5f04b1967cd5863e485d95e3cd9-BP_yaocai_longdancao_C_1	1	黑风山	普通龙胆草	10	0	HFS01_Item_Treasure_Bamboo	0			entity
+Harvest	1716234795343-6b25c5f04b1967cd5863e485d95e3cd9-BP_yaocai_biou_C_1	1	黑风山	普通碧藕	10	0	HFS01_Item_Treasure_Bamboo	0			entity
+Harvest	1716234854518-6b25c5f04b1967cd5863e485d95e3cd9-BP_yaocai_biou_C_3	1	黑风山	普通碧藕	10	0	HFS01_Item_Treasure_Bamboo	0			entity
+Harvest	1716235229349-6b25c5f04b1967cd5863e485d95e3cd9-BP_yaocai_biou_C_5	1	黑风山	普通碧藕	10	0	HFS01_Item_Treasure_Bamboo	0			entity
+Harvest	1716235513825-6b25c5f04b1967cd5863e485d95e3cd9-BP_yaocai_lingzhi_C_1	1	黑风山	普通灵芝	10	0	HFS01_Item_Treasure_Bamboo	0			entity
+Harvest	1716235408593-6b25c5f04b1967cd5863e485d95e3cd9-BP_yaocai_tujun_C_11	1	黑风山	普通蘑菇	10	0	HFS01_Item_Treasure_Bamboo	0			entity
+Harvest	1716235809955-6b25c5f04b1967cd5863e485d95e3cd9-BP_yaocai_tujun_C_17	1	黑风山	普通蘑菇	10	0	HFS01_Item_Treasure_Bamboo	0			entity
+Harvest	1716235966795-6b25c5f04b1967cd5863e485d95e3cd9-BP_yaocai_tujun_C_19	1	黑风山	普通蘑菇	10	0	HFS01_Item_Treasure_Bamboo	0			entity
+Harvest	1716235105508-6b25c5f04b1967cd5863e485d95e3cd9-BP_yaocai_tujun_C_5	1	黑风山	普通蘑菇	10	0	HFS01_Item_Treasure_Bamboo	0			entity
+Harvest	1716235144633-6b25c5f04b1967cd5863e485d95e3cd9-BP_yaocai_tujun_C_7	1	黑风山	普通蘑菇	10	0	HFS01_Item_Treasure_Bamboo	0			entity
+Harvest	1716235382524-6b25c5f04b1967cd5863e485d95e3cd9-BP_yaocai_tujun_C_9	1	黑风山	普通蘑菇	10	0	HFS01_Item_Treasure_Bamboo	0			entity
+Harvest	1716243610815-6b25c5f04b1967cd5863e485d95e3cd9-BP_yaocai_tujun_C_1	1	黑风山	普通蘑菇	10	0	HFS01_Item_Treasure_Bamboo	0			entity
+Harvest	1716244438860-6b25c5f04b1967cd5863e485d95e3cd9-BP_yaocai_tujun_C_3	1	黑风山	普通蘑菇—采集小怪	10	0	HFS01_Item_Treasure_Bamboo	0			entity
+Harvest	1716239790521-6b25c5f04b1967cd5863e485d95e3cd9-BP_yaocai_longdancao_C_1	1	黑风山	普通龙胆草	10	0	HFS01_Item_Treasure_Cave	0			entity
+Harvest	1716239835970-6b25c5f04b1967cd5863e485d95e3cd9-BP_yaocai_lingzhi_C_1	1	黑风山	普通灵芝	10	0	HFS01_Item_Treasure_Cave	0			entity
+Harvest	1716239874808-6b25c5f04b1967cd5863e485d95e3cd9-BP_yaocai_biou_C_1	1	黑风山	普通碧藕	10	0	HFS01_Item_Treasure_Cave	0			entity
+Harvest	1716240333308-6b25c5f04b1967cd5863e485d95e3cd9-BP_yaocai_renshen_C_1	1	黑风山	普通人参	10	0	HFS01_Item_Treasure_Cave	0			entity
+Harvest	1716240364419-6b25c5f04b1967cd5863e485d95e3cd9-BP_yaocai_biou_C_3	1	黑风山	普通碧藕	10	0	HFS01_Item_Treasure_Cave	0			entity
+Harvest	1716232243550-6b25c5f04b1967cd5863e485d95e3cd9-BP_yaocai_lingzhi_C_1	1	黑风山	普通灵芝	10	0	HFS01_Item_Treasure_Forest	0			entity
+Harvest	1716232683460-6b25c5f04b1967cd5863e485d95e3cd9-BP_yaocai_renshen_C_1	1	黑风山	普通人参	10	0	HFS01_Item_Treasure_Forest	0			entity
+Harvest	1716232722443-6b25c5f04b1967cd5863e485d95e3cd9-BP_yaocai_biou_C_1	1	黑风山	普通碧藕	10	0	HFS01_Item_Treasure_Forest	0			entity
+Harvest	1716232899987-6b25c5f04b1967cd5863e485d95e3cd9-BP_yaocai_longdancao_C_1	1	黑风山	普通龙胆草	10	0	HFS01_Item_Treasure_Forest	0			entity
+Harvest	1716232916507-6b25c5f04b1967cd5863e485d95e3cd9-BP_yaocai_lingzhi_C_3	1	黑风山	普通灵芝	10	0	HFS01_Item_Treasure_Forest	0			entity
+Harvest	1716232981872-6b25c5f04b1967cd5863e485d95e3cd9-BP_yaocai_renshen_C_3	1	黑风山	普通人参	10	0	HFS01_Item_Treasure_Forest	0			entity
+Harvest	1716232998555-6b25c5f04b1967cd5863e485d95e3cd9-BP_yaocai_biou_C_3	1	黑风山	普通碧藕	10	0	HFS01_Item_Treasure_Forest	0			entity
+Harvest	1716233099844-6b25c5f04b1967cd5863e485d95e3cd9-BP_yaocai_biou_C_5	1	黑风山	普通碧藕	10	0	HFS01_Item_Treasure_Forest	0			entity
+Harvest	1716233157973-6b25c5f04b1967cd5863e485d95e3cd9-BP_yaocai_biou_C_7	1	黑风山	普通碧藕	10	0	HFS01_Item_Treasure_Forest	0			entity
+Harvest	1716233213762-6b25c5f04b1967cd5863e485d95e3cd9-BP_yaocai_renshen_C_5	1	黑风山	普通人参	10	0	HFS01_Item_Treasure_Forest	0			entity
+Harvest	1716233305803-6b25c5f04b1967cd5863e485d95e3cd9-BP_yaocai_lingzhi_C_5	1	黑风山	普通灵芝	10	0	HFS01_Item_Treasure_Forest	0			entity
+Harvest	1716233358940-6b25c5f04b1967cd5863e485d95e3cd9-BP_yaocai_longdancao_C_3	1	黑风山	普通龙胆草	10	0	HFS01_Item_Treasure_Forest	0			entity
+Harvest	1716233378843-6b25c5f04b1967cd5863e485d95e3cd9-BP_yaocai_renshen_C_7	1	黑风山	普通人参	10	0	HFS01_Item_Treasure_Forest	0			entity
+Harvest	1716233467963-6b25c5f04b1967cd5863e485d95e3cd9-BP_yaocai_renshen_C_9	1	黑风山	普通人参	10	0	HFS01_Item_Treasure_Forest	0			entity
+Harvest	1716233512920-6b25c5f04b1967cd5863e485d95e3cd9-BP_yaocai_longdancao_C_5	1	黑风山	普通龙胆草	10	0	HFS01_Item_Treasure_Forest	0			entity
+Harvest	1716244506434-6b25c5f04b1967cd5863e485d95e3cd9-BP_yaocai_renshen_C_2	1	黑风山	普通人参—采集小怪	10	0	HFS01_Item_Treasure_Forest	0			entity
+Harvest	1716234373198-6b25c5f04b1967cd5863e485d95e3cd9-BP_yaocai_longdancao_C_1	1	黑风山	普通龙胆草	10	0	HFS01_Item_Treasure_GYCY	0			entity
+Harvest	1716234408121-6b25c5f04b1967cd5863e485d95e3cd9-BP_yaocai_lingzhi_C_1	1	黑风山	普通灵芝	10	0	HFS01_Item_Treasure_GYCY	0			entity
+Harvest	1716234471802-6b25c5f04b1967cd5863e485d95e3cd9-BP_yaocai_biou_C_1	1	黑风山	普通碧藕	10	0	HFS01_Item_Treasure_GYCY	0			entity
+Harvest	1716482401937-DESKTOP-GSDCSVP-3C44F42647C4F9967EEF5C8682BE146C-BP_yaocai_lingzhi_C_4	1	黑风山	普通灵芝	10	0	HFS01_Item_Treasure_GYCY	0			entity
+Harvest	1716216927128-6b25c5f04b1967cd5863e485d95e3cd9-BP_yaocai_lingzhi_C_5	1	黑风山	普通灵芝	10	0	HFS01_Item_Treasure_Start	0			entity
+Harvest	1716222124028-6b25c5f04b1967cd5863e485d95e3cd9-BP_yaocai_biou_C_5	1	黑风山	普通碧藕	10	0	HFS01_Item_Treasure_Start	0			entity
+Harvest	1716223291213-6b25c5f04b1967cd5863e485d95e3cd9-BP_yaocai_lingzhi_C_13	1	黑风山	普通灵芝	10	0	HFS01_Item_Treasure_Start	0			entity
+Harvest	1716224612299-6b25c5f04b1967cd5863e485d95e3cd9-BP_yaocai_renshen_C_11	1	黑风山	普通人参	10	0	HFS01_Item_Treasure_Start	0			entity
+Harvest	1716224989328-6b25c5f04b1967cd5863e485d95e3cd9-BP_yaocai_biou_C_11	1	黑风山	普通碧藕	10	0	HFS01_Item_Treasure_Start	0			entity
+Harvest	1716225014585-6b25c5f04b1967cd5863e485d95e3cd9-BP_yaocai_longdancao_C_13	1	黑风山	普通龙胆草	10	0	HFS01_Item_Treasure_Start	0			entity
+Harvest	1716225364829-6b25c5f04b1967cd5863e485d95e3cd9-BP_yaocai_lingzhi_C_31	1	黑风山	普通灵芝	10	0	HFS01_Item_Treasure_Start	0			entity
+Harvest	1716225449063-6b25c5f04b1967cd5863e485d95e3cd9-BP_yaocai_longdancao_C_19	1	黑风山	普通龙胆草	10	0	HFS01_Item_Treasure_Start	0			entity
+Harvest	1716225505466-6b25c5f04b1967cd5863e485d95e3cd9-BP_yaocai_lingzhi_C_33	1	黑风山	普通灵芝	10	0	HFS01_Item_Treasure_Start	0			entity
+Harvest	1716225725340-6b25c5f04b1967cd5863e485d95e3cd9-BP_yaocai_biou_C_15	1	黑风山	普通碧藕	10	0	HFS01_Item_Treasure_Start	0			entity
+Harvest	1716226618666-6b25c5f04b1967cd5863e485d95e3cd9-BP_yaocai_longdancao_C_27	1	黑风山	普通龙胆草	10	0	HFS01_Item_Treasure_Start	0			entity
+Harvest	1716226740352-6b25c5f04b1967cd5863e485d95e3cd9-BP_yaocai_renshen_C_29	1	黑风山	普通人参	10	0	HFS01_Item_Treasure_Start	0			entity
+Harvest	1716239645631-6b25c5f04b1967cd5863e485d95e3cd9-BP_yaocai_longdancao_C_1	1	黑风山	普通龙胆草	10	0	HFS01_Item_Treasure_Swamp	0			entity
+Harvest	1716239424136-6b25c5f04b1967cd5863e485d95e3cd9-BP_yaocai_tujun_C_3	1	黑风山	普通蘑菇	10	0	HFS01_Item_Treasure_Swamp	0			entity
+Harvest	1716830180568-6050e2c241f7a9484e3847bad0104ccd-BP_xianteng_C_1	1	黑风山	仙藤	10	0	HFS01_Item_Treasure_Swamp	0			entity
+Harvest	1716240542829-6b25c5f04b1967cd5863e485d95e3cd9-BP_yaocai_renshen_C_1	1	黑风山	普通人参	10	0	HFS01_Item_Treasure_Top	0			entity
+Harvest	1716240856645-6b25c5f04b1967cd5863e485d95e3cd9-BP_yaocai_renshen_C_3	1	黑风山	普通人参	10	0	HFS01_Item_Treasure_Top	0			entity
+Harvest	1716241062005-6b25c5f04b1967cd5863e485d95e3cd9-BP_yaocai_tujun_C_1	1	黑风山	普通蘑菇	10	0	HFS01_Item_Treasure_Top	0			entity
+Harvest	1717256889530-6b25c5f04b1967cd5863e485d95e3cd9-BP_yaocai_lingzhi_C_1	5	火焰山	普通灵芝	50	0	HYS_Item_Treasure_Ashforest	0			entity
+Harvest	1717259304874-6b25c5f04b1967cd5863e485d95e3cd9-BP_yaocai_lingzhi_C_3	5	火焰山	普通灵芝	50	0	HYS_Item_Treasure_Ashforest	0			entity
+Harvest	1717261291681-6b25c5f04b1967cd5863e485d95e3cd9-BP_yaocai_huolingcao_C_1	5	火焰山	普通火灵草	50	0	HYS_Item_Treasure_Ashforest	0			entity
+Harvest	1717261519949-6b25c5f04b1967cd5863e485d95e3cd9-BP_yaocai_huolingcao_C_3	5	火焰山	普通火灵草	50	0	HYS_Item_Treasure_Ashforest	0			entity
+Harvest	1717261773036-6b25c5f04b1967cd5863e485d95e3cd9-BP_yaocai_huolingcao_C_7	5	火焰山	普通火灵草	50	0	HYS_Item_Treasure_Ashforest	0			entity
+Harvest	1717261974211-6b25c5f04b1967cd5863e485d95e3cd9-BP_yaocai_lingzhi_C_5	5	火焰山	普通灵芝	50	0	HYS_Item_Treasure_Ashforest	0			entity
+Harvest	1717262176350-6b25c5f04b1967cd5863e485d95e3cd9-BP_yaocai_lingzhi_C_7	5	火焰山	普通灵芝	50	0	HYS_Item_Treasure_Ashforest	0			entity
+Harvest	1717262466345-6b25c5f04b1967cd5863e485d95e3cd9-BP_yaocai_huolingcao_C_11	5	火焰山	普通火灵草	50	0	HYS_Item_Treasure_Ashforest	0			entity
+Harvest	1717262497585-6b25c5f04b1967cd5863e485d95e3cd9-BP_yaocai_lingzhi_C_9	5	火焰山	普通灵芝—采集小怪	50	0	HYS_Item_Treasure_Ashforest	0			entity
+Harvest	1717269702272-6b25c5f04b1967cd5863e485d95e3cd9-BP_yaocai_huolingcao_C_15	5	火焰山	普通火灵草	50	0	HYS_Item_Treasure_Ashforest	0			entity
+Harvest	1717270158192-6b25c5f04b1967cd5863e485d95e3cd9-BP_yaocai_lingzhi_C_11	5	火焰山	普通灵芝	50	0	HYS_Item_Treasure_Ashforest	0			entity
+Harvest	1717270528463-6b25c5f04b1967cd5863e485d95e3cd9-BP_yaocai_lingzhi_C_13	5	火焰山	普通灵芝—采集小怪	50	0	HYS_Item_Treasure_Ashforest	0			entity
+Harvest	1717277326622-6b25c5f04b1967cd5863e485d95e3cd9-BP_xianteng_C_1	5	火焰山	仙藤	50	0	HYS_Item_Treasure_Ashforest	0			entity
+Harvest	1717273758011-6b25c5f04b1967cd5863e485d95e3cd9-BP_yaocai_lingzhi_C_1	5	火焰山	普通灵芝	50	0	HYS_Item_Treasure_HeavenRoad	0			entity
+Harvest	1717273810055-6b25c5f04b1967cd5863e485d95e3cd9-BP_yaocai_lingzhi_C_3	5	火焰山	普通灵芝	50	0	HYS_Item_Treasure_HeavenRoad	0			entity
+Harvest	1717274258831-6b25c5f04b1967cd5863e485d95e3cd9-BP_yaocai_lingzhi_C_5	5	火焰山	普通灵芝	50	0	HYS_Item_Treasure_HeavenRoad	0			entity
+Harvest	1717274290136-6b25c5f04b1967cd5863e485d95e3cd9-BP_yaocai_lingzhi_C_7	5	火焰山	普通灵芝	50	0	HYS_Item_Treasure_HeavenRoad	0			entity
+Harvest	1717274320512-6b25c5f04b1967cd5863e485d95e3cd9-BP_yaocai_lingzhi_C_9	5	火焰山	普通灵芝	50	0	HYS_Item_Treasure_HeavenRoad	0			entity
+Harvest	1717274999968-6b25c5f04b1967cd5863e485d95e3cd9-BP_yaocai_lingzhi_C_11	5	火焰山	普通灵芝	50	0	HYS_Item_Treasure_HeavenRoad	0			entity
+Harvest	1717275090649-6b25c5f04b1967cd5863e485d95e3cd9-BP_yaocai_huozao_C_3	5	火焰山	普通火枣	50	0	HYS_Item_Treasure_HeavenRoad	0			entity
+Harvest	1717275294030-6b25c5f04b1967cd5863e485d95e3cd9-BP_xianteng_C_1	5	火焰山	仙藤	50	0	HYS_Item_Treasure_HeavenRoad	0			entity
+Harvest	1717275466333-6b25c5f04b1967cd5863e485d95e3cd9-BP_yaocai_lingzhi_C_13	5	火焰山	普通灵芝	50	0	HYS_Item_Treasure_HeavenRoad	0			entity
+Harvest	1717275789675-6b25c5f04b1967cd5863e485d95e3cd9-BP_yaocai_lingzhi_C_1	5	火焰山	普通灵芝	50	0	HYS_Item_Treasure_LuoChaPalace	0			entity
+Harvest	1717275871992-6b25c5f04b1967cd5863e485d95e3cd9-BP_yaocai_huozao_C_3	5	火焰山	普通火枣	50	0	HYS_Item_Treasure_LuoChaPalace	0			entity
+Harvest	1717275903606-6b25c5f04b1967cd5863e485d95e3cd9-BP_yaocai_lingzhi_C_3	5	火焰山	普通灵芝—采集小怪	50	0	HYS_Item_Treasure_LuoChaPalace	0			entity
+Harvest	1721164276203-6b25c5f04b1967cd5863e485d95e3cd9-BP_yaocai_huozao_C_0	5	火焰山	普通火枣	50	0	HYS_Item_Treasure_LuoChaPalace	0			entity
+Harvest	1721164316789-6b25c5f04b1967cd5863e485d95e3cd9-BP_yaocai_huozao_C_1	5	火焰山	普通火枣	50	0	HYS_Item_Treasure_LuoChaPalace	0			entity
+Harvest	1721164330819-6b25c5f04b1967cd5863e485d95e3cd9-BP_yaocai_huozao_C_2	5	火焰山	普通火枣	50	0	HYS_Item_Treasure_LuoChaPalace	0			entity
+Harvest	1721164347399-6b25c5f04b1967cd5863e485d95e3cd9-BP_yaocai_huozao_C_4	5	火焰山	普通火枣	50	0	HYS_Item_Treasure_LuoChaPalace	0			entity
+Harvest	1721164720083-6b25c5f04b1967cd5863e485d95e3cd9-BP_yaocai_huozao_C_5	5	火焰山	普通火枣	50	0	HYS_Item_Treasure_LuoChaPalace	0			entity
+Harvest	1721168233354-6b25c5f04b1967cd5863e485d95e3cd9-BP_yaocai_huozao_C_6	5	火焰山	普通火枣	50	0	HYS_Item_Treasure_LuoChaPalace	0			entity
+Harvest	1721168280557-6b25c5f04b1967cd5863e485d95e3cd9-BP_yaocai_huozao_C_7	5	火焰山	普通火枣	50	0	HYS_Item_Treasure_LuoChaPalace	0			entity
+Harvest	1717002216716-6b25c5f04b1967cd5863e485d95e3cd9-BP_yaocai_biou_C_1	3	小西天	普通碧藕	30	0	LYS_Item_Treasure_Forest	0			entity
+Harvest	1717003434620-6b25c5f04b1967cd5863e485d95e3cd9-BP_yaocai_biou_C_3	3	小西天	普通碧藕	30	0	LYS_Item_Treasure_Forest	0			entity
+Harvest	1717003529796-6b25c5f04b1967cd5863e485d95e3cd9-BP_yaocai_huolingcao_C_1	3	小西天	普通火灵草	30	0	LYS_Item_Treasure_Forest	0			entity
+Harvest	1717004569949-6b25c5f04b1967cd5863e485d95e3cd9-BP_yaocai_longdancao_C_1	3	小西天	普通龙胆草	30	0	LYS_Item_Treasure_Forest	0			entity
+Harvest	1717004717481-6b25c5f04b1967cd5863e485d95e3cd9-BP_yaocai_zhushu_C_7	3	小西天	普通树珍珠	30	0	LYS_Item_Treasure_Forest	0			entity
+Harvest	1717004818349-6b25c5f04b1967cd5863e485d95e3cd9-BP_yaocai_longdancao_C_3	3	小西天	普通龙胆草	30	0	LYS_Item_Treasure_Forest	0			entity
+Harvest	1717004986902-6b25c5f04b1967cd5863e485d95e3cd9-BP_yaocai_longdancao_C_5	3	小西天	普通龙胆草	30	0	LYS_Item_Treasure_Forest	0			entity
+Harvest	1717005022037-6b25c5f04b1967cd5863e485d95e3cd9-BP_yaocai_zhushu_C_11	3	小西天	普通树珍珠	30	0	LYS_Item_Treasure_Forest	0			entity
+Harvest	1717005168744-6b25c5f04b1967cd5863e485d95e3cd9-BP_yaocai_huolingcao_C_9	3	小西天	普通火灵草	30	0	LYS_Item_Treasure_Forest	0			entity
+Harvest	1717005384554-6b25c5f04b1967cd5863e485d95e3cd9-BP_yaocai_renshen_C_5	3	小西天	普通人参	30	0	LYS_Item_Treasure_Forest	0			entity
+Harvest	1717005410228-6b25c5f04b1967cd5863e485d95e3cd9-BP_yaocai_zhushu_C_13	3	小西天	普通树珍珠	30	0	LYS_Item_Treasure_Forest	0			entity
+Harvest	1717005442013-6b25c5f04b1967cd5863e485d95e3cd9-BP_yaocai_longdancao_C_7	3	小西天	普通龙胆草	30	0	LYS_Item_Treasure_Forest	0			entity
+Harvest	1717009776388-6b25c5f04b1967cd5863e485d95e3cd9-BP_yaocai_renshen_C_7	3	小西天	普通人参—采集小怪	30	0	LYS_Item_Treasure_Forest	0			entity
+Harvest	1717010751171-6b25c5f04b1967cd5863e485d95e3cd9-BP_yaocai_huolingcao_C_11	3	小西天	普通火灵草	30	0	LYS_Item_Treasure_Forest	0			entity
+Harvest	1717013453510-6b25c5f04b1967cd5863e485d95e3cd9-BP_yaocai_jiaoli_C_1	3	小西天	普通交梨	30	0	LYS_Item_Treasure_Forest	0			entity
+Harvest	1717044162224-93f43a114532d6244f3b5d8af717ffaf-BP_yaocai_huolingcao_C_2	3	小西天	普通火灵草	30	0	LYS_Item_Treasure_Forest	0			entity
+Harvest	1717128736303-93f43a114532d6244f3b5d8af717ffaf-BP_yaocai_renshen_C_2	3	小西天	采集点，品种待核实	30	0	LYS_Item_Treasure_Forest	0			entity
+Harvest	1721406938593-DESKTOP-GSDCSVP-5EE270A1420481C8773BBD98D7F100F0-BP_yaocai_zhushu_C_0	3	小西天	普通树珍珠	30	0	LYS_Item_Treasure_Forest	0			entity
+Harvest	1717020348218-6b25c5f04b1967cd5863e485d95e3cd9-BP_yaocai_renshen_C_1	3	小西天	普通人参	30	0	LYS_Item_Treasure_OutsideTemple	0			entity
+Harvest	1717020416672-6b25c5f04b1967cd5863e485d95e3cd9-BP_yaocai_renshen_C_3	3	小西天	普通人参—采集小怪	30	0	LYS_Item_Treasure_OutsideTemple	0			entity
+Harvest	1717020429582-6b25c5f04b1967cd5863e485d95e3cd9-BP_yaocai_renshen_C_5	3	小西天	普通人参—采集小怪	30	0	LYS_Item_Treasure_OutsideTemple	0			entity
+Harvest	1717020466835-6b25c5f04b1967cd5863e485d95e3cd9-BP_yaocai_renshen_C_7	3	小西天	普通人参	30	0	LYS_Item_Treasure_OutsideTemple	0			entity
+Harvest	1717020485190-6b25c5f04b1967cd5863e485d95e3cd9-BP_yaocai_renshen_C_9	3	小西天	普通人参	30	0	LYS_Item_Treasure_OutsideTemple	0			entity
+Harvest	1717020507781-6b25c5f04b1967cd5863e485d95e3cd9-BP_yaocai_renshen_C_11	3	小西天	普通人参	30	0	LYS_Item_Treasure_OutsideTemple	0			entity
+Harvest	1717020533093-6b25c5f04b1967cd5863e485d95e3cd9-BP_yaocai_jiaoli_C_1	3	小西天	普通交梨	30	0	LYS_Item_Treasure_OutsideTemple	0			entity
+Harvest	1717020624523-6b25c5f04b1967cd5863e485d95e3cd9-BP_yaocai_huolingcao_C_3	3	小西天	普通火灵草	30	0	LYS_Item_Treasure_OutsideTemple	0			entity
+Harvest	1717020666404-6b25c5f04b1967cd5863e485d95e3cd9-BP_yaocai_biou_C_1	3	小西天	普通碧藕	30	0	LYS_Item_Treasure_OutsideTemple	0			entity
+Harvest	1717020681667-6b25c5f04b1967cd5863e485d95e3cd9-BP_yaocai_biou_C_3	3	小西天	普通碧藕	30	0	LYS_Item_Treasure_OutsideTemple	0			entity
+Harvest	1717020698690-6b25c5f04b1967cd5863e485d95e3cd9-BP_yaocai_biou_C_5	3	小西天	普通碧藕	30	0	LYS_Item_Treasure_OutsideTemple	0			entity
+Harvest	1717020717966-6b25c5f04b1967cd5863e485d95e3cd9-BP_yaocai_biou_C_7	3	小西天	普通碧藕	30	0	LYS_Item_Treasure_OutsideTemple	0			entity
+Harvest	1717020760595-6b25c5f04b1967cd5863e485d95e3cd9-BP_yaocai_biou_C_9	3	小西天	普通碧藕	30	0	LYS_Item_Treasure_OutsideTemple	0			entity
+Harvest	1717020775608-6b25c5f04b1967cd5863e485d95e3cd9-BP_yaocai_biou_C_11	3	小西天	普通碧藕	30	0	LYS_Item_Treasure_OutsideTemple	0			entity
+Harvest	1717020802917-6b25c5f04b1967cd5863e485d95e3cd9-BP_yaocai_longdancao_C_1	3	小西天	普通龙胆草	30	0	LYS_Item_Treasure_OutsideTemple	0			entity
+Harvest	1717020861833-6b25c5f04b1967cd5863e485d95e3cd9-BP_yaocai_longdancao_C_3	3	小西天	普通龙胆草	30	0	LYS_Item_Treasure_OutsideTemple	0			entity
+Harvest	1717020970497-6b25c5f04b1967cd5863e485d95e3cd9-BP_yaocai_longdancao_C_5	3	小西天	普通龙胆草	30	0	LYS_Item_Treasure_OutsideTemple	0			entity
+Harvest	1717021245420-6b25c5f04b1967cd5863e485d95e3cd9-BP_yaocai_huolingcao_C_5	3	小西天	普通火灵草	30	0	LYS_Item_Treasure_OutsideTemple	0			entity
+Harvest	1717021315907-6b25c5f04b1967cd5863e485d95e3cd9-BP_yaocai_huolingcao_C_7	3	小西天	普通火灵草	30	0	LYS_Item_Treasure_OutsideTemple	0			entity
+Harvest	1717021326316-6b25c5f04b1967cd5863e485d95e3cd9-BP_yaocai_longdancao_C_7	3	小西天	普通龙胆草	30	0	LYS_Item_Treasure_OutsideTemple	0			entity
+Harvest	1717021376929-6b25c5f04b1967cd5863e485d95e3cd9-BP_yaocai_longdancao_C_9	3	小西天	普通龙胆草	30	0	LYS_Item_Treasure_OutsideTemple	0			entity
+Harvest	1717021388932-6b25c5f04b1967cd5863e485d95e3cd9-BP_yaocai_huolingcao_C_11	3	小西天	普通火灵草	30	0	LYS_Item_Treasure_OutsideTemple	0			entity
+Harvest	1717021422921-6b25c5f04b1967cd5863e485d95e3cd9-BP_yaocai_longdancao_C_11	3	小西天	普通龙胆草	30	0	LYS_Item_Treasure_OutsideTemple	0			entity
+Harvest	1717021619772-6b25c5f04b1967cd5863e485d95e3cd9-BP_yaocai_huolingcao_C_13	3	小西天	普通火灵草	30	0	LYS_Item_Treasure_OutsideTemple	0			entity
+Harvest	1717021650644-6b25c5f04b1967cd5863e485d95e3cd9-BP_yaocai_biou_C_13	3	小西天	普通碧藕	30	0	LYS_Item_Treasure_OutsideTemple	0			entity
+Harvest	1717021997891-6b25c5f04b1967cd5863e485d95e3cd9-BP_yaocai_longdancao_C_13	3	小西天	普通龙胆草	30	0	LYS_Item_Treasure_OutsideTemple	0			entity
+Harvest	1717022051932-6b25c5f04b1967cd5863e485d95e3cd9-BP_yaocai_zhushu_C_9	3	小西天	普通树珍珠	30	0	LYS_Item_Treasure_OutsideTemple	0			entity
+Harvest	1717022073318-6b25c5f04b1967cd5863e485d95e3cd9-BP_yaocai_huolingcao_C_15	3	小西天	普通火灵草	30	0	LYS_Item_Treasure_OutsideTemple	0			entity
+Harvest	1717022148971-6b25c5f04b1967cd5863e485d95e3cd9-BP_yaocai_renshen_C_15	3	小西天	普通人参	30	0	LYS_Item_Treasure_OutsideTemple	0			entity
+Harvest	1717022283403-6b25c5f04b1967cd5863e485d95e3cd9-BP_yaocai_biou_C_15	3	小西天	普通碧藕	30	0	LYS_Item_Treasure_OutsideTemple	0			entity
+Harvest	1717022294837-6b25c5f04b1967cd5863e485d95e3cd9-BP_yaocai_biou_C_17	3	小西天	普通碧藕	30	0	LYS_Item_Treasure_OutsideTemple	0			entity
+Harvest	1717022308107-6b25c5f04b1967cd5863e485d95e3cd9-BP_yaocai_renshen_C_17	3	小西天	普通人参	30	0	LYS_Item_Treasure_OutsideTemple	0			entity
+Harvest	1717022325167-6b25c5f04b1967cd5863e485d95e3cd9-BP_yaocai_zhushu_C_11	3	小西天	普通树珍珠	30	0	LYS_Item_Treasure_OutsideTemple	0			entity
+Harvest	1717022346057-6b25c5f04b1967cd5863e485d95e3cd9-BP_yaocai_biou_C_19	3	小西天	普通碧藕	30	0	LYS_Item_Treasure_OutsideTemple	0			entity
+Harvest	1717022359701-6b25c5f04b1967cd5863e485d95e3cd9-BP_yaocai_biou_C_21	3	小西天	普通碧藕	30	0	LYS_Item_Treasure_OutsideTemple	0			entity
+Harvest	1717022372846-6b25c5f04b1967cd5863e485d95e3cd9-BP_yaocai_biou_C_23	3	小西天	普通碧藕	30	0	LYS_Item_Treasure_OutsideTemple	0			entity
+Harvest	1717022393632-6b25c5f04b1967cd5863e485d95e3cd9-BP_yaocai_renshen_C_19	3	小西天	普通人参	30	0	LYS_Item_Treasure_OutsideTemple	0			entity
+Harvest	1717022421167-6b25c5f04b1967cd5863e485d95e3cd9-BP_yaocai_renshen_C_21	3	小西天	普通人参—采集小怪	30	0	LYS_Item_Treasure_OutsideTemple	0			entity
+Harvest	1717022464095-6b25c5f04b1967cd5863e485d95e3cd9-BP_yaocai_zhushu_C_13	3	小西天	普通树珍珠	30	0	LYS_Item_Treasure_OutsideTemple	0			entity
+Harvest	1717022518844-6b25c5f04b1967cd5863e485d95e3cd9-BP_yaocai_renshen_C_23	3	小西天	普通人参	30	0	LYS_Item_Treasure_OutsideTemple	0			entity
+Harvest	1717022532684-6b25c5f04b1967cd5863e485d95e3cd9-BP_yaocai_renshen_C_25	3	小西天	普通人参	30	0	LYS_Item_Treasure_OutsideTemple	0			entity
+Harvest	1717022677030-6b25c5f04b1967cd5863e485d95e3cd9-BP_yaocai_renshen_C_27	3	小西天	普通人参	30	0	LYS_Item_Treasure_OutsideTemple	0			entity
+Harvest	1717022733218-6b25c5f04b1967cd5863e485d95e3cd9-BP_yaocai_longdancao_C_15	3	小西天	普通龙胆草	30	0	LYS_Item_Treasure_OutsideTemple	0			entity
+Harvest	1717022935735-6b25c5f04b1967cd5863e485d95e3cd9-BP_yaocai_huolingcao_C_17	3	小西天	普通火灵草	30	0	LYS_Item_Treasure_OutsideTemple	0			entity
+Harvest	1717023202074-6b25c5f04b1967cd5863e485d95e3cd9-BP_xianteng_C_1	3	小西天	仙藤	30	0	LYS_Item_Treasure_OutsideTemple	0			entity
+Harvest	1717023269695-6b25c5f04b1967cd5863e485d95e3cd9-BP_yaocai_longdancao_C_17	3	小西天	普通龙胆草	30	0	LYS_Item_Treasure_OutsideTemple	0			entity
+Harvest	1717081356274-6b25c5f04b1967cd5863e485d95e3cd9-BP_yaocai_renshen_C_2	3	小西天	普通人参	30	0	LYS_Item_Treasure_OutsideTemple	0			entity
+Harvest	1717082968721-6b25c5f04b1967cd5863e485d95e3cd9-BP_yaocai_renshen_C_6	3	小西天	普通人参	30	0	LYS_Item_Treasure_OutsideTemple	0			entity
+Harvest	1717083635331-6b25c5f04b1967cd5863e485d95e3cd9-BP_yaocai_longdancao_C_2	3	小西天	普通龙胆草	30	0	LYS_Item_Treasure_OutsideTemple	0			entity
+Harvest	1717084050854-6b25c5f04b1967cd5863e485d95e3cd9-BP_yaocai_longdancao_C_6	3	小西天	普通龙胆草	30	0	LYS_Item_Treasure_OutsideTemple	0			entity
+Harvest	1717084485521-6b25c5f04b1967cd5863e485d95e3cd9-BP_yaocai_huolingcao_C_4	3	小西天	普通火灵草	30	0	LYS_Item_Treasure_OutsideTemple	0			entity
+Harvest	1717084654607-6b25c5f04b1967cd5863e485d95e3cd9-BP_yaocai_huolingcao_C_8	3	小西天	普通火灵草	30	0	LYS_Item_Treasure_OutsideTemple	0			entity
+Harvest	1717084690422-6b25c5f04b1967cd5863e485d95e3cd9-BP_yaocai_longdancao_C_10	3	小西天	普通龙胆草	30	0	LYS_Item_Treasure_OutsideTemple	0			entity
+Harvest	1717084723558-6b25c5f04b1967cd5863e485d95e3cd9-BP_yaocai_huolingcao_C_10	3	小西天	普通火灵草	30	0	LYS_Item_Treasure_OutsideTemple	0			entity
+Harvest	1717085055390-6b25c5f04b1967cd5863e485d95e3cd9-BP_yaocai_zhushu_C_1	3	小西天	普通树珍珠	30	0	LYS_Item_Treasure_OutsideTemple	0			entity
+Harvest	1717085190889-6b25c5f04b1967cd5863e485d95e3cd9-BP_yaocai_zhushu_C_3	3	小西天	普通树珍珠	30	0	LYS_Item_Treasure_OutsideTemple	0			entity
+Harvest	1717085346294-6b25c5f04b1967cd5863e485d95e3cd9-BP_yaocai_longdancao_C_14	3	小西天	普通龙胆草	30	0	LYS_Item_Treasure_OutsideTemple	0			entity
+Harvest	1717085358457-6b25c5f04b1967cd5863e485d95e3cd9-BP_yaocai_zhushu_C_6	3	小西天	普通树珍珠	30	0	LYS_Item_Treasure_OutsideTemple	0			entity
+Harvest	1717085798385-6b25c5f04b1967cd5863e485d95e3cd9-BP_yaocai_huolingcao_C_14	3	小西天	普通火灵草	30	0	LYS_Item_Treasure_OutsideTemple	0			entity
+Harvest	1717086719768-6b25c5f04b1967cd5863e485d95e3cd9-BP_yaocai_huolingcao_C_18	3	小西天	普通火灵草	30	0	LYS_Item_Treasure_OutsideTemple	0			entity
+Harvest	1717086950909-6b25c5f04b1967cd5863e485d95e3cd9-BP_yaocai_huolingcao_C_20	3	小西天	普通火灵草	30	0	LYS_Item_Treasure_OutsideTemple	0			entity
+Harvest	1719262134222-6b25c5f04b1967cd5863e485d95e3cd9-BP_yaocai_huolingcao_C_1	3	小西天	普通火灵草	30	0	LYS_Item_Treasure_OutsideTemple	0			entity
+Harvest	1720818090127-6b25c5f04b1967cd5863e485d95e3cd9-BP_yaocai_jiaoli_C_2	3	小西天	普通交梨	30	0	LYS_Item_Treasure_OutsideTemple	0			entity
+Harvest	1720818120901-6b25c5f04b1967cd5863e485d95e3cd9-BP_yaocai_jiaoli_C_4	3	小西天	普通交梨	30	0	LYS_Item_Treasure_OutsideTemple	0			entity
+Harvest	1720818141289-6b25c5f04b1967cd5863e485d95e3cd9-BP_yaocai_jiaoli_C_6	3	小西天	普通交梨	30	0	LYS_Item_Treasure_OutsideTemple	0			entity
+Harvest	1717089093964-6b25c5f04b1967cd5863e485d95e3cd9-BP_yaocai_zhushu_C_1	3	小西天	普通树珍珠	30	0	LYS_Item_Treasure_LeiYinTemple	0			entity
+Harvest	1717089468336-6b25c5f04b1967cd5863e485d95e3cd9-BP_yaocai_renshen_C_1	3	小西天	普通人参	30	0	LYS_Item_Treasure_LeiYinTemple	0			entity
+Harvest	1717089764019-6b25c5f04b1967cd5863e485d95e3cd9-BP_yaocai_longdancao_C_1	3	小西天	普通龙胆草	30	0	LYS_Item_Treasure_LeiYinTemple	0			entity
+Harvest	1717089807771-6b25c5f04b1967cd5863e485d95e3cd9-BP_yaocai_renshen_C_3	3	小西天	普通人参	30	0	LYS_Item_Treasure_LeiYinTemple	0			entity
+Harvest	1717089869006-6b25c5f04b1967cd5863e485d95e3cd9-BP_yaocai_renshen_C_5	3	小西天	普通人参—采集小怪	30	0	LYS_Item_Treasure_LeiYinTemple	0			entity
+Harvest	1717089993695-6b25c5f04b1967cd5863e485d95e3cd9-BP_yaocai_huolingcao_C_1	3	小西天	普通火灵草	30	0	LYS_Item_Treasure_LeiYinTemple	0			entity
+Harvest	1717090278514-6b25c5f04b1967cd5863e485d95e3cd9-BP_yaocai_renshen_C_7	3	小西天	普通人参	30	0	LYS_Item_Treasure_LeiYinTemple	0			entity
+Harvest	1717090409128-6b25c5f04b1967cd5863e485d95e3cd9-BP_yaocai_huolingcao_C_3	3	小西天	普通火灵草	30	0	LYS_Item_Treasure_LeiYinTemple	0			entity
+Harvest	1717095969734-6b25c5f04b1967cd5863e485d95e3cd9-BP_yaocai_longdancao_C_3	3	小西天	普通龙胆草	30	0	LYS_Item_Treasure_LeiYinTemple	0			entity
+Harvest	1717096246704-6b25c5f04b1967cd5863e485d95e3cd9-BP_yaocai_huolingcao_C_5	3	小西天	普通火灵草	30	0	LYS_Item_Treasure_LeiYinTemple	0			entity
+Harvest	1717096436171-6b25c5f04b1967cd5863e485d95e3cd9-BP_yaocai_longdancao_C_5	3	小西天	普通龙胆草	30	0	LYS_Item_Treasure_LeiYinTemple	0			entity
+Harvest	1717096535497-6b25c5f04b1967cd5863e485d95e3cd9-BP_yaocai_renshen_C_11	3	小西天	普通人参—采集小怪	30	0	LYS_Item_Treasure_LeiYinTemple	0			entity
+Harvest	1717096652247-6b25c5f04b1967cd5863e485d95e3cd9-BP_yaocai_zhushu_C_3	3	小西天	普通树珍珠	30	0	LYS_Item_Treasure_LeiYinTemple	0			entity
+Harvest	1717096701204-6b25c5f04b1967cd5863e485d95e3cd9-BP_yaocai_renshen_C_13	3	小西天	普通人参	30	0	LYS_Item_Treasure_LeiYinTemple	0			entity
+Harvest	1717096718183-6b25c5f04b1967cd5863e485d95e3cd9-BP_yaocai_longdancao_C_7	3	小西天	普通龙胆草	30	0	LYS_Item_Treasure_LeiYinTemple	0			entity
+Harvest	1717096745935-6b25c5f04b1967cd5863e485d95e3cd9-BP_yaocai_zhushu_C_5	3	小西天	普通树珍珠	30	0	LYS_Item_Treasure_LeiYinTemple	0			entity
+Harvest	1717096835392-6b25c5f04b1967cd5863e485d95e3cd9-BP_yaocai_huolingcao_C_7	3	小西天	普通火灵草	30	0	LYS_Item_Treasure_LeiYinTemple	0			entity
+Harvest	1717096889272-6b25c5f04b1967cd5863e485d95e3cd9-BP_yaocai_longdancao_C_9	3	小西天	普通龙胆草	30	0	LYS_Item_Treasure_LeiYinTemple	0			entity
+Harvest	1717097167027-6b25c5f04b1967cd5863e485d95e3cd9-BP_yaocai_longdancao_C_11	3	小西天	普通龙胆草	30	0	LYS_Item_Treasure_LeiYinTemple	0			entity
+Harvest	1717097185216-6b25c5f04b1967cd5863e485d95e3cd9-BP_yaocai_huolingcao_C_9	3	小西天	普通火灵草	30	0	LYS_Item_Treasure_LeiYinTemple	0			entity
+Harvest	1717097398452-6b25c5f04b1967cd5863e485d95e3cd9-BP_yaocai_huolingcao_C_11	3	小西天	普通火灵草	30	0	LYS_Item_Treasure_LeiYinTemple	0			entity
+Harvest	1717098400267-6b25c5f04b1967cd5863e485d95e3cd9-BP_yaocai_longdancao_C_13	3	小西天	普通龙胆草	30	0	LYS_Item_Treasure_LeiYinTemple	0			entity
+Harvest	1717098665075-6b25c5f04b1967cd5863e485d95e3cd9-BP_yaocai_renshen_C_15	3	小西天	普通人参	30	0	LYS_Item_Treasure_LeiYinTemple	0			entity
+Harvest	1717099251972-6b25c5f04b1967cd5863e485d95e3cd9-BP_yaocai_huolingcao_C_13	3	小西天	普通火灵草	30	0	LYS_Item_Treasure_LeiYinTemple	0			entity
+Harvest	1717014890250-6b25c5f04b1967cd5863e485d95e3cd9-BP_yaocai_zhushu_C_1	3	小西天	普通树珍珠	30	0	LYS_Item_Treasure_FrontMountain	0			entity
+Harvest	1717014951330-6b25c5f04b1967cd5863e485d95e3cd9-BP_yaocai_huolingcao_C_1	3	小西天	普通火灵草	30	0	LYS_Item_Treasure_FrontMountain	0			entity
+Harvest	1717015262710-6b25c5f04b1967cd5863e485d95e3cd9-BP_yaocai_huolingcao_C_3	3	小西天	普通火灵草	30	0	LYS_Item_Treasure_FrontMountain	0			entity
+Harvest	1717015419179-6b25c5f04b1967cd5863e485d95e3cd9-BP_yaocai_longdancao_C_3	3	小西天	普通龙胆草	30	0	LYS_Item_Treasure_FrontMountain	0			entity
+Harvest	1717015443382-6b25c5f04b1967cd5863e485d95e3cd9-BP_yaocai_renshen_C_3	3	小西天	普通人参	30	0	LYS_Item_Treasure_FrontMountain	0			entity
+Harvest	1717015527123-6b25c5f04b1967cd5863e485d95e3cd9-BP_yaocai_zhushu_C_5	3	小西天	普通树珍珠	30	0	LYS_Item_Treasure_FrontMountain	0			entity
+Harvest	1717015601223-6b25c5f04b1967cd5863e485d95e3cd9-BP_yaocai_jiaoli_C_1	3	小西天	普通交梨	30	0	LYS_Item_Treasure_FrontMountain	0			entity
+Harvest	1717015894140-6b25c5f04b1967cd5863e485d95e3cd9-BP_yaocai_longdancao_C_5	3	小西天	普通龙胆草	30	0	LYS_Item_Treasure_FrontMountain	0			entity
+Harvest	1717016710617-6b25c5f04b1967cd5863e485d95e3cd9-BP_yaocai_renshen_C_5	3	小西天	普通人参	30	0	LYS_Item_Treasure_FrontMountain	0			entity
+Harvest	1717016744344-6b25c5f04b1967cd5863e485d95e3cd9-BP_yaocai_longdancao_C_7	3	小西天	普通龙胆草	30	0	LYS_Item_Treasure_FrontMountain	0			entity
+Harvest	1717018140321-6b25c5f04b1967cd5863e485d95e3cd9-BP_yaocai_zhushu_C_9	3	小西天	普通树珍珠	30	0	LYS_Item_Treasure_FrontMountain	0			entity
+Harvest	1717018301448-6b25c5f04b1967cd5863e485d95e3cd9-BP_yaocai_huolingcao_C_7	3	小西天	普通火灵草	30	0	LYS_Item_Treasure_FrontMountain	0			entity
+Harvest	1717019188662-6b25c5f04b1967cd5863e485d95e3cd9-BP_yaocai_renshen_C_7	3	小西天	普通人参—采集小怪	30	0	LYS_Item_Treasure_FrontMountain	0			entity
+Harvest	1718912956881-6050e2c241f7a9484e3847bad0104ccd-BP_xianteng_C_1	3	小西天	仙藤	30	0	LYS_Item_Treasure_FrontMountain	0			entity
+Harvest	1716924407302-6b25c5f04b1967cd5863e485d95e3cd9-BP_yaocai_biou_C_1	3	小西天	普通碧藕	30	0	LYS_Item_Treasure_NorthMountain	0			entity
+Harvest	1716929021933-6b25c5f04b1967cd5863e485d95e3cd9-BP_yaocai_biou_C_2	3	小西天	普通碧藕	30	0	LYS_Item_Treasure_NorthMountain	0			entity
+Harvest	1716929053294-6b25c5f04b1967cd5863e485d95e3cd9-BP_yaocai_huolingcao_C_3	3	小西天	普通火灵草	30	0	LYS_Item_Treasure_NorthMountain	0			entity
+Harvest	1716924715555-6b25c5f04b1967cd5863e485d95e3cd9-BP_yaocai_longdancao_C_1	3	小西天	普通龙胆草	30	0	LYS_Item_Treasure_NorthMountain	0			entity
+Harvest	1716927293228-6b25c5f04b1967cd5863e485d95e3cd9-BP_yaocai_longdancao_C_2	3	小西天	普通龙胆草	30	0	LYS_Item_Treasure_NorthMountain	0			entity
+Harvest	1716931742222-6b25c5f04b1967cd5863e485d95e3cd9-BP_yaocai_longdancao_C_3	3	小西天	普通龙胆草	30	0	LYS_Item_Treasure_NorthMountain	0			entity
+Harvest	1716928426748-6b25c5f04b1967cd5863e485d95e3cd9-BP_yaocai_longdancao_C_4	3	小西天	普通龙胆草	30	0	LYS_Item_Treasure_NorthMountain	0			entity
+Harvest	1716924734750-6b25c5f04b1967cd5863e485d95e3cd9-BP_yaocai_renshen_C_1	3	小西天	普通人参—采集小怪	30	0	LYS_Item_Treasure_NorthMountain	0			entity
+Harvest	1716927855827-6b25c5f04b1967cd5863e485d95e3cd9-BP_yaocai_renshen_C_2	3	小西天	普通人参	30	0	LYS_Item_Treasure_NorthMountain	0			entity
+Harvest	1716928763011-6b25c5f04b1967cd5863e485d95e3cd9-BP_yaocai_renshen_C_8	3	小西天	普通人参—采集小怪	30	0	LYS_Item_Treasure_NorthMountain	0			entity
+Harvest	1716933890746-6b25c5f04b1967cd5863e485d95e3cd9-BP_yaocai_huolingcao_C_1	3	小西天	普通火灵草	30	0	LYS_Item_Treasure_QuietLake	0			entity
+Harvest	1716933914235-6b25c5f04b1967cd5863e485d95e3cd9-BP_yaocai_huolingcao_C_3	3	小西天	普通火灵草	30	0	LYS_Item_Treasure_QuietLake	0			entity
+Harvest	1716934370549-6b25c5f04b1967cd5863e485d95e3cd9-BP_yaocai_huolingcao_C_5	3	小西天	普通火灵草	30	0	LYS_Item_Treasure_QuietLake	0			entity
+Harvest	1716934408269-6b25c5f04b1967cd5863e485d95e3cd9-BP_yaocai_huolingcao_C_7	3	小西天	普通火灵草	30	0	LYS_Item_Treasure_QuietLake	0			entity
+Harvest	1716933775358-6b25c5f04b1967cd5863e485d95e3cd9-BP_yaocai_longdancao_C_1	3	小西天	普通龙胆草	30	0	LYS_Item_Treasure_QuietLake	0			entity
+Harvest	1716933939803-6b25c5f04b1967cd5863e485d95e3cd9-BP_yaocai_longdancao_C_3	3	小西天	普通龙胆草	30	0	LYS_Item_Treasure_QuietLake	0			entity
+Harvest	1716934337540-6b25c5f04b1967cd5863e485d95e3cd9-BP_yaocai_longdancao_C_7	3	小西天	普通龙胆草	30	0	LYS_Item_Treasure_QuietLake	0			entity
+Harvest	1716933797926-6b25c5f04b1967cd5863e485d95e3cd9-BP_yaocai_renshen_C_1	3	小西天	普通人参—采集小怪	30	0	LYS_Item_Treasure_QuietLake	0			entity
+Harvest	1716934486611-6b25c5f04b1967cd5863e485d95e3cd9-BP_yaocai_renshen_C_5	3	小西天	普通人参	30	0	LYS_Item_Treasure_QuietLake	0			entity
+Harvest	1717121151404-93f43a114532d6244f3b5d8af717ffaf-BP_yaocai_jiaoli_C_1	3	小西天	普通交梨	30	0	LYS_Item_Treasure_QuietLake	0			entity
+Harvest	1716996429163-6b25c5f04b1967cd5863e485d95e3cd9-BP_yaocai_tujun_C_1	3	小西天	普通土菌	30	0	LYS_Item_Treasure_StupasDungeon	0			entity
+Harvest	1716996585321-6b25c5f04b1967cd5863e485d95e3cd9-BP_yaocai_tujun_C_3	3	小西天	普通土菌	30	0	LYS_Item_Treasure_StupasDungeon	0			entity
+Harvest	1716996917311-6b25c5f04b1967cd5863e485d95e3cd9-BP_yaocai_tujun_C_5	3	小西天	普通土菌—采集小怪	30	0	LYS_Item_Treasure_StupasDungeon	0			entity
+Harvest	1716999574047-6b25c5f04b1967cd5863e485d95e3cd9-BP_xianteng_C_1	3	小西天	仙藤	30	0	LYS_Item_Treasure_StupasDungeon	0			entity
+Harvest	1716999785287-6b25c5f04b1967cd5863e485d95e3cd9-BP_yaocai_tujun_C_7	3	小西天	普通土菌	30	0	LYS_Item_Treasure_StupasDungeon	0			entity
+Harvest	1717000433239-6b25c5f04b1967cd5863e485d95e3cd9-BP_yaocai_tujun_C_9	3	小西天	普通土菌	30	0	LYS_Item_Treasure_StupasDungeon	0			entity
+Harvest	1717000560926-6b25c5f04b1967cd5863e485d95e3cd9-BP_yaocai_tujun_C_11	3	小西天	普通土菌	30	0	LYS_Item_Treasure_StupasDungeon	0			entity
+Harvest	1717000657844-6b25c5f04b1967cd5863e485d95e3cd9-BP_yaocai_tujun_C_13	3	小西天	普通土菌—采集大怪	30	0	LYS_Item_Treasure_StupasDungeon	0			entity
+Harvest	1717000680408-6b25c5f04b1967cd5863e485d95e3cd9-BP_yaocai_tujun_C_15	3	小西天	普通土菌	30	0	LYS_Item_Treasure_StupasDungeon	0			entity
+Harvest	1717019640906-6b25c5f04b1967cd5863e485d95e3cd9-BP_yaocai_huolingcao_C_1	3	小西天	普通火灵草	30	0	LYS_Item_Treasure_theGreatBuddha	0			entity
+Harvest	1717013888262-6b25c5f04b1967cd5863e485d95e3cd9-BP_yaocai_zhushu_C_1	3	小西天	普通树珍珠	30	0	LYS_Item_Treasure_Tortoise	0			entity
+Harvest	1717014006322-6b25c5f04b1967cd5863e485d95e3cd9-BP_yaocai_renshen_C_1	3	小西天	普通人参—采集小怪	30	0	LYS_Item_Treasure_Tortoise	0			entity
+Harvest	1717014083400-6b25c5f04b1967cd5863e485d95e3cd9-BP_yaocai_renshen_C_3	3	小西天	普通人参	30	0	LYS_Item_Treasure_Tortoise	0			entity
+Harvest	1717014143020-6b25c5f04b1967cd5863e485d95e3cd9-BP_yaocai_renshen_C_5	3	小西天	普通人参	30	0	LYS_Item_Treasure_Tortoise	0			entity
+Harvest	1717014340432-6b25c5f04b1967cd5863e485d95e3cd9-BP_yaocai_renshen_C_7	3	小西天	普通人参	30	0	LYS_Item_Treasure_Tortoise	0			entity
+Harvest	1717014413314-6b25c5f04b1967cd5863e485d95e3cd9-BP_yaocai_zhushu_C_3	3	小西天	普通树珍珠	30	0	LYS_Item_Treasure_Tortoise	0			entity
+Harvest	1717168183295-6b25c5f04b1967cd5863e485d95e3cd9-BP_yaocai_tujun_C_1	4	盘丝岭	普通土菌	40	0	PSD_Item_Treasure_Erceng	0			entity
+Harvest	1717168560120-6b25c5f04b1967cd5863e485d95e3cd9-BP_yaocai_tujun_C_3	4	盘丝岭	普通土菌—采集小怪	40	0	PSD_Item_Treasure_Erceng	0			entity
+Harvest	1717168663001-6b25c5f04b1967cd5863e485d95e3cd9-BP_Yaocai_MuJinHua_C_1	4	盘丝岭	普通木槿花	40	0	PSD_Item_Treasure_Erceng	0			entity
+Harvest	1717169187664-6b25c5f04b1967cd5863e485d95e3cd9-BP_yaocai_tujun_C_5	4	盘丝岭	普通土菌	40	0	PSD_Item_Treasure_Erceng	0			entity
+Harvest	1717169688713-6b25c5f04b1967cd5863e485d95e3cd9-BP_yaocai_gancao_C_1	4	盘丝岭	普通甘草	40	0	PSD_Item_Treasure_Erceng	0			entity
+Harvest	1717169750832-6b25c5f04b1967cd5863e485d95e3cd9-BP_Yaocai_MuJinHua_C_3	4	盘丝岭	普通木槿花	40	0	PSD_Item_Treasure_Erceng	0			entity
+Harvest	1717169929564-6b25c5f04b1967cd5863e485d95e3cd9-BP_xianteng_C_1	4	盘丝岭	仙藤	40	0	PSD_Item_Treasure_Erceng	0			entity
+Harvest	1717170185873-6b25c5f04b1967cd5863e485d95e3cd9-BP_yaocai_tujun_C_9	4	盘丝岭	普通土菌—采集大怪	40	0	PSD_Item_Treasure_Erceng	0			entity
+Harvest	1717170377698-6b25c5f04b1967cd5863e485d95e3cd9-BP_Yaocai_MuJinHua_C_5	4	盘丝岭	普通木槿花	40	0	PSD_Item_Treasure_Erceng	0			entity
+Harvest	1717170422077-6b25c5f04b1967cd5863e485d95e3cd9-BP_yaocai_biou_C_1	4	盘丝岭	普通碧藕	40	0	PSD_Item_Treasure_Erceng	0			entity
+Harvest	1717170438583-6b25c5f04b1967cd5863e485d95e3cd9-BP_yaocai_biou_C_3	4	盘丝岭	普通碧藕	40	0	PSD_Item_Treasure_Erceng	0			entity
+Harvest	1717170495748-6b25c5f04b1967cd5863e485d95e3cd9-BP_yaocai_gancao_C_3	4	盘丝岭	普通甘草	40	0	PSD_Item_Treasure_Erceng	0			entity
+Harvest	1717170527699-6b25c5f04b1967cd5863e485d95e3cd9-BP_Yaocai_MuJinHua_C_7	4	盘丝岭	普通木槿花	40	0	PSD_Item_Treasure_Erceng	0			entity
+Harvest	1717170554248-6b25c5f04b1967cd5863e485d95e3cd9-BP_yaocai_tujun_C_11	4	盘丝岭	普通土菌—采集小怪	40	0	PSD_Item_Treasure_Erceng	0			entity
+Harvest	1717170613527-6b25c5f04b1967cd5863e485d95e3cd9-BP_Yaocai_MuJinHua_C_9	4	盘丝岭	普通木槿花	40	0	PSD_Item_Treasure_Erceng	0			entity
+Harvest	1717170650956-6b25c5f04b1967cd5863e485d95e3cd9-BP_yaocai_tujun_C_13	4	盘丝岭	普通土菌	40	0	PSD_Item_Treasure_Erceng	0			entity
+Harvest	1717170662742-6b25c5f04b1967cd5863e485d95e3cd9-BP_yaocai_tujun_C_15	4	盘丝岭	普通土菌	40	0	PSD_Item_Treasure_Erceng	0			entity
+Harvest	1717170674792-6b25c5f04b1967cd5863e485d95e3cd9-BP_yaocai_biou_C_5	4	盘丝岭	普通碧藕	40	0	PSD_Item_Treasure_Erceng	0			entity
+Harvest	1717170764616-6b25c5f04b1967cd5863e485d95e3cd9-BP_yaocai_gancao_C_5	4	盘丝岭	普通甘草	40	0	PSD_Item_Treasure_Erceng	0			entity
+Harvest	1717170857600-6b25c5f04b1967cd5863e485d95e3cd9-BP_yaocai_biou_C_7	4	盘丝岭	普通碧藕	40	0	PSD_Item_Treasure_Erceng	0			entity
+Harvest	1717170895489-6b25c5f04b1967cd5863e485d95e3cd9-BP_Yaocai_MuJinHua_C_11	4	盘丝岭	普通木槿花	40	0	PSD_Item_Treasure_Erceng	0			entity
+Harvest	1717171043308-6b25c5f04b1967cd5863e485d95e3cd9-BP_yaocai_tujun_C_17	4	盘丝岭	普通土菌	40	0	PSD_Item_Treasure_Erceng	0			entity
+Harvest	1717171063363-6b25c5f04b1967cd5863e485d95e3cd9-BP_yaocai_gancao_C_7	4	盘丝岭	普通甘草	40	0	PSD_Item_Treasure_Erceng	0			entity
+Harvest	1717171093072-6b25c5f04b1967cd5863e485d95e3cd9-BP_Yaocai_MuJinHua_C_13	4	盘丝岭	普通木槿花	40	0	PSD_Item_Treasure_Erceng	0			entity
+Harvest	1717171104279-6b25c5f04b1967cd5863e485d95e3cd9-BP_yaocai_biou_C_9	4	盘丝岭	普通碧藕	40	0	PSD_Item_Treasure_Erceng	0			entity
+Harvest	1717171604674-6b25c5f04b1967cd5863e485d95e3cd9-BP_yaocai_tujun_C_23	4	盘丝岭	普通土菌	40	0	PSD_Item_Treasure_Erceng	0			entity
+Harvest	1718383089746-6050e2c241f7a9484e3847bad0104ccd-BP_xianteng_C_2	4	盘丝岭	仙藤	40	0	PSD_Item_Treasure_Erceng	0			entity
+Harvest	1717180966987-6b25c5f04b1967cd5863e485d95e3cd9-BP_yaocai_longdancao_C_1	4	盘丝岭	普通龙胆草	40	0	PSD_Item_Treasure_HuangHuaGuan	0			entity
+Harvest	1717180984859-6b25c5f04b1967cd5863e485d95e3cd9-BP_yaocai_longdancao_C_3	4	盘丝岭	普通龙胆草	40	0	PSD_Item_Treasure_HuangHuaGuan	0			entity
+Harvest	1717181095848-6b25c5f04b1967cd5863e485d95e3cd9-BP_xianteng_C_1	4	盘丝岭	仙藤	40	0	PSD_Item_Treasure_HuangHuaGuan	0			entity
+Harvest	1717181139998-6b25c5f04b1967cd5863e485d95e3cd9-BP_yaocai_tujun_C_1	4	盘丝岭	普通土菌	40	0	PSD_Item_Treasure_HuangHuaGuan	0			entity
+Harvest	1717181190199-6b25c5f04b1967cd5863e485d95e3cd9-BP_yaocai_longdancao_C_5	4	盘丝岭	普通龙胆草	40	0	PSD_Item_Treasure_HuangHuaGuan	0			entity
+Harvest	1717181341066-6b25c5f04b1967cd5863e485d95e3cd9-BP_yaocai_longdancao_C_7	4	盘丝岭	普通龙胆草	40	0	PSD_Item_Treasure_HuangHuaGuan	0			entity
+Harvest	1717181580149-6b25c5f04b1967cd5863e485d95e3cd9-BP_yaocai_biou_C_1	4	盘丝岭	普通碧藕	40	0	PSD_Item_Treasure_HuangHuaGuan	0			entity
+Harvest	1717181608843-6b25c5f04b1967cd5863e485d95e3cd9-BP_yaocai_tujun_C_3	4	盘丝岭	普通土菌—采集小怪	40	0	PSD_Item_Treasure_HuangHuaGuan	0			entity
+Harvest	1717181727821-6b25c5f04b1967cd5863e485d95e3cd9-BP_yaocai_gancao_C_1	4	盘丝岭	普通甘草	40	0	PSD_Item_Treasure_HuangHuaGuan	0			entity
+Harvest	1717181818180-6b25c5f04b1967cd5863e485d95e3cd9-BP_yaocai_longdancao_C_9	4	盘丝岭	普通龙胆草	40	0	PSD_Item_Treasure_HuangHuaGuan	0			entity
+Harvest	1717182207288-6b25c5f04b1967cd5863e485d95e3cd9-BP_yaocai_longdancao_C_11	4	盘丝岭	普通龙胆草	40	0	PSD_Item_Treasure_HuangHuaGuan	0			entity
+Harvest	1717182292609-6b25c5f04b1967cd5863e485d95e3cd9-BP_yaocai_tujun_C_7	4	盘丝岭	普通土菌	40	0	PSD_Item_Treasure_HuangHuaGuan	0			entity
+Harvest	1717182316536-6b25c5f04b1967cd5863e485d95e3cd9-BP_yaocai_gancao_C_9	4	盘丝岭	普通甘草	40	0	PSD_Item_Treasure_HuangHuaGuan	0			entity
+Harvest	1717182738524-6b25c5f04b1967cd5863e485d95e3cd9-BP_yaocai_longdancao_C_13	4	盘丝岭	普通龙胆草	40	0	PSD_Item_Treasure_HuangHuaGuan	0			entity
+Harvest	1717182791427-6b25c5f04b1967cd5863e485d95e3cd9-BP_yaocai_tujun_C_9	4	盘丝岭	普通土菌	40	0	PSD_Item_Treasure_HuangHuaGuan	0			entity
+Harvest	1717182889035-6b25c5f04b1967cd5863e485d95e3cd9-BP_yaocai_tujun_C_11	4	盘丝岭	普通土菌—采集大怪	40	0	PSD_Item_Treasure_HuangHuaGuan	0			entity
+Harvest	1717183526725-6b25c5f04b1967cd5863e485d95e3cd9-BP_yaocai_gancao_C_11	4	盘丝岭	普通甘草	40	0	PSD_Item_Treasure_HuangHuaGuan	0			entity
+Harvest	1717183554877-6b25c5f04b1967cd5863e485d95e3cd9-BP_yaocai_tujun_C_13	4	盘丝岭	普通土菌	40	0	PSD_Item_Treasure_HuangHuaGuan	0			entity
+Harvest	1717183559705-6b25c5f04b1967cd5863e485d95e3cd9-BP_yaocai_tujun_C_15	4	盘丝岭	普通土菌	40	0	PSD_Item_Treasure_HuangHuaGuan	0			entity
+Harvest	1717183566023-6b25c5f04b1967cd5863e485d95e3cd9-BP_yaocai_tujun_C_17	4	盘丝岭	普通土菌	40	0	PSD_Item_Treasure_HuangHuaGuan	0			entity
+Harvest	1717183653573-6b25c5f04b1967cd5863e485d95e3cd9-BP_yaocai_longdancao_C_15	4	盘丝岭	普通龙胆草	40	0	PSD_Item_Treasure_HuangHuaGuan	0			entity
+Harvest	1717183718393-6b25c5f04b1967cd5863e485d95e3cd9-BP_yaocai_gancao_C_13	4	盘丝岭	普通甘草	40	0	PSD_Item_Treasure_HuangHuaGuan	0			entity
+Harvest	1717183800021-6b25c5f04b1967cd5863e485d95e3cd9-BP_yaocai_biou_C_3	4	盘丝岭	普通碧藕	40	0	PSD_Item_Treasure_HuangHuaGuan	0			entity
+Harvest	1717183940162-6b25c5f04b1967cd5863e485d95e3cd9-BP_yaocai_tujun_C_19	4	盘丝岭	普通土菌—采集小怪	40	0	PSD_Item_Treasure_HuangHuaGuan	0			entity
+Harvest	1717184189086-6b25c5f04b1967cd5863e485d95e3cd9-BP_yaocai_biou_C_5	4	盘丝岭	普通碧藕	40	0	PSD_Item_Treasure_HuangHuaGuan	0			entity
+Harvest	1717185042367-6b25c5f04b1967cd5863e485d95e3cd9-BP_yaocai_longdancao_C_17	4	盘丝岭	普通龙胆草	40	0	PSD_Item_Treasure_HuangHuaGuan	0			entity
+Harvest	1717185101185-6b25c5f04b1967cd5863e485d95e3cd9-BP_yaocai_tujun_C_21	4	盘丝岭	普通土菌	40	0	PSD_Item_Treasure_HuangHuaGuan	0			entity
+Harvest	1717185780639-6b25c5f04b1967cd5863e485d95e3cd9-BP_yaocai_gancao_C_17	4	盘丝岭	普通甘草	40	0	PSD_Item_Treasure_HuangHuaGuan	0			entity
+Harvest	1717185866737-6b25c5f04b1967cd5863e485d95e3cd9-BP_yaocai_tujun_C_23	4	盘丝岭	普通土菌	40	0	PSD_Item_Treasure_HuangHuaGuan	0			entity
+Harvest	1717108390438-6b25c5f04b1967cd5863e485d95e3cd9-BP_yaocai_tujun_C_1	4	盘丝岭	普通土菌	40	0	PSD_Item_Treasure_StartVillage	0			entity
+Harvest	1717108623603-6b25c5f04b1967cd5863e485d95e3cd9-BP_Yaocai_MuJinHua_C_3	4	盘丝岭	普通木槿花	40	0	PSD_Item_Treasure_StartVillage	0			entity
+Harvest	1717108932516-6b25c5f04b1967cd5863e485d95e3cd9-BP_yaocai_gancao_C_1	4	盘丝岭	普通甘草	40	0	PSD_Item_Treasure_StartVillage	0			entity
+Harvest	1717108966158-6b25c5f04b1967cd5863e485d95e3cd9-BP_yaocai_tujun_C_3	4	盘丝岭	普通土菌	40	0	PSD_Item_Treasure_StartVillage	0			entity
+Harvest	1717109013524-6b25c5f04b1967cd5863e485d95e3cd9-BP_Yaocai_MuJinHua_C_5	4	盘丝岭	普通木槿花	40	0	PSD_Item_Treasure_StartVillage	0			entity
+Harvest	1717109203695-6b25c5f04b1967cd5863e485d95e3cd9-BP_Yaocai_MuJinHua_C_7	4	盘丝岭	普通木槿花	40	0	PSD_Item_Treasure_StartVillage	0			entity
+Harvest	1717109215008-6b25c5f04b1967cd5863e485d95e3cd9-BP_yaocai_gancao_C_3	4	盘丝岭	普通甘草	40	0	PSD_Item_Treasure_StartVillage	0			entity
+Harvest	1717109575373-6b25c5f04b1967cd5863e485d95e3cd9-BP_yaocai_gancao_C_5	4	盘丝岭	普通甘草	40	0	PSD_Item_Treasure_StartVillage	0			entity
+Harvest	1717109640071-6b25c5f04b1967cd5863e485d95e3cd9-BP_yaocai_tujun_C_5	4	盘丝岭	普通土菌—采集大怪	40	0	PSD_Item_Treasure_StartVillage	0			entity
+Harvest	1717109687019-6b25c5f04b1967cd5863e485d95e3cd9-BP_yaocai_gancao_C_7	4	盘丝岭	普通甘草	40	0	PSD_Item_Treasure_StartVillage	0			entity
+Harvest	1717109700071-6b25c5f04b1967cd5863e485d95e3cd9-BP_Yaocai_MuJinHua_C_9	4	盘丝岭	普通木槿花	40	0	PSD_Item_Treasure_StartVillage	0			entity
+Harvest	1717109820257-6b25c5f04b1967cd5863e485d95e3cd9-BP_yaocai_tujun_C_7	4	盘丝岭	普通土菌	40	0	PSD_Item_Treasure_StartVillage	0			entity
+Harvest	1717109856313-6b25c5f04b1967cd5863e485d95e3cd9-BP_yaocai_tujun_C_9	4	盘丝岭	普通土菌—采集小怪	40	0	PSD_Item_Treasure_StartVillage	0			entity
+Harvest	1717109924283-6b25c5f04b1967cd5863e485d95e3cd9-BP_yaocai_biou_C_1	4	盘丝岭	普通碧藕	40	0	PSD_Item_Treasure_StartVillage	0			entity
+Harvest	1717110004757-6b25c5f04b1967cd5863e485d95e3cd9-BP_yaocai_tujun_C_11	4	盘丝岭	普通土菌	40	0	PSD_Item_Treasure_StartVillage	0			entity
+Harvest	1717110200774-6b25c5f04b1967cd5863e485d95e3cd9-BP_Yaocai_MuJinHua_C_11	4	盘丝岭	普通木槿花	40	0	PSD_Item_Treasure_StartVillage	0			entity
+Harvest	1717110262973-6b25c5f04b1967cd5863e485d95e3cd9-BP_yaocai_gancao_C_9	4	盘丝岭	普通甘草	40	0	PSD_Item_Treasure_StartVillage	0			entity
+Harvest	1717110465455-6b25c5f04b1967cd5863e485d95e3cd9-BP_Yaocai_MuJinHua_C_13	4	盘丝岭	普通木槿花	40	0	PSD_Item_Treasure_StartVillage	0			entity
+Harvest	1717110566001-6b25c5f04b1967cd5863e485d95e3cd9-BP_yaocai_tujun_C_15	4	盘丝岭	普通土菌	40	0	PSD_Item_Treasure_StartVillage	0			entity
+Harvest	1717110684398-6b25c5f04b1967cd5863e485d95e3cd9-BP_Yaocai_MuJinHua_C_15	4	盘丝岭	普通木槿花	40	0	PSD_Item_Treasure_StartVillage	0			entity
+Harvest	1717110726385-6b25c5f04b1967cd5863e485d95e3cd9-BP_yaocai_tujun_C_17	4	盘丝岭	普通土菌	40	0	PSD_Item_Treasure_StartVillage	0			entity
+Harvest	1717174797520-6b25c5f04b1967cd5863e485d95e3cd9-BP_yaocai_tujun_C_1	4	盘丝岭	普通土菌	40	0	PSD_Item_Treasure_Xishuaidating	0			entity
+Harvest	1717175263294-6b25c5f04b1967cd5863e485d95e3cd9-BP_yaocai_biou_C_1	4	盘丝岭	普通碧藕	40	0	PSD_Item_Treasure_Xishuaidating	0			entity
+Harvest	1717175277946-6b25c5f04b1967cd5863e485d95e3cd9-BP_yaocai_biou_C_3	4	盘丝岭	普通碧藕	40	0	PSD_Item_Treasure_Xishuaidating	0			entity
+Harvest	1717175933113-6b25c5f04b1967cd5863e485d95e3cd9-BP_yaocai_tujun_C_2	4	盘丝岭	普通土菌—采集大怪	40	0	PSD_Item_Treasure_Xishuaidating	0			entity
+Harvest	1717165257596-6b25c5f04b1967cd5863e485d95e3cd9-BP_Yaocai_MuJinHua_C_1	4	盘丝岭	普通木槿花	40	0	PSD_Item_Treasure_Yiceng	0			entity
+Harvest	1717166264970-6b25c5f04b1967cd5863e485d95e3cd9-BP_yaocai_tujun_C_5	4	盘丝岭	普通土菌	40	0	PSD_Item_Treasure_Yiceng	0			entity
+Harvest	1717166306127-6b25c5f04b1967cd5863e485d95e3cd9-BP_yaocai_gancao_C_1	4	盘丝岭	普通甘草	40	0	PSD_Item_Treasure_Yiceng	0			entity
+Harvest	1717166437314-6b25c5f04b1967cd5863e485d95e3cd9-BP_Yaocai_MuJinHua_C_3	4	盘丝岭	普通木槿花	40	0	PSD_Item_Treasure_Yiceng	0			entity
+Harvest	1717166449328-6b25c5f04b1967cd5863e485d95e3cd9-BP_yaocai_tujun_C_7	4	盘丝岭	普通土菌	40	0	PSD_Item_Treasure_Yiceng	0			entity
+Harvest	1717166458565-6b25c5f04b1967cd5863e485d95e3cd9-BP_yaocai_gancao_C_3	4	盘丝岭	普通甘草	40	0	PSD_Item_Treasure_Yiceng	0			entity
+Harvest	1717167195151-6b25c5f04b1967cd5863e485d95e3cd9-BP_Yaocai_MuJinHua_C_5	4	盘丝岭	普通木槿花	40	0	PSD_Item_Treasure_Yiceng	0			entity
+Harvest	1717167300614-6b25c5f04b1967cd5863e485d95e3cd9-BP_yaocai_tujun_C_11	4	盘丝岭	普通土菌	40	0	PSD_Item_Treasure_Yiceng	0			entity
+Harvest	1717167370304-6b25c5f04b1967cd5863e485d95e3cd9-BP_yaocai_gancao_C_5	4	盘丝岭	普通甘草	40	0	PSD_Item_Treasure_Yiceng	0			entity
+Harvest	1717167385195-6b25c5f04b1967cd5863e485d95e3cd9-BP_Yaocai_MuJinHua_C_7	4	盘丝岭	普通木槿花	40	0	PSD_Item_Treasure_Yiceng	0			entity
+Harvest	1717167931724-6b25c5f04b1967cd5863e485d95e3cd9-BP_yaocai_gancao_C_7	4	盘丝岭	普通甘草	40	0	PSD_Item_Treasure_Yiceng	0			entity
+Harvest	1717167957759-6b25c5f04b1967cd5863e485d95e3cd9-BP_yaocai_biou_C_1	4	盘丝岭	普通碧藕	40	0	PSD_Item_Treasure_Yiceng	0			entity
+Harvest	1717194226684-6b25c5f04b1967cd5863e485d95e3cd9-BP_yaocai_longdancao_C_1	4	隐·紫云山	普通龙胆草	80	0	ZYS01_Item_Treasure_cliff	0			entity
+Harvest	1717194274116-6b25c5f04b1967cd5863e485d95e3cd9-BP_yaocai_zhushu_C_1	4	隐·紫云山	普通树珍珠	80	0	ZYS01_Item_Treasure_cliff	0			entity
+Harvest	1717194448585-6b25c5f04b1967cd5863e485d95e3cd9-BP_yaocai_longdancao_C_3	4	隐·紫云山	普通龙胆草	80	0	ZYS01_Item_Treasure_cliff	0			entity
+Harvest	1717194578258-6b25c5f04b1967cd5863e485d95e3cd9-BP_yaocai_biou_C_1	4	隐·紫云山	普通碧藕	80	0	ZYS01_Item_Treasure_cliff	0			entity
+Harvest	1717194593800-6b25c5f04b1967cd5863e485d95e3cd9-BP_yaocai_biou_C_3	4	隐·紫云山	普通碧藕	80	0	ZYS01_Item_Treasure_cliff	0			entity
+Harvest	1717194770987-6b25c5f04b1967cd5863e485d95e3cd9-BP_yaocai_longdancao_C_1	4	隐·紫云山	普通龙胆草	80	0	ZYS01_Item_Treasure_forest	0			entity
+Harvest	1717195329893-6b25c5f04b1967cd5863e485d95e3cd9-BP_yaocai_biou_C_1	4	隐·紫云山	普通碧藕	80	0	ZYS01_Item_Treasure_forest	0			entity
+Harvest	1717197687522-6b25c5f04b1967cd5863e485d95e3cd9-BP_yaocai_tujun_C_1	4	隐·紫云山	普通土菌—采集小怪	80	0	ZYS01_Item_Treasure_forest	0			entity
+Harvest	1717197769014-6b25c5f04b1967cd5863e485d95e3cd9-BP_yaocai_longdancao_C_5	4	隐·紫云山	普通龙胆草	80	0	ZYS01_Item_Treasure_forest	0			entity
+Harvest	1717197803987-6b25c5f04b1967cd5863e485d95e3cd9-BP_yaocai_zhushu_C_5	4	隐·紫云山	普通树珍珠	80	0	ZYS01_Item_Treasure_forest	0			entity
+Harvest	1717197867091-6b25c5f04b1967cd5863e485d95e3cd9-BP_yaocai_zhushu_C_7	4	隐·紫云山	普通树珍珠	80	0	ZYS01_Item_Treasure_forest	0			entity
+Harvest	1717197938333-6b25c5f04b1967cd5863e485d95e3cd9-BP_yaocai_tujun_C_5	4	隐·紫云山	普通土菌	80	0	ZYS01_Item_Treasure_forest	0			entity
+Harvest	1717197963073-6b25c5f04b1967cd5863e485d95e3cd9-BP_yaocai_zhushu_C_9	4	隐·紫云山	普通树珍珠	80	0	ZYS01_Item_Treasure_forest	0			entity
+Harvest	1717252951064-6b25c5f04b1967cd5863e485d95e3cd9-BP_xianteng_C_1	4	隐·紫云山	仙藤	80	0	ZYS01_Item_Treasure_forest	0			entity
+Harvest	1717196305922-6b25c5f04b1967cd5863e485d95e3cd9-BP_yaocai_tujun_C_1	4	隐·紫云山	普通土菌—采集大怪	80	0	ZYS01_Item_Treasure_village	0			entity
+Harvest	1717196341482-6b25c5f04b1967cd5863e485d95e3cd9-BP_yaocai_longdancao_C_1	4	隐·紫云山	普通龙胆草	80	0	ZYS01_Item_Treasure_village	0			entity
+Harvest	1717196352042-6b25c5f04b1967cd5863e485d95e3cd9-BP_yaocai_biou_C_1	4	隐·紫云山	普通碧藕	80	0	ZYS01_Item_Treasure_village	0			entity
+Harvest	1717196369434-6b25c5f04b1967cd5863e485d95e3cd9-BP_yaocai_biou_C_3	4	隐·紫云山	普通碧藕	80	0	ZYS01_Item_Treasure_village	0			entity
+Harvest	1717196442489-6b25c5f04b1967cd5863e485d95e3cd9-BP_yaocai_biou_C_5	4	隐·紫云山	普通碧藕	80	0	ZYS01_Item_Treasure_village	0			entity
+Harvest	1717196496845-6b25c5f04b1967cd5863e485d95e3cd9-BP_yaocai_longdancao_C_3	4	隐·紫云山	普通龙胆草	80	0	ZYS01_Item_Treasure_village	0			entity
+Harvest	1717196592861-6b25c5f04b1967cd5863e485d95e3cd9-BP_yaocai_tujun_C_3	4	隐·紫云山	普通土菌	80	0	ZYS01_Item_Treasure_village	0			entity
+Harvest	1717196784285-6b25c5f04b1967cd5863e485d95e3cd9-BP_yaocai_tujun_C_5	4	隐·紫云山	普通土菌—采集小怪	80	0	ZYS01_Item_Treasure_village	0			entity
+Harvest	1717196837417-6b25c5f04b1967cd5863e485d95e3cd9-BP_yaocai_longdancao_C_5	4	隐·紫云山	普通龙胆草	80	0	ZYS01_Item_Treasure_village	0			entity
+Harvest	1717196930245-6b25c5f04b1967cd5863e485d95e3cd9-BP_yaocai_tujun_C_7	4	隐·紫云山	普通土菌	80	0	ZYS01_Item_Treasure_village	0			entity
+Harvest	1717197079569-6b25c5f04b1967cd5863e485d95e3cd9-BP_yaocai_longdancao_C_9	4	隐·紫云山	普通龙胆草	80	0	ZYS01_Item_Treasure_village	0			entity
+Harvest	1717197111320-6b25c5f04b1967cd5863e485d95e3cd9-BP_yaocai_zhushu_C_5	4	隐·紫云山	普通树珍珠	80	0	ZYS01_Item_Treasure_village	0			entity
+Harvest	1717197420865-6b25c5f04b1967cd5863e485d95e3cd9-BP_yaocai_zhushu_C_7	4	隐·紫云山	普通树珍珠	80	0	ZYS01_Item_Treasure_village	0			entity
+Harvest	1717197447708-6b25c5f04b1967cd5863e485d95e3cd9-BP_yaocai_tujun_C_9	4	隐·紫云山	普通土菌	80	0	ZYS01_Item_Treasure_village	0			entity
+Harvest	1717197624261-6b25c5f04b1967cd5863e485d95e3cd9-BP_yaocai_longdancao_C_11	4	隐·紫云山	普通龙胆草	80	0	ZYS01_Item_Treasure_village	0			entity
+Meditation	1006	1	黑风山	苍狼林山亭内	10	0		0			meditation
+Meditation	1007	1	黑风山	翠竹林岩洞内	10	0		0			meditation
+Meditation	1004	1	黑风山	黑风洞崖岸前	10	0		0			meditation
+Meditation	2002	2	黄风庙	沙门村佛亭前	20	0		0			meditation
+Meditation	2001	2	黄风庙	碎石台谷壑前	20	0		0			meditation
+Meditation	2004	2	黄风庙	卧虎寺塑像底	20	0		0			meditation
+Meditation	2005	2	黄风庙	枕石坪枯松下	20	0		0			meditation
+Meditation	2003	2	黄风庙	黄风阵佛窟前	20	0		0			meditation
+Meditation	2006	2	黄风庙	沙门界石岩上	20	0		0			meditation
+Meditation	3001	3	小西天	照鉴湖雪树下	30	0		0			meditation
+Meditation	3002	3	小西天	浮屠界冰崖底	30	0		0			meditation
+Meditation	3003	3	小西天	戒语廊佛像前	30	0		0			meditation
+Meditation	3004	3	小西天	一念壁石道旁	30	0		0			meditation
+Meditation	3005	3	小西天	雷音寺佛殿内	30	0		0			meditation
+Meditation	4001	4	盘丝岭	碎玉池摩崖前	40	0		0			meditation
+Meditation	4002	4	盘丝岭	中层幽阴树下	40	0		0			meditation
+Meditation	4003	4	盘丝岭	底层洞天深处	40	0		0			meditation
+Meditation	4004	4	盘丝岭	虎蛇虫林崖头	40	0		0			meditation
+Meditation	4005	4	盘丝岭	黄花观松柟间	40	0		0			meditation
+Meditation	4006	4	盘丝岭	紫云山巉岩上	40	0		0			meditation
+Meditation	5001	5	火焰山	翠云殿坐佛前	50	0		0			meditation
+Meditation	5003	5	火焰山	火燎三关崖前	50	0		0			meditation
+Meditation	5002	5	火焰山	春秋寨崖像前	50	0		0			meditation
+Meditation	5004	5	火焰山	炼魔坑石屏前	50	0		0			meditation
+Seed	6001	0	地区待核实	碧藕种子	0	0		1		6001	
+Seed	6002	0	地区待核实	九叶灵芝草种子	0	0		1		6002	
+Seed	6003	0	地区待核实	猴头菌种子	0	0		1		6003	
+Seed	6004	0	地区待核实	漱玉花种子	0	0		1		6004	
+Seed	6005	0	地区待核实	火铃草种子	0	0		1		6005	
+Seed	6006	0	地区待核实	珠树种子	0	0		1		6006	
+Seed	6007	0	地区待核实	交梨种子	0	0		1		6007	
+Seed	6012	0	地区待核实	甘草种子	0	0		1		6012	
+Seed	6015	0	地区待核实	火枣种子	0	0		1		6015	
+Seed	6016	0	地区待核实	千年人参种子	0	0		1		6016	
+Seed	6017	0	地区待核实	龙胆种子	0	0		1		6017	
+Seed	6018	3	小西天	地莲种子	30	0		1	地涌金莲，可掉落地莲种子	6018	
+Spirit	8011	1	黑风山	广谋	10	0		1	广谋	8011,8111,8211,8311,8411,8511	
+Spirit	8012	1	黑风山	波里个浪	10	0		1	波里个浪	8012,8112,8212,8312,8412,8512	
+Spirit	8013	1	黑风山	幽魂	10	0		1	幽魂	8013,8113,8213,8313,8413,8513	
+Spirit	8014	2	黄风岭	鼠司空	20	0		1	鼠司空	8014,8114,8214,8314,8414,8514	
+Spirit	8015	2	黄风岭	百目真人	20	0		1	百目真人	8015,8115,8215,8315,8415,8515	
+Spirit	8017	2	黄风岭	虎伥	20	0		1	虎伥	8017,8117,8217,8317,8417,8517	
+Spirit	8020	3	小西天	不空	30	0		1	不空	8020,8120,8220,8320,8420,8520	
+Spirit	8022	3	小西天	无量蝠	30	0		1	击杀黄眉后核对任务奖励	8022,8122,8222,8322,8422,8522	
+Spirit	8024	3	小西天	不净	30	0		1	不净	8024,8124,8224,8324,8424,8524	
+Spirit	8025	3	小西天	不白	30	0		1	不白	8025,8125,8225,8325,8425,8525	
+Spirit	8026	3	小西天	不能	30	0		1	不能	8026,8126,8226,8326,8426,8526	
+Spirit	8027	4	盘丝岭	虫总兵	40	0		1	虫总兵	8027,8127,8227,8327,8427,8527	
+Spirit	8028	4	盘丝岭	儡蜱士	40	0		1	儡蜱士	8028,8128,8228,8328,8428,8528	
+Spirit	8029	4	隐·紫云山	青冉冉	80	0		1	青冉冉	8029,8129,8229,8329,8429,8529	
+Spirit	8030	4	盘丝岭	蝎太子	40	0		1	蝎太子	8030,8130,8230,8330,8430,8530	
+Spirit	8031	4	盘丝岭	百足虫	40	0		1	百足虫	8031,8131,8231,8331,8431,8531	
+Spirit	8032	5	火焰山	兴烘掀·掀烘兴	50	0		1	兴烘掀·掀烘兴	8032,8132,8232,8332,8432,8532	
+Spirit	8033	5	火焰山	石父	50	0		1	石父	8033,8133,8233,8333,8433,8533	
+Spirit	8034	5	火焰山	地罗刹	50	0		1	地罗刹	8034,8134,8234,8334,8434,8534	
+Spirit	8035	5	火焰山	鳖宝	50	0		1	鳖宝	8035,8135,8235,8335,8435,8535	
+Spirit	8036	5	火焰山	燧统领	50	0		1	燧统领	8036,8136,8236,8336,8436,8536	
+Spirit	8037	5	火焰山	燧先锋	50	0		1	燧先锋	8037,8137,8237,8337,8437,8537	
+Spirit	8038	3	如意画轴	琴螂仙	31	0		1	琴螂仙	8038,8138,8238,8338,8438,8538	
+Spirit	8039	5	火焰山	火灵元母	50	0		1	火灵元母	8039,8139,8239,8339,8439,8539	
+Spirit	8040	3	小西天	老人参精	30	0		1	老人参精	8040,8140,8240,8340,8440,8540	
+Spirit	8041	4	盘丝岭	蘑女	40	0		1	蘑女	8041,8141,8241,8341,8441,8541	
+Spirit	8042	3	小西天	菇男	30	0		1	浮屠界上层土菌，可能触发菇男	8042,8142,8242,8342,8442,8542	
+Spirit	8061	1	黑风山	狼刺客	10	0		1	狼刺客	8061,8161,8261,8361,8461,8561	
+Spirit	8062	2	黄风岭	疯虎	20	0		1	疯虎	8062,8162,8262,8362,8462,8562	
+Spirit	8063	2	黄风岭	沙二郎	20	0		1	沙二郎	8063,8163,8263,8363,8463,8563	
+Spirit	8064	2	黄风岭	鼠禁卫	20	0		1	鼠禁卫	8064,8164,8264,8364,8464,8564	
+Spirit	8065	2	黄风岭	骨悚然	20	0		1	骨悚然	8065,8165,8265,8365,8465,8565	
+Spirit	8066	2	黄风岭	狸侍长	20	0		1	狸侍长	8066,8166,8266,8366,8466,8566	
+Spirit	8067	2	黄风岭	疾蝠	20	0		1	疾蝠	8067,8167,8267,8367,8467,8567	
+Spirit	8068	2	黄风岭	石双双	20	0		1	石双双	8068,8168,8268,8368,8468,8568	
+Spirit	8069	2	黄风岭	鼠弩手	20	0		1	鼠弩手	8069,8169,8269,8369,8469,8569	
+Spirit	8070	2	黄风岭	地狼	20	0		1	地狼	8070,8170,8270,8370,8470,8570	
+Spirit	8071	3	小西天	隼居士	30	0		1	隼居士	8071,8171,8271,8371,8471,8571	
+Spirit	8072	3	小西天	赤发鬼	30	0		1	赤发鬼	8072,8172,8272,8372,8472,8572	
+Spirit	8073	3	小西天	戒刀僧	30	0		1	戒刀僧	8073,8173,8273,8373,8473,8573	
+Spirit	8074	3	小西天	泥塑金刚	30	0		1	泥塑金刚	8074,8174,8274,8374,8474,8574	
+Spirit	8075	3	小西天	夜叉奴	30	0		1	夜叉奴	8075,8175,8275,8375,8475,8575	
+Spirit	8076	3	小西天	巡山鬼	30	0		1	巡山鬼	8076,8176,8276,8376,8476,8576	
+Spirit	8077	3	小西天	鸦香客	30	0		1	鸦香客	8077,8177,8277,8377,8477,8577	
+Spirit	8078	4	盘丝岭	虫校尉	40	0		1	虫校尉	8078,8178,8278,8378,8478,8578	
+Spirit	8079	4	盘丝岭	蜻蜓精	40	0		1	蜻蜓精	8079,8179,8279,8379,8479,8579	
+Spirit	8081	4	盘丝岭	傀蛛士	40	0		1	傀蛛士	8081,8181,8281,8381,8481,8581	
+Spirit	8083	4	盘丝岭	蛇捕头	40	0		1	蛇捕头	8083,8183,8283,8383,8483,8583	
+Spirit	8084	4	隐·紫云山	蛇司药	80	0		1	蛇司药	8084,8184,8284,8384,8484,8584	
+Spirit	8085	4	盘丝岭	幽灯鬼	40	0		1	幽灯鬼	8085,8185,8285,8385,8485,8585	
+Spirit	8086	5	火焰山	黑脸鬼	50	0		1	黑脸鬼	8086,8186,8286,8386,8486,8586	
+Spirit	8087	5	隐·璧水洞	牯都督	70	0		1	牯都督	8087,8187,8287,8387,8487,8587	
+Spirit	8088	5	火焰山	雾里云·云里雾	50	0		1	雾里云·云里雾	8088,8188,8288,8388,8488,8588	
+Spirit	8092	5	火焰山	九叶灵芝精	50	0		1	九叶灵芝精	8092,8192,8292,8392,8492,8592	
+Material	1998	0	地区待核实	三冬虫	0	0		0	商店货品，是否上架和剩余数量以游戏内商店为准	1998	
+Material	1999	0	地区待核实	落伽香藤	0	0		0		1999	
+Wine	2001	0	地区待核实	椰子酒	0	0		0	黑风山前期角色配置中已装备，当前存档请核对行头和背包	2001	
+Wine	2002	0	地区待核实	椰子酒·三年陈	0	0		0	由椰子酒 升级，消耗三冬虫1份	2002	
+Wine	2003	0	地区待核实	椰子酒·五年陈	0	0		0	由椰子酒·三年陈升级，消耗三冬虫1份	2003	
+Wine	2004	0	地区待核实	椰子酒·十年陈	0	0		0	由椰子酒·五年陈升级，消耗三冬虫1份	2004	
+Wine	2005	0	地区待核实	椰子酒·十八年陈	0	0		0	由椰子酒·十年陈升级，消耗三冬虫2份	2005	
+Wine	2006	0	地区待核实	椰子酒·三十年陈	0	0		0	由椰子酒·十八年陈升级，消耗三冬虫2份	2006	
+Wine	2007	0	地区待核实	猴儿酿	0	0		0	由椰子酒·三十年陈升级，消耗三冬虫3份	2007	
+Wine	2008	0	地区待核实	干和烧	0	0		0	由羔儿酿升级，消耗三冬虫5份	2008	
+Wine	2009	3	小西天	蓝桥风月	30	0		0	蓝桥风月	2009	
+Wine	2010	2	黄风岭	羔儿酿	20	0		0	羔儿酿	2010	
+Wine	2011	4	盘丝岭	无忧醑	40	0		0	无忧醑	2011	
+Wine	2012	5	火焰山	龙膏	50	0		0	龙膏	2012	
+Wine	2019	3	小西天	琼浆	30	0		0	琼浆	2019	
+Wine	2020	0	地区待核实	千日醉	0	0		0	商店货品，是否上架和剩余数量以游戏内商店为准	2020	
+Wine	2021	0	地区待核实	玉液	0	0		0	由猴儿酿升级，消耗三冬虫5份	2021	
+Wine	2022	0	地区待核实	松醪	0	0		0	商店货品，是否上架和剩余数量以游戏内商店为准	2022	
+Wine	2023	4	盘丝岭	九霞清醑	40	0		0	九霞清醑	2023	
+Wine	2024	0	地区待核实	苦酒	0	0		0	连战「蛰虫始振」的通关奖励，需先解锁该组	2024	
+Soak	2301	0	地区待核实	净瓶柳叶	0	0		1	商店货品，是否上架和剩余数量以游戏内商店为准	2301	
+Soak	2302	0	地区待核实	百花蕤	0	0		1	商店货品，是否上架和剩余数量以游戏内商店为准	2302	
+Soak	2303	3	小西天	龟泪	30	0		1	调查蛇骨后，回到龟首下方，龟泪出现后方可定位	2303	
+Soak	2304	3	小西天	困龙须	30	0		1	困龙须，小西天·宝箱	2304	
+Soak	2305	5	火焰山	灵台药苗	50	0		1	灵台药苗，火焰山·宝箱	2305	
+Soak	2306	3	小西天	十二重楼胶	30	0		1	十二重楼胶，小西天·宝箱	2306	
+Soak	2307	0	地区待核实	瑶池莲子	0	0		3	商店货品，是否上架和剩余数量以游戏内商店为准	2307	
+Soak	2308	0	地区待核实	不老藤	0	0		3		2308	
+Soak	2309	2	黄风岭	虎舍利	20	0		3	虎舍利，黄风岭·宝箱	2309	
+Soak	2310	2	黄风岭	梭罗琼芽	20	0		3	梭罗琼芽，黄风岭·宝箱	2310	
+Soak	2311	3	小西天	甜雪	30	0		3	甜雪，小西天·宝箱	2311	
+Soak	2312	0	地区待核实	霹雳角	0	0		3	商店货品，是否上架和剩余数量以游戏内商店为准	2312	
+Soak	2313	0	地区待核实	倒马毒钩	0	0		1		2313	
+Soak	2314	4	盘丝岭	紫纹缃核	40	0		1	紫纹缃核，盘丝岭·宝箱	2314	
+Soak	2315	4	盘丝岭	蜂山石髓	40	0		1	蜂山石髓，盘丝岭·宝箱	2315	
+Soak	2316	0	地区待核实	铁弹	0	0		1	商店货品，是否上架和剩余数量以游戏内商店为准	2316	
+Soak	2317	5	火焰山	瞌睡虫蜕	50	0		1	瞌睡虫蜕，火焰山·宝箱	2317	
+Soak	2318	2	黄风岭	铜丸	20	0		1	铜丸，黄风岭·宝箱	2318	
+Soak	2319	4	盘丝岭	血杞子	40	0		1	血杞子，盘丝岭·宝箱	2319	
+Soak	2320	4	盘丝岭	清虚道果	40	0		1	道士之一，可掉落清虚道果	2320	
+Soak	2321	0	地区待核实	火焰丹头	0	0		3		2321	
+Soak	2322	0	地区待核实	双冠血	0	0		1		2322	
+Soak	2323	0	地区待核实	胆中珠	0	0		3		2323	
+Soak	2324	0	地区待核实	蕙性兰	0	0		3		2324	
+Soak	2325	0	地区待核实	嫩玉藕	0	0		3		2325	
+Soak	2326	0	地区待核实	铁骨银参	0	0		3		2326	
+Soak	2327	0	地区待核实	青山骨	0	0		3		2327	
+Soak	2328	0	地区待核实	九秋菊	0	0		1	连战「四僧」的通关奖励，需先解锁该组	2328	
+Soak	2329	0	地区待核实	肉角	0	0		1	连战「万样骁凶」的通关奖励，需先解锁该组	2329	
+Material	3003	0	地区待核实	玲珑内丹	0	0		999		3003	
+Material	3144	3	小西天	楮白枪头	30	0		1	小张太子，交还神魂，按任务阶段核对奖励	3144	
+Material	3301	0	地区待核实	小活师	0	0		999		3301	
+Material	3304	0	地区待核实	佛手·左	0	0		999		3304	
+Material	3305	0	地区待核实	佛手·右	0	0		999		3305	
+Material	3309	0	地区待核实	铁中血	0	0		999		3309	
+Material	3310	0	地区待核实	虚空结	0	0		999		3310	
+Material	3901	0	地区待核实	玉垂牙	0	0		1		3901	
+Material	3902	0	地区待核实	烈火乌金	0	0		1		3902	
+Material	3903	0	地区待核实	铁石心	0	0		1		3903	
+Material	3904	0	地区待核实	神风玛瑙	0	0		1		3904	
+Material	3905	0	地区待核实	业火晶	0	0		6		3905	
+Material	3906	0	地区待核实	连理肢	0	0		1		3906	
+Material	3907	0	地区待核实	金光眼眸	0	0		1		3907	
+Material	3916	0	地区待核实	银星雾角	0	0		1		3916	
+Material	3917	3	小西天	摇山爪	30	0		1	摇山爪，小西天·宝箱	3917	
+Material	3918	0	地区待核实	架海筋	0	0		1		3918	
+Material	3919	1	黑风山 尺木间	掣电尾	12	0		1	掣电尾，黑风山 尺木间·宝箱	3919	
+Material	3920	2	黄风岭 藏龙洞	振雷骨	24	0		1	振雷骨，黄风岭 藏龙洞·宝箱	3920	
+Material	3921	0	地区待核实	龙珠	0	0		10		3921	
+Material	3923	0	地区待核实	万象圆光	0	0		1		3923	
+Material	3924	5	隐·璧水洞	金睛兽嚼	70	0		1	璧水金睛兽，按任务阶段核对奖励	3924	
+Material	3925	2	隐·斯哈里国	通天角	25	0		6	蝜蝂，按任务阶段核对奖励	3925	
+Material	3926	0	地区待核实	毒敌钩	0	0		1		3926	
+Material	3927	5	隐·璧水洞	大力铁角	70	0		9	大力铁角，隐·璧水洞·宝箱	3927	
+Material	3928	0	地区待核实	妖生角	0	0		1		3928	
+Material	3929	0	地区待核实	青丝刺	0	0		1		3929	
+Material	3930	0	地区待核实	圆光万象	0	0		1	连战「万样骁凶」的通关奖励，需先解锁该组	3930	
+Material	3931	0	地区待核实	黑色眼眸	0	0		1	连战「蛰虫始振」的通关奖励，需先解锁该组	3931	
+Material	3932	0	地区待核实	自在心	0	0		1	连战「六根一性」的通关奖励，需先解锁该组	3932	
+Material	3950	0	地区待核实	绵纱	0	0		999		3950	
+Material	3951	0	地区待核实	蚕丝	0	0		999		3951	
+Material	3952	4	盘丝岭	寒铁叶	40	0		999	寒铁叶，盘丝岭·宝箱	3952	
+Material	3953	4	盘丝岭	细金线	40	0		999	细金线，盘丝岭·宝箱	3953	
+Material	3954	5	隐·璧水洞	虹霓云绦	70	0		999	虹霓云绦，隐·璧水洞·宝箱	3954	
+Material	3958	0	地区待核实	精石	0	0		999		3958	
+Material	3959	0	地区待核实	妖核	0	0		999		3959	
+Material	3960	4	盘丝岭	镔铁砂	40	0		999	镔铁砂，盘丝岭·宝箱	3960	
+Material	3961	0	地区待核实	金趁心	0	0		999		3961	
+Material	3962	0	地区待核实	先天锟钢	0	0		999		3962	
+Material	3963	1	黑风山	色蕴	10	0		1	色蕴，石佛头	3963	
+Material	3964	2	黄风岭	受蕴	20	0		1	石敢当，按任务阶段核对奖励	3964	
+Material	3965	3	小西天	想蕴	30	0		1	想蕴，石佛头	3965	
+Material	3966	4	盘丝岭	行蕴	40	0		1	行蕴，石佛头	3966	
+Material	3967	6	花果山	识蕴	98	0		1	大石敢当，按任务阶段核对奖励	3967	
+Material	4025	1	黑风山	魂瓶	10	0		1	袁守诚，按任务阶段核对奖励	4025	
+Transformation	5001	1	黑风山	赤潮	10	0		1	赤潮	5001	
+Transformation	5002	0	地区待核实	荧蜕	0	0		1	变身化作金蝉，未核实可长期习得的条件或固定获取点	5002	
+Transformation	5004	2	黄风岭	碧尘	20	0		1	石中人，按任务阶段核对奖励	5004	
+Transformation	5006	3	小西天	灰蛰	30	0		1	灰蛰	5006	
+Transformation	5008	5	火焰山	黯雷	50	0		1	废车马鞭，按任务阶段核对奖励	5008	
+Transformation	5014	3	如意画轴	乌川	31	0		1	寅虎，按任务阶段核对奖励	5014	
+Transformation	5016	3	小西天	皓霜	30	0		1	海上僧，按任务阶段核对奖励	5016	
+Transformation	5017	3	小西天	玄渊	30	0		1	击杀黄眉后核对任务奖励	5017	
+Transformation	5018	4	隐·紫云山	藕雹	80	0		1	靡道人，按任务阶段核对奖励	5018	
+Transformation	5019	4	盘丝岭	金岚	40	0		1	金岚	5019	
+Transformation	5024	6	隐·梅山	青穹	62	0		1	二郎显圣真君，按任务阶段核对奖励	5024	
+Gear	10101	0	地区待核实	旧头饰	0	0		1	物品说明记载为天命人从花果山出行时的旧服，未核实独立获取点	10101	
+Gear	10102	0	地区待核实	旧衲衣	0	0		1	物品说明记载为天命人从花果山出行时的旧服，未核实独立获取点	10102	
+Gear	10103	0	地区待核实	旧护臂	0	0		1	物品说明记载为天命人从花果山出行时的旧服，未核实独立获取点	10103	
+Gear	10104	0	地区待核实	旧腿绷	0	0		1	物品说明记载为天命人从花果山出行时的旧服，未核实独立获取点	10104	
+Gear	10202	0	地区待核实	虎皮裙	0	0		1	黑风山前期角色配置中已装备，当前存档请核对行头和背包	10202	
+Gear	10203	0	地区待核实	绵布扎腕	0	0		1	黑风山前期角色配置中已装备，当前存档请核对行头和背包	10203	
+Gear	10204	0	地区待核实	绵布腿绷	0	0		1	黑风山前期角色配置中已装备，当前存档请核对行头和背包	10204	
+Gear	10302	0	地区待核实	锦鳞战袍	0	0		1	披挂铸造，材料绵纱5份，以当前解锁状态为准	10302,10312,10322,10332,10342	
+Gear	10303	0	地区待核实	锦鳞护臂	0	0		1	披挂铸造，材料绵纱1份，以当前解锁状态为准	10303,10313,10323,10333,10343	
+Gear	10304	0	地区待核实	锦鳞行缠	0	0		1	披挂铸造，材料绵纱2份，以当前解锁状态为准	10304,10314,10324,10334,10344	
+Gear	10401	0	地区待核实	行者戒箍	0	0		1	披挂铸造，材料绵纱4份，以当前解锁状态为准	10401,10411,10421,10431,10441	
+Gear	10402	0	地区待核实	行者直裰	0	0		1	披挂铸造，材料绵纱5份，以当前解锁状态为准	10402,10412,10422,10432,10442	
+Gear	10403	0	地区待核实	行者扎腕	0	0		1	披挂铸造，材料绵纱1份，以当前解锁状态为准	10403,10413,10423,10433,10443	
+Gear	10404	0	地区待核实	行者腿绷	0	0		1	披挂铸造，材料绵纱2份，以当前解锁状态为准	10404,10414,10424,10434,10444	
+Gear	10501	6	花果山	凡品·凤翅紫金冠	98	0		1	花果山开场高地，凡品套装箱	10501	
+Gear	10502	6	花果山	凡品·锁子黄金甲	98	0		1	花果山开场高地，凡品套装箱	10502	
+Gear	10503	6	花果山	凡品·点翠飞龙釬	98	0		1	花果山开场高地，凡品套装箱	10503	
+Gear	10504	6	花果山	凡品·藕丝步云履	98	0		1	花果山开场高地，凡品套装箱	10504	
+Gear	10602	0	地区待核实	赭黄战袍	0	0		1	披挂铸造，材料蚕丝5份、寒铁叶2份，以当前解锁状态为准	10602,10612,10622	
+Gear	10603	0	地区待核实	赭黄臂甲	0	0		1	披挂铸造，材料蚕丝1份、寒铁叶1份，以当前解锁状态为准	10603,10613,10623	
+Gear	10604	0	地区待核实	赭黄胫甲	0	0		1	披挂铸造，材料蚕丝2份、寒铁叶1份，以当前解锁状态为准	10604,10614,10624	
+Gear	10701	0	地区待核实	厌火夜叉面	0	0		1	披挂铸造，材料寒铁叶4份、细金线2份，以当前解锁状态为准	10701,10711	
+Gear	10702	0	地区待核实	厌火绣衫	0	0		1	披挂铸造，材料寒铁叶5份、细金线2份，以当前解锁状态为准	10702,10712	
+Gear	10703	0	地区待核实	厌火魔手	0	0		1	披挂铸造，材料寒铁叶1份、细金线1份，以当前解锁状态为准	10703,10713	
+Gear	10704	0	地区待核实	厌火魔足	0	0		1	披挂铸造，材料寒铁叶2份、细金线1份，以当前解锁状态为准	10704,10714	
+Gear	10802	0	地区待核实	龙鳞战袍	0	0		1	披挂铸造，材料蚕丝5份、寒铁叶2份，以当前解锁状态为准	10802,10812,10822	
+Gear	10803	0	地区待核实	龙鳞臂甲	0	0		1	披挂铸造，材料蚕丝1份、寒铁叶1份，以当前解锁状态为准	10803,10813,10823	
+Gear	10804	0	地区待核实	龙鳞胫甲	0	0		1	披挂铸造，材料蚕丝2份、寒铁叶1份，以当前解锁状态为准	10804,10814,10824	
+Gear	10902	0	地区待核实	乌金皂罗袍	0	0		1	披挂铸造，材料绵纱5份、蚕丝2份，以当前解锁状态为准	10902,10912,10922,10932	
+Gear	10903	0	地区待核实	乌金臂鞲	0	0		1	披挂铸造，材料绵纱1份、蚕丝1份，以当前解锁状态为准	10903,10913,10923,10933	
+Gear	10904	0	地区待核实	乌金行缠	0	0		1	披挂铸造，材料绵纱2份、蚕丝1份，以当前解锁状态为准	10904,10914,10924,10934	
+Gear	11001	0	地区待核实	金身怒目面	0	0		1	披挂铸造，材料寒铁叶4份、细金线2份，以当前解锁状态为准	11001,11011	
+Gear	11002	0	地区待核实	金身绣衫	0	0		1	披挂铸造，材料寒铁叶5份、细金线2份，以当前解锁状态为准	11002,11012	
+Gear	11003	0	地区待核实	金身护臂	0	0		1	披挂铸造，材料寒铁叶1份、细金线1份，以当前解锁状态为准	11003,11013	
+Gear	11004	0	地区待核实	金身护腿	0	0		1	披挂铸造，材料寒铁叶2份、细金线1份，以当前解锁状态为准	11004,11014	
+Gear	11201	0	地区待核实	藏风兽面	0	0		1	披挂铸造，材料绵纱4份、蚕丝2份，以当前解锁状态为准	11201,11211,11221,11231	
+Gear	11202	0	地区待核实	藏风兽吞铠	0	0		1	披挂铸造，材料绵纱5份、蚕丝2份，以当前解锁状态为准	11202,11212,11222,11232	
+Gear	11203	0	地区待核实	藏风护臂	0	0		1	披挂铸造，材料绵纱1份、蚕丝1份，以当前解锁状态为准	11203,11213,11223,11233	
+Gear	11204	0	地区待核实	藏风护腿	0	0		1	披挂铸造，材料绵纱2份、蚕丝1份，以当前解锁状态为准	11204,11214,11224,11234	
+Gear	11301	0	地区待核实	不净残面	0	0		1	披挂铸造，材料寒铁叶4份、细金线2份，以当前解锁状态为准	11301,11311	
+Gear	11302	0	地区待核实	不净盘龙甲	0	0		1	披挂铸造，材料寒铁叶5份、细金线2份，以当前解锁状态为准	11302,11312	
+Gear	11303	0	地区待核实	不净护釬	0	0		1	披挂铸造，材料寒铁叶1份、细金线1份，以当前解锁状态为准	11303,11313	
+Gear	11304	0	地区待核实	不净泥足	0	0		1	披挂铸造，材料寒铁叶2份、细金线1份，以当前解锁状态为准	11304,11314	
+Gear	11401	0	地区待核实	羽士云笠	0	0		1	披挂铸造，材料寒铁叶4份、细金线2份，以当前解锁状态为准	11401,11411	
+Gear	11402	0	地区待核实	羽士戗金甲	0	0		1	披挂铸造，材料寒铁叶5份、细金线2份，以当前解锁状态为准	11402,11412	
+Gear	11403	0	地区待核实	羽士刺釬	0	0		1	披挂铸造，材料寒铁叶1份、细金线1份，以当前解锁状态为准	11403,11413	
+Gear	11404	0	地区待核实	羽士护腿	0	0		1	披挂铸造，材料寒铁叶2份、细金线1份，以当前解锁状态为准	11404,11414	
+Gear	11501	0	地区待核实	百戏傩面	0	0		1	豪华版奖励，领取资格和记录请在游戏内核对	11501,11511,11521,11531,11541	
+Gear	11502	0	地区待核实	百戏衬钱衣	0	0		1	豪华版奖励，领取资格和记录请在游戏内核对	11502,11512,11522,11532,11542	
+Gear	11503	0	地区待核实	百戏护手	0	0		1	豪华版奖励，领取资格和记录请在游戏内核对	11503,11513,11523,11533,11543	
+Gear	11504	0	地区待核实	百戏吊腿	0	0		1	豪华版奖励，领取资格和记录请在游戏内核对	11504,11514,11524,11534,11544	
+Gear	11601	0	地区待核实	大力王面	0	0		1	披挂铸造，材料细金线2份、虹霓云绦2份、大力铁角2份，以当前解锁状态为准	11601	
+Gear	11602	0	地区待核实	大力山文甲	0	0		1	披挂铸造，材料细金线4份、虹霓云绦2份、大力铁角2份，以当前解锁状态为准	11602	
+Gear	11603	0	地区待核实	大力臂甲	0	0		1	披挂铸造，材料细金线2份、虹霓云绦1份、大力铁角1份，以当前解锁状态为准	11603	
+Gear	11604	0	地区待核实	大力胫甲	0	0		1	披挂铸造，材料细金线2份、虹霓云绦1份、大力铁角1份，以当前解锁状态为准	11604	
+Gear	11701	0	地区待核实	青铜猴面	0	0		1	披挂铸造，材料绵纱4份、蚕丝2份，以当前解锁状态为准	11701,11711,11721,11731	
+Gear	11702	0	地区待核实	青铜锦征袍	0	0		1	披挂铸造，材料绵纱5份、蚕丝2份，以当前解锁状态为准	11702,11712,11722,11732	
+Gear	11703	0	地区待核实	青铜臂鞲	0	0		1	披挂铸造，材料绵纱1份、蚕丝1份，以当前解锁状态为准	11703,11713,11723,11733	
+Gear	11704	0	地区待核实	青铜吊腿	0	0		1	披挂铸造，材料绵纱2份、蚕丝1份，以当前解锁状态为准	11704,11714,11724,11734	
+Gear	11801	0	地区待核实	玄铁双角盔	0	0		1	披挂铸造，材料寒铁叶4份、细金线2份、妖生角1份，以当前解锁状态为准	11801,11811	
+Gear	11802	0	地区待核实	玄铁征袍铠	0	0		1	披挂铸造，材料寒铁叶5份、细金线2份，以当前解锁状态为准	11802,11812	
+Gear	11803	0	地区待核实	玄铁硬手	0	0		1	披挂铸造，材料寒铁叶1份、细金线1份，以当前解锁状态为准	11803,11813	
+Gear	11804	0	地区待核实	玄铁硬足	0	0		1	披挂铸造，材料寒铁叶2份、细金线1份，以当前解锁状态为准	11804,11814	
+Gear	11901	0	地区待核实	昆蚑佛笠	0	0		1	披挂铸造，材料蚕丝4份、寒铁叶2份，以当前解锁状态为准	11901,11911,11921	
+Gear	11903	0	地区待核实	昆蚑刺手	0	0		1	披挂铸造，材料蚕丝1份、寒铁叶1份，以当前解锁状态为准	11903,11913,11923	
+Gear	11904	0	地区待核实	昆蚑刺足	0	0		1	披挂铸造，材料蚕丝2份、寒铁叶1份，以当前解锁状态为准	11904,11914,11924	
+Gear	11912	0	地区待核实	昆蚑毒敌甲	0	0		1	披挂铸造，材料寒铁叶5份、细金线2份、毒敌钩1份，以当前解锁状态为准	11912,11922	
+Gear	12001	6	花果山	神珍·凤翅紫金冠	98	0		1	凤翅将军，需自行乘云，按任务阶段核对奖励	12001	
+Gear	12002	6	花果山	神珍·锁子黄金甲	98	0		1	金甲犀，按任务阶段核对奖励	12002	
+Gear	12003	6	花果山	神珍·点翠飞龙釬	98	0		1	碧臂螂，按任务阶段核对奖励	12003	
+Gear	12004	6	花果山	神珍·藕丝步云履	98	0		1	步云鹿，按任务阶段核对奖励	12004	
+Gear	12101	0	地区待核实	三山冠	0	0		1	连战「梅山故人」的通关奖励，需先解锁该组	12101	
+Gear	12201	0	地区待核实	彩金狮子头	0	0		1	2024 年补丁奖励，领取资格和记录请在游戏内核对	12201,12211,12221,12231,12241	
+Gear	12202	0	地区待核实	彩金赤罗衣	0	0		1	2024 年补丁奖励，领取资格和记录请在游戏内核对	12202,12212,12222,12232,12242	
+Gear	12203	0	地区待核实	彩金臂鞲	0	0		1	2024 年补丁奖励，领取资格和记录请在游戏内核对	12203,12213,12223,12233,12243	
+Gear	12204	0	地区待核实	彩金吊腿	0	0		1	2024 年补丁奖励，领取资格和记录请在游戏内核对	12204,12214,12224,12234,12244	
+Gear	15001	0	地区待核实	铜云棒	0	0		1	豪华版奖励，领取资格和记录请在游戏内核对	15001	
+Gear	15002	6	花果山	如意金箍棒	98	0		1	如意金箍棒，按任务阶段核对奖励	15002	
+Gear	15003	0	地区待核实	鳞棍·双蛇	0	0		1	兵器铸造，前置兵器柳木棍，关键材料玉垂牙1份，消耗精石8份、灵蕴2700份	15003	
+Gear	15004	0	地区待核实	兽棍·熊罴	0	0		1	兵器铸造，前置兵器柳木棍，关键材料烈火乌金1份，消耗妖核4份、精石8份、灵蕴8100份	15004	
+Gear	15005	0	地区待核实	柳木棍	0	0		1	黑风山前期角色配置中已装备，当前存档请核对行头和背包	15005	
+Gear	15006	0	地区待核实	几丁棍	0	0		1	兵器铸造，关键材料青丝刺1份，消耗镔铁砂4份、妖核8份、灵蕴20000份	15006	
+Gear	15007	0	地区待核实	昆棍·百眼	0	0		1	兵器铸造，前置兵器几丁棍，关键材料金光眼眸1份，消耗金趁心4份、镔铁砂8份、灵蕴30000份	15007	
+Gear	15008	0	地区待核实	出云棍	0	0		1	兵器铸造，关键材料铁石心1份，消耗妖核4份、精石8份、灵蕴8100份	15008	
+Gear	15009	0	地区待核实	兽棍·貂鼠	0	0		1	兵器铸造，前置兵器兽棍·熊罴，关键材料神风玛瑙1份，消耗镔铁砂4份、妖核8份、灵蕴21000份	15009	
+Gear	15010	0	地区待核实	鳞棍·蟠龙	0	0		1	兵器铸造，前置兵器鳞棍·双蛇，关键材料掣电尾1份、振雷骨1份，消耗镔铁砂4份、灵蕴21000份	15010	
+Gear	15011	0	地区待核实	业火杖	0	0		1	兵器铸造，前置兵器出云棍，关键材料业火晶3份，消耗金趁心4份、灵蕴30000份	15011	
+Gear	15012	0	地区待核实	狼牙棒	0	0		1	兵器铸造，关键材料万象圆光1份，消耗金趁心4份、镔铁砂8份、灵蕴30000份	15012	
+Gear	15013	0	地区待核实	昆棍·蛛仙	0	0		1	兵器铸造，前置兵器几丁棍，关键材料连理肢1份，消耗金趁心4份、镔铁砂8份、灵蕴30000份	15013	
+Gear	15014	0	地区待核实	鳞棍·亢金	0	0		1	兵器铸造，前置兵器鳞棍·双蛇，关键材料银星雾角1份，消耗镔铁砂4份、妖核8份、灵蕴21000份	15014	
+Gear	15015	0	地区待核实	飞龙宝杖	0	0		1	兵器铸造，前置兵器鳞棍·蟠龙，关键材料摇山爪1份、架海筋1份，消耗先天锟钢2份、灵蕴45000份	15015	
+Gear	15016	0	地区待核实	混铁棍	0	0		1	兵器铸造，前置兵器业火杖，关键材料大力铁角2份，消耗金趁心4份、先天锟钢2份、灵蕴45000份	15016	
+Gear	15017	0	地区待核实	天龙棍	0	0		1	兵器铸造，前置兵器鳞棍·亢金，关键材料龙珠9份，消耗金趁心4份、先天锟钢2份、灵蕴45000份	15017	
+Gear	15018	0	地区待核实	昆棍·通天	0	0		1	兵器铸造，前置兵器昆棍·蛛仙，关键材料通天角4份，消耗金趁心4份、先天锟钢2份、灵蕴45000份	15018	
+Gear	15019	0	地区待核实	兽棍·金睛	0	0		1	兵器铸造，前置兵器兽棍·貂鼠，关键材料金睛兽嚼1份，消耗金趁心4份、镔铁砂8份、灵蕴30000份	15019	
+Gear	15020	0	地区待核实	磬槌	0	0		1	兵器铸造，前置兵器狼牙棒，关键材料圆光万象1份，消耗金趁心4份、先天锟钢2份、灵蕴45000份	15020	
+Gear	15021	0	地区待核实	昆棍·不僵	0	0		1	兵器铸造，前置兵器昆棍·百眼，关键材料黑色眼眸1份，消耗金趁心4份、先天锟钢2份、灵蕴45000份	15021	
+Gear	15022	0	地区待核实	兽棍·神锋	0	0		1	兵器铸造，前置兵器兽棍·金睛，关键材料自在心1份，消耗金趁心4份、先天锟钢2份、灵蕴45000份	15022	
+Gear	15101	6	隐·梅山	三尖两刃枪	62	0		1	二郎显圣真君，按任务阶段核对奖励	15101	
+Gear	15102	0	地区待核实	楮白枪	0	0		1	兵器铸造，关键材料楮白枪头1份，消耗镔铁砂4份、妖核8份、灵蕴21000份	15102	
+Gear	15999	4	盘丝岭	如意全箍棒	40	0		1	如意全箍棒，盘丝岭·宝箱	15999	
+Trinket	16001	3	小西天	细磁茶盂	30	0		3	细磁茶盂，小西天·宝箱	16001	
+Trinket	16002	0	地区待核实	猫睛宝串	0	0		3		16002	
+Trinket	16003	1	黑风山	玛瑙罐	10	0		3	玛瑙罐，黑风山·宝箱	16003	
+Trinket	16004	0	地区待核实	虎头牌	0	0		1		16004	
+Trinket	16005	2	黄风岭 藏龙洞	砗磲佩	24	0		1	砗磲佩，黄风岭 藏龙洞·宝箱	16005	
+Trinket	16006	0	地区待核实	金花玉萼	0	0		3	商店货品，是否上架和剩余数量以游戏内商店为准	16006	
+Trinket	16007	2	黄风岭	琉璃舍利瓶	20	0		3	琉璃舍利瓶，黄风岭·宝箱	16007	
+Trinket	16008	0	地区待核实	风铎	0	0		1	豪华版奖励，领取资格和记录请在游戏内核对	16008	
+Trinket	16009	3	小西天	雷榍	30	0		3	雷榍，小西天·宝箱	16009	
+Trinket	16010	0	地区待核实	耐雪枝	0	0		3		16010	
+Trinket	16011	0	地区待核实	白狐毫	0	0		3		16011	
+Trinket	16012	3	小西天	未来珠	30	0		1	未来珠，小西天·宝箱	16012	
+Trinket	16013	0	地区待核实	金色鲤	0	0		3		16013	
+Trinket	16014	0	地区待核实	月玉兔	0	0		1		16014	
+Trinket	16015	4	盘丝岭	三清令	40	0		1	三清令，盘丝岭·宝箱	16015	
+Trinket	16016	4	盘丝岭	定颜珠	40	0		1	定颜珠，盘丝岭·宝箱	16016	
+Trinket	16017	4	隐·紫云山	日金乌	80	0		1	日金乌，隐·紫云山·棺椁	16017	
+Trinket	16018	4	盘丝岭	错金银带钩	40	0		3	错金银带钩，盘丝岭·宝箱	16018	
+Trinket	16019	0	地区待核实	金钮	0	0		1		16019	
+Trinket	16020	0	地区待核实	阳燧珠	0	0		3		16020	
+Trinket	16021	5	隐·璧水洞	水火篮	70	0		3	璧水金睛兽，按任务阶段核对奖励	16021	
+Trinket	16022	0	地区待核实	辟水珠	0	0		1		16022	
+Trinket	16023	5	火焰山	琥珀念珠	50	0		1	琥珀念珠，火焰山·宝箱	16023	
+Trinket	16024	4	隐·紫云山	仙箓	80	0		3	仙箓，隐·紫云山·宝箱	16024	
+Trinket	16025	4	盘丝岭	虎筋绦子	40	0		1	蛇捕头，可掉落虎筋绦子	16025	
+Trinket	16026	0	地区待核实	仙胞石片	0	0		1		16026	
+Trinket	16027	0	地区待核实	摩尼珠	0	0		1		16027	
+Trinket	16028	1	黑风山 尺木间	博山炉	12	0		1	博山炉，黑风山 尺木间·宝箱	16028	
+Trinket	16029	0	地区待核实	不求人	0	0		3	商店货品，是否上架和剩余数量以游戏内商店为准	16029	
+Trinket	16030	3	小西天	吉祥灯	30	0		1	最后一名掌灯狱使，按任务阶段核对奖励，须击败全部九名狱使	16030	
+Trinket	16031	0	地区待核实	金棕衣	0	0		3		16031	
+Trinket	16032	0	地区待核实	兽与佛	0	0		3		16032	
+Trinket	16033	0	地区待核实	铜佛坠	0	0		3		16033	
+Trinket	16034	0	地区待核实	雷火印	0	0		3		16034	
+Trinket	16035	4	盘丝岭	君子牌	40	0		3	虫羽士，可掉落君子牌	16035	
+Trinket	16036	4	盘丝岭	卵中骨	40	0		3	活动虫卵1，可掉落卵中骨	16036	
+Trinket	16037	0	地区待核实	白贝腰链	0	0		3		16037	
+Trinket	16038	0	地区待核实	石虎节	0	0		1	连战「三虎」的通关奖励，需先解锁该组	16038	
+Trinket	16039	0	地区待核实	满堂红	0	0		1	连战「六健将」的通关奖励，需先解锁该组	16039	
+Trinket	16040	0	地区待核实	神铁碎片	0	0		1	连战「心猿」的通关奖励，需先解锁该组	16040	
+Gear	17001	0	地区待核实	地灵伞盖	0	0		1		17001	
+Gear	17002	2	黄风岭	长嘴脸	20	0		1	黄袍员外，交战，按任务阶段核对奖励	17002	
+Gear	17003	0	地区待核实	鳖宝头骨	0	0		1		17003	
+Gear	17004	0	地区待核实	山珍蓑衣	0	0		1		17004	
+Gear	17005	0	地区待核实	长须头面	0	0		1		17005	
+Gear	17006	0	地区待核实	白脸子	0	0		1		17006	
+Gear	17007	0	地区待核实	闭眼禅	0	0		1		17007	
+Gear	17008	5	火焰山	阴阳法衣	50	0		1	火焰山土地，按任务阶段核对奖励	17008	
+Gear	17009	4	盘丝岭	下毒手	40	0		1	碎玉池首战黑手道人，先打断四只背臂再击败，再战无法补拿	17009	
+Gear	17010	1	隐·旧观音禅院	南海念珠	11	0		1	南海念珠，隐·旧观音禅院·棺椁	17010	
+Gear	17011	0	地区待核实	金刚护臂	0	0		1		17011	
+Gourd	18001	0	地区待核实	老葫芦	0	0		1	黑风山前期角色配置中已装备，当前存档请核对行头和背包	18001	
+Gourd	18002	0	地区待核实	药葫芦	0	0		1	由老葫芦升级，消耗落伽香藤1份	18002	
+Gourd	18003	0	地区待核实	仙药葫芦	0	0		1	由药葫芦升级，消耗落伽香藤1份	18003	
+Gourd	18004	0	地区待核实	药王葫芦	0	0		1	由仙药葫芦升级，消耗落伽香藤2份	18004	
+Gourd	18005	0	地区待核实	药师葫芦	0	0		1	由药王葫芦升级，消耗落伽香藤2份	18005	
+Gourd	18006	0	地区待核实	药师佛葫芦	0	0		1	由药师葫芦升级，消耗落伽香藤3份	18006	
+Gourd	18007	4	盘丝岭	湘妃葫芦	40	0		1	湘妃葫芦，盘丝岭·宝箱	18007	
+Gourd	18008	0	地区待核实	玉观音葫芦	0	0		1	由宝莲玉葫芦升级，消耗落伽香藤3份	18008	
+Gourd	18009	3	小西天	争先红葫芦	30	0		1	马天霸，按任务阶段核对奖励	18009	
+Gourd	18010	0	地区待核实	上清宝葫芦	0	0		1		18010	
+Gourd	18011	0	地区待核实	青田葫芦	0	0		1	商店货品，是否上架和剩余数量以游戏内商店为准	18011	
+Gourd	18012	2	黄风岭	五鬼葫芦	20	0		1	五鬼葫芦，黄风岭·棺椁	18012	
+Gourd	18013	0	地区待核实	彩玉葫芦	0	0		1		18013	
+Gourd	18014	0	地区待核实	妙仙葫芦	0	0		1	商店货品，另需佛手·左1份、佛手·右1份，是否上架和剩余数量以游戏内商店为准	18014	
+Gourd	18015	0	地区待核实	乾坤彩葫芦	0	0		1	商店货品，是否上架和剩余数量以游戏内商店为准	18015	
+Gourd	18016	0	地区待核实	宝莲玉葫芦	0	0		1	商店货品，是否上架和剩余数量以游戏内商店为准	18016	
+Gourd	18017	3	小西天	燃葫芦	30	0		1	燃葫芦，小西天·棺椁	18017	
+Vessel	19001	1	隐·旧观音禅院	辟火罩	11	0		1	金池长老，按任务阶段核对奖励	19001	
+Vessel	19002	2	隐·斯哈里国	定风珠	25	0		1	蝜蝂，按任务阶段核对奖励	19002	
+Vessel	19004	0	地区待核实	绣花针	0	0		1		19004	
+Vessel	19005	0	地区待核实	芭蕉扇	0	0		1		19005	

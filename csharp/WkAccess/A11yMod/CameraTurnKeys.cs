@@ -337,7 +337,6 @@ internal static class CameraTurnKeys
         _afterDueMs = 0;
         _blockedPageMs.Clear();
         _autoUnblocked.Clear();
-        AutoPath.ResetRuntime();   // 自动转视角（2026-10-24）：热重载/重进游戏不复用上一次的"接管/退出"状态
         // 2026-10-12 §4.1：不再起线程——登记到"游戏每帧泵"上，按 30ms 节流（原来是 30ms 空转线程）。
         // 没按键时这一拍只做一次布尔判断（与旧版"醒来发现没事干就睡回去"等价，但不占线程）。
         int session = unchecked(++_session);
@@ -356,13 +355,23 @@ internal static class CameraTurnKeys
         global::WkAccess.BM.Features.Control.ControlLockAttemptToken.Shared.Cancel();
         GameFrameTick.Unregister(_tickEntry);   // 2026-10-12 §4.1：从每帧泵上摘掉
         _tickEntry = null;
+        ClearPendingInput();
+    }
+
+    internal static void BeginLoading()
+    {
+        global::WkAccess.BM.Features.Control.ControlLockAttemptToken.Shared.Cancel();
+        ClearPendingInput();
+    }
+
+    static void ClearPendingInput()
+    {
         _burst = false;   // 镜头输入是每拍现加的，停轮询即可，不需要"补松开"
         _recenter = false;
         _seekTarget = null;
         _seekDone = null;
         _afterAction = null;
         _afterDueMs = 0;
-        AutoPath.ResetRuntime();   // 同上：卸载时把自动转视角的运行时状态一起清掉
     }
 
     /// <summary>把镜头转向 <paramref name="target"/>（一次性），转到位/超时/被闸拦下之后
@@ -382,6 +391,7 @@ internal static class CameraTurnKeys
     /// <para>调用点在游戏线程（热键回调本来就在游戏线程上跑），所以这里直接写字段，不加锁。</para></summary>
     public static void SeekTo(AActor target, Action<bool> onDone)
     {
+        if (BindingInput.Loading) return;
         EndBurst();                       // 手还按着方向键就先把那一轮结账，免得账目混在一起
         _seekTarget = target;
         _seekDone = onDone;
@@ -395,6 +405,7 @@ internal static class CameraTurnKeys
     /// 视口投影跟上我们刚写的控制器朝向。泵在 <c>_afterAction != null</c> 期间照常按 30ms 走。</summary>
     public static void RunAfter(int ms, Action action)
     {
+        if (BindingInput.Loading) return;
         _afterAction = action;
         _afterDueMs = Clock.ElapsedMilliseconds + Math.Max(0, ms);
     }
@@ -430,6 +441,7 @@ internal static class CameraTurnKeys
     /// <para>跑在游戏线程（热键回调本来就在游戏线程上），所以这里直接写字段，不加锁。</para></summary>
     public static void RequestRecenter()
     {
+        if (BindingInput.Loading) return;
         try
         {
             // 自动转向（锁怪补救）正在进行：让它转完，别两个动作抢镜头
@@ -472,7 +484,7 @@ internal static class CameraTurnKeys
             }
 
             // 确认能开始回中后再交还镜头。拒绝的请求不应改变自动转向。
-            AutoPath.NotePlayerTurnedCamera("按了视角回中");
+            global::WkAccess.Integration.Journey.TakeOver();
             EndBurst();                       // 手还按着方向键就先把那一轮结账
             _noRecenterWarned = false;
 
@@ -622,6 +634,19 @@ internal static class CameraTurnKeys
         var pawn = WkUtils.GetControlledPawn();
         if (pawn == null) { FinishSeek(false, "拿不到玩家角色", callDone: false); return; }
 
+        pc.GetInputMouseDelta(out float mouseX, out float mouseY);
+        pc.GetInputAnalogStickState(EControllerAnalogStick.CAS_RightStick, out float stickX, out float stickY);
+        if (mouseX != 0 || mouseY != 0 || stickX * stickX + stickY * stickY > .04f)
+        {
+            FinishSeek(false, "玩家接管镜头", callDone: false);
+            return;
+        }
+        if (target.Hidden || target.IsActorBeingDestroyed() || !ReferenceEquals(target.World, pawn.World))
+        {
+            FinishSeek(false, "目标已经失效", callDone: false);
+            return;
+        }
+
         var me = pawn.GetActorLocation();
         var aim = target.GetActorLocation();
         double dx = aim.X - me.X, dy = aim.Y - me.Y, dz = aim.Z + AimHeightCm - me.Z;
@@ -695,7 +720,7 @@ internal static class CameraTurnKeys
     /// <para>热重载：旧程序集的那张表已被 <c>GameFrameTick</c> 的实例令牌挡住，不会双份转镜头。</para></summary>
     static void TickFromHook()
     {
-        if (!_running) return;
+        if (!_running || BindingInput.Loading) return;
         try
         {
             // 继续沿用已有 30ms 游戏帧泵；只复核“已经开始了的”持续归属，空闲零开销，不新起轮询。
@@ -704,9 +729,7 @@ internal static class CameraTurnKeys
             // 过闸要拷一份可见页面快照（GameState.VisiblePages 内部 ToArray + 锁），
             // 空转会把游戏线程的页面锁白抢 33 次/秒（同 MouseHoldKeys 的省法）。
             // 2026-10-24：自动转视角接管期间也要每拍跑（信标不动、没人按键时它才是主角）。
-            // <see cref="AutoPath.Armed"/> 只读几个 bool，没导航时一眼就过，不会白拷页面清单。
-            if (AnyArrowDown() || BindingHold.AnyActive || _burst || _seekTarget != null || _recenter || _afterAction != null
-                || AutoPath.Armed)
+            if (AnyArrowDown() || BindingHold.AnyActive || _burst || _seekTarget != null || _recenter || _afterAction != null)
             {
                 // 一次性延时动作（<see cref="RunAfter"/>）：到点在这里跑一次，跑完立刻清空。
                 // 放在 Tick 之前：回调里可能要接着 RunAfter（第二次原生锁失败就不再排），
@@ -758,13 +781,6 @@ internal static class CameraTurnKeys
                 down = BindingHold.IsHeld(CameraDownId);
             }
             bool manual = left || right || up || down;
-            if (!manual && AutoPath.Armed && Allowed(out _, CameraUser.AutoPath))
-            {
-                var apPc = WkUtils.GetPlayerController() as APlayerController;
-                var apPawn = WkUtils.GetControlledPawn();
-                if (apPc != null && apPawn != null && AutoPath.Step(apPc, apPawn)) return;
-            }
-
             if (!manual) { EndBurst(); return; }   // 松手：结账
 
             if (!Allowed(out string why))
@@ -793,7 +809,7 @@ internal static class CameraTurnKeys
             }
             _noControllerWarned = false;
             // 门禁和设备均有效才算手动接管。战斗暂停期间也要记住这次选择。
-            AutoPath.NotePlayerTurnedCamera("按了方向键");
+            global::WkAccess.Integration.Journey.TakeOver();
 
             long nowMs = Clock.ElapsedMilliseconds;
             if (!_burst)
@@ -842,6 +858,7 @@ internal static class CameraTurnKeys
     {
         if (!_burst) return;
         _burst = false;
+        if (BindingInput.Loading) return;
         try
         {
             var pc = WkUtils.GetPlayerController() as APlayerController;
@@ -899,7 +916,6 @@ internal static class CameraTurnKeys
         /// <summary>分号键视角回中（开关「界面显示」→「视角回中」）。</summary>
         Recenter,
         /// <summary>自动转视角跟信标（开关「导航辅助」→「自动转视角」）。</summary>
-        AutoPath,
     }
 
     /// <summary>此刻能不能转（闸表见类注释，顺序与那里一一对应）。
@@ -912,7 +928,6 @@ internal static class CameraTurnKeys
         bool on = user switch
         {
             CameraUser.Recenter => RecenterEnabled,
-            CameraUser.AutoPath => AutoPath.Enabled,
             _ => Enabled,
         };
         if (!on)
@@ -920,12 +935,11 @@ internal static class CameraTurnKeys
             why = user switch
             {
                 CameraUser.Recenter => "视角回中开关关着",
-                CameraUser.AutoPath => "自动转视角开关关着",
                 _ => "开关关着",
             };
             return false;
         }
-        if (!GameState.IsInGame) { why = "非游戏内（主菜单/加载）"; return false; }
+        if (BindingInput.Loading || !GameState.IsInGame) { why = "非游戏内（主菜单/加载）"; return false; }
 
         // 游戏自己的"输入态"判据（同 KeyFocusReclaim.IsUiInputMode 抄的那一句 GSUIPage.cs:199）：
         // GameOnly = 游戏在吃输入；UIOnly / UIAndGame = 界面在吃输入（菜单/背包/走焦点）。

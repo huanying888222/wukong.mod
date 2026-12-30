@@ -10,7 +10,7 @@ namespace WkAccess.BM.Navigation;/// <summary>
 /// 用途：给 ECS 枚举的怪物/土地庙 actor 匹配名字（运行时游戏表 B2D 为空，无法直接取名）。
 /// 简易 JSON 解析器（net472 无 System.Text.Json，数据格式固定，手写递归下降）。
 /// </summary>
-public static class AreasData
+public static partial class AreasData
 {
     public class Point
     {
@@ -459,118 +459,5 @@ public static class AreasData
         if (v is double d) return (long)d;
         if (v is int i) return i;
         return 0;
-    }
-
-    /// <summary>递归下降 JSON 解析器（对象→Dictionary, 数组→List, 字符串/数字/布尔）。StoryData 复用。</summary>
-    internal class JsonParser
-    {
-        readonly string _s;
-        int _i;
-
-        public JsonParser(string s) { _s = s; }
-
-        public List<object> ParseArray()
-        {
-            SkipWs();
-            Expect('[');
-            var list = new List<object>();
-            SkipWs();
-            if (Peek() == ']') { _i++; return list; }
-            while (true)
-            {
-                list.Add(ParseValue());
-                SkipWs();
-                char c = Next();
-                if (c == ']') break;
-                if (c != ',') throw new Exception($"JSON 数组预期逗号, 位置 {_i}");
-            }
-            return list;
-        }
-
-        object ParseValue()
-        {
-            SkipWs();
-            char c = Peek();
-            if (c == '{') return ParseObject();
-            if (c == '[') return ParseArray();
-            if (c == '"') return ParseString();
-            if (c == 't' || c == 'f') return ParseBool();
-            return ParseNumber();
-        }
-
-        bool ParseBool()
-        {
-            if (_s.IndexOf("true", _i, StringComparison.Ordinal) == _i) { _i += 4; return true; }
-            if (_s.IndexOf("false", _i, StringComparison.Ordinal) == _i) { _i += 5; return false; }
-            throw new Exception($"JSON 预期布尔值, 位置 {_i}");
-        }
-
-        Dictionary<string, object> ParseObject()
-        {
-            Expect('{');
-            var obj = new Dictionary<string, object>();
-            SkipWs();
-            if (Peek() == '}') { _i++; return obj; }
-            while (true)
-            {
-                SkipWs();
-                var key = ParseString();
-                SkipWs();
-                Expect(':');
-                obj[key] = ParseValue();
-                SkipWs();
-                char c = Next();
-                if (c == '}') break;
-                if (c != ',') throw new Exception($"JSON 对象预期逗号, 位置 {_i}");
-            }
-            return obj;
-        }
-
-        string ParseString()
-        {
-            Expect('"');
-            var sb = new System.Text.StringBuilder();
-            while (true)
-            {
-                char c = Next();
-                if (c == '"') break;
-                if (c == '\\')
-                {
-                    char e = Next();
-                    sb.Append(e switch
-                    {
-                        'n' => '\n',
-                        't' => '\t',
-                        'r' => '\r',
-                        'u' => ParseUnicode(),
-                        _ => e,
-                    });
-                    continue;
-                }
-                sb.Append(c);
-            }
-            return sb.ToString();
-        }
-
-        char ParseUnicode()
-        {
-            int code = Convert.ToInt32(_s.Substring(_i, 4), 16);
-            _i += 4;
-            return (char)code;
-        }
-
-        object ParseNumber()
-        {
-            int start = _i;
-            while (_i < _s.Length && "-+.0123456789eE".IndexOf(_s[_i]) >= 0) _i++;
-            var t = _s.Substring(start, _i - start);
-            if (t.Contains(".") || t.Contains("e") || t.Contains("E")) return double.Parse(t, System.Globalization.CultureInfo.InvariantCulture);
-            return long.Parse(t);
-        }
-
-        void SkipWs() { while (_i < _s.Length && char.IsWhiteSpace(_s[_i])) _i++; }
-        char Peek() { if (_i >= _s.Length) throw new Exception("JSON 意外结束"); return _s[_i]; }
-        char Next() { char c = Peek(); _i++; return c; }
-        void Expect(char c) { if (Next() != c) throw new Exception($"JSON 预期 '{c}', 位置 {_i}"); }
     }
 }

@@ -55,9 +55,17 @@ public static class UIFocusBuffer
         _initialized = false;
     }
 
+    internal static void ResetSpeech()
+    {
+        _lastGsid = _lastSpeakGsid = -1;
+        _lastTime = _lastSpeakTime = default;
+        _lastSpeakText = null;
+        TalentEntryDedup.Reset();
+    }
+
     static void Enqueue(int gsid, string className, string? text)
     {
-        if (_dead) return;
+        if (_dead || BM.SceneMonitor.LoadingLocked) return;
 
         // 0) 背包分类切换检测：必须始终执行（RB 切页签时更新 CurrentTab；
         //    若被静默守卫吞掉，属性菜单的自动关闭判定会失效——2026-08-10 修复）

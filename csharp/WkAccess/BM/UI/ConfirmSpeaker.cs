@@ -1057,7 +1057,23 @@ public static class ConfirmSpeaker
         if (!string.IsNullOrEmpty(title)) body.Add(title!);
         if (!string.IsNullOrEmpty(info) && !string.Equals(info, title, StringComparison.Ordinal)) body.Add(info!);
         var item = PropText(ds, "ItemName");   // 购买确认（同一页面的另一种用法）
-        if (!string.IsNullOrEmpty(item)) body.Add(item!);
+        if (!string.IsNullOrEmpty(item) && ds is DSConfirm data &&
+            page.PageID is (int)EnPageID.Confirm or (int)EnPageID.ConfirmThree)
+        {
+            // A reused dialog can still show a previous quote. Only add a matching, visible price.
+            var shownItem = A11yMod.NativeUI.StartupWidgets.Text(page.FindChildWidget("TxtItemName"));
+            var price = A11yMod.NativeUI.StartupWidgets.Text(page.FindChildWidget("TxtTotalPrice"));
+            if (shownItem == item && ReferenceEquals(page, GSG.UIMgr?.GetStackTopUIPage()))
+            {
+                if (!body.Exists(line => line.Contains(shownItem))) body.Add(shownItem);
+                if (int.TryParse(price, out var total) && total > 0 && total == data.TotalPrice.Value)
+                {
+                    var quote = string.Format(Integration.Catalog.Labels["service.total"], total);
+                    if (!body.Exists(line => line.Contains(quote))) body.Add(quote);
+                }
+            }
+        }
+        else if (!string.IsNullOrEmpty(item)) body.Add(item!);
 
         var opts = new List<string>();
         var confirm = ButtonText(ds, "Confirm");

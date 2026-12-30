@@ -51,6 +51,7 @@ public static class BagTabAnnouncer
     {
         try
         {
+            if (SceneMonitor.LoadingLocked) return;
             var ds = GSG.DStoreSvc?.GetDSRoleMain();
             if (ds == null) return;
             if (ReferenceEquals(ds, _ds)) return;
@@ -72,6 +73,10 @@ public static class BagTabAnnouncer
     {
         try { if (_ds != null && _hWorkingTab != null) _ds.WorkingTab.OnValueChanged -= _hWorkingTab; } catch { }
         _ds = null;
+        _lastWorkingTab = -1;
+        _currentTab = ERoleUIType.None;
+        _eatNextFocus = _bagWasOpen = false;
+        BagItemTracker.Clear();
     }
 
     /// <summary>页面开/关通知（SceneMonitor.OnEvtUIActived 调用，<b>必须放在
@@ -131,7 +136,7 @@ public static class BagTabAnnouncer
         try
         {
             // 不在背包界面（例如在主菜单层切页签）：不播、不动基线
-            if (!IsAnyBagPageOpen()) return;
+            if (SceneMonitor.LoadingLocked || !IsAnyBagPageOpen()) return;
             if (tab <= 0) return;                              // ERoleUIType.None
 
             // 变化检测（基线 -1 保证每次进入必报一次）
@@ -158,7 +163,7 @@ public static class BagTabAnnouncer
 
             // 播报（名字来自游戏 FText）
             var name = ResolveTabName(tab);
-            if (string.IsNullOrEmpty(name)) name = $"分类{tab}";
+            if (name is not { Length: > 0 }) name = $"分类{tab}";
             A11yLog.Info($"[BagTabAnnouncer] 进入背包分类: {name} (tab={tab})");
             OnTabEnter?.Invoke(name);
 
@@ -306,6 +311,6 @@ public static class BagTabAnnouncer
             ERoleUIType.GenQi       => EUIWordID.ROLE_MAIN_TAB_GENQI,   // 1138（2026-08-29 纳入）
             _ => (EUIWordID)0,
         };
-        try { return GSB1UIUtil.GetUIWordDescFText(wordId).ToString(); } catch { return null; }
+        try { return OwnedGameText.UiWord(wordId); } catch { return null; }
     }
 }

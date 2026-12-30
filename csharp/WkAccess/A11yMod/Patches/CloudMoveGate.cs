@@ -224,6 +224,7 @@ static class CloudMoveGate
     /// <summary>招云动作前置：只放行"连按三下的第三下"，其余一律拦掉（键还给 mod）。</summary>
     static bool Prefix(ref bool __result)
     {
+        if (BindingInput.Loading) return true;
         try
         {
             // 学生 4 已判好的改绑新键候选：只经真实注册处理器送来一次，放行给原游戏模板。

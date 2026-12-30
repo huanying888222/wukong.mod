@@ -12,7 +12,7 @@ namespace WkAccess.A11yMod;
 ///
 /// <para><b>互斥</b>：必须能在战斗主界面呼出（沿用 <see cref="MenuGate.CanOpenInBattle"/>）；
 /// F3 设置菜单、F2 剧情菜单/传送确认、披挂属性菜单、原生确认弹窗处理中、改键态均不让开门。
-/// 不改写、不代关这些界面；改键态返回 false，把这一下留给 <see cref="KeyCapture"/>。</para>
+/// 录入按键时由游戏设置中的改键页处理。</para>
 ///
 /// <para><b>消费语义</b>：返回 true 表示这一下已归复查快捷动作（不一定真开了门，例如页面不允许）；
 /// 除改键态外不把已匹配的键透传为世界动作。真正的输入绑定、冲突判断、匹配与设备分发由第 5 组
@@ -28,7 +28,6 @@ internal static class ReviewShortcutAction
         try
         {
             if (ReviewMode.IsOpen) return true;       // 已打开：幂等吞下，绝不 Toggle 成关闭
-            if (KeyCapture.IsActive) return false;    // 录入下一个键：归改键，不能开门
             if (!CanOpen(out string why))
             {
                 A11yLog.Info($"[ReviewShortcut] 快捷入口不打开复查：{why}（{Device(gamepad)}）");

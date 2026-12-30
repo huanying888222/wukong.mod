@@ -20,6 +20,8 @@ internal sealed class ScanLockIdentity
     internal readonly ScanLockOrigin Origin;
     internal readonly string Name;
     internal readonly AActor? Actor;
+    internal readonly string ActorGuid;
+    internal readonly int EnemyResource;
     internal readonly bool HasInteractData;
     internal readonly bool HasInteractiveUnitId;
     internal readonly int InteractiveUnitId;
@@ -36,6 +38,17 @@ internal sealed class ScanLockIdentity
         Origin = origin;
         Name = name ?? "";
         Actor = actor;
+        ActorGuid = "";
+        if (actor is { IsDestroyed: false })
+        {
+            try
+            {
+                ActorGuid = BGU_DataUtil.GetActorGuid(actor) ?? "";
+                if (origin == ScanLockOrigin.Enemy && actor is BGUCharacterCS enemy)
+                    EnemyResource = enemy.GetResID();
+            }
+            catch (Exception ex) { A11yLog.Warning($"[扫描] 身份读取失败: {ex.Message}"); }
+        }
         HasInteractData = hasInteractData;
         HasInteractiveUnitId = hasInteractiveUnitId;
         InteractiveUnitId = interactiveUnitId;
@@ -44,6 +57,16 @@ internal sealed class ScanLockIdentity
         MapName = mapName ?? "";
         LevelId = levelId;
         MapId = mapId;
+    }
+
+    // Different arenas share the HFM prefix. Only an exact native level can
+    // identify the current map. Never substitute a nearby chapter index.
+    internal static int ResolveMap(string path, int level)
+    {
+        if (level <= 0 || string.IsNullOrEmpty(path)) return -1;
+        var name = path.Substring(path.LastIndexOf('/') + 1);
+        return string.Equals(BGUFuncLibMap.GetLevelPathById(level), name,
+            StringComparison.OrdinalIgnoreCase) ? level : -1;
     }
 
     /// <summary>装锁时取本地事实。读取失败保存为缺失，不回查、不猜来源，也不拿之后的事件补写。</summary>
@@ -63,7 +86,7 @@ internal sealed class ScanLockIdentity
         AActor? pawn = null;
         try { map = GameState.CurrentMapName ?? ""; } catch { }
         try { level = GameState.CurrentLevelId; } catch { }
-        try { mapId = AreasData.MapIdFromMapName(map); } catch { }
+        try { mapId = ResolveMap(map,level); } catch { }
         try { world = WkUtils.GetWorld(); } catch { }
         try { pawn = WkUtils.GetControlledPawn(); } catch { }
         // 来源取决于装锁入口。扫描到的登记坐标也要直传，概览和剧情站点不调用 Capture。
@@ -100,28 +123,4 @@ internal sealed class ScanLockIdentity
             return false;
         }
     }
-
-    /// <summary>
-    /// 只有地图 + 交互编号 + 当次主动扫描来源三项同时成立才是两个背部例外。
-    /// 名称、坐标、Boss 资源编号、偏移、整图或物件类都不参与。
-    /// </summary>
-    internal bool IsVerifiedBackException(out string label)
-    {
-        label = "";
-        if (!HasInteractiveUnitId) return false;
-        if (MapId == 25 && Origin == ScanLockOrigin.Interact && InteractiveUnitId == 2888)
-        {
-            label = "独角仙取珠点（地图25/交互物2888）";
-            return true;
-        }
-        if (MapId == 98 && (Origin == ScanLockOrigin.Enemy || Origin == ScanLockOrigin.Interact)
-            && InteractiveUnitId == 9809)
-        {
-            label = "蟋蟀击杀点（地图98/怪物或交互物9809）";
-            return true;
-        }
-        return false;
-    }
-
-    internal static bool IsKnownBackMapId(int mapId) => mapId == 25 || mapId == 98;
 }

@@ -48,19 +48,13 @@ internal static class PlayerStanceFacts
         if (_started) return;
         _started = true;
         _warned = false;
-        try
-        {
-            SubscribePawnChange();
-            BindCurrentPawn();
-            A11yLog.Info("[棍式] 事实观察已启动：只读成功事件与当前棍式，初始值只建基线");
-        }
-        catch (Exception ex) { WarnOnce("startup", ex); }
+        OnSceneReady();
     }
 
     /// <summary>场景 / 角色可能已换：只做一次现读和必要重订，不建计时器。</summary>
     internal static void OnSceneReady()
     {
-        if (!_started) return;
+        if (!_started || !SceneMonitor.WorldReady) return;
         try
         {
             SubscribePawnChange();
@@ -193,7 +187,7 @@ internal static class PlayerStanceFacts
 
     static void OnControlledPawnChanged(APawn pawn)
     {
-        if (!_started) return;
+        if (!_started || !SceneMonitor.WorldReady) return;
         try
         {
             // 角色切换通知可能乱序。仅用当前操控对象对账，迟到的旧对象不能拆掉新订阅。
@@ -204,7 +198,7 @@ internal static class PlayerStanceFacts
 
     static void OnSuccess(int token)
     {
-        if (!_started || token != _generation) return;
+        if (!_started || token != _generation || !SceneMonitor.WorldReady) return;
         var pawn = _pawn;
         if (pawn == null || pawn.IsDestroyed) return;
         try

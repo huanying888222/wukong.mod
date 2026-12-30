@@ -1,5 +1,6 @@
 using System.Threading;
 using WkAccess.A11y;
+using WkAccess.BM;
 
 namespace WkAccess.A11yMod;
 
@@ -111,6 +112,28 @@ public static class GameFrameTick
         lock (_lock) _entries.Remove(e);
     }
 
+    internal static void CancelTransient()
+    {
+        lock (_lock) _entries.RemoveAll(e => e.Quiet);
+    }
+
+    public static Entry Once(string name, int delayMs, Action callback)
+    {
+        var entry = new Entry
+        {
+            Name = name,
+            Quiet = true,
+            NextDueMs = (long)Environment.TickCount + Math.Max(1, delayMs)
+        };
+        entry.Callback = () =>
+        {
+            Unregister(entry);
+            callback();
+        };
+        lock (_lock) if (!SceneMonitor.LoadingLocked) _entries.Add(entry);
+        return entry;
+    }
+
     /// <summary>登记一个"只活 <paramref name="totalMs"/> 毫秒的窗口"（扫描叮声那类
     /// 900 毫秒内每 50ms 跟一次方位的活）：到点自己摘表，调用方不用管登记项。
     /// 想自己提前收工的（"订上了就收工"那种）用 <see cref="Register"/> 自己记登记项。</summary>
@@ -130,7 +153,7 @@ public static class GameFrameTick
                 callback();
             },
         };
-        lock (_lock) _entries.Add(e);
+        lock (_lock) if (!SceneMonitor.LoadingLocked) _entries.Add(e);
     }
 
     /// <summary>热重载/卸载复位：清表、作废旧实例令牌、停兜底泵。</summary>
@@ -165,6 +188,20 @@ public static class GameFrameTick
         int fires = Interlocked.Increment(ref _hookFires);
         if (fires == 1)
             A11yLog.Info("[每帧钩子] ✅ 游戏每帧泵已生效（这是第 1 帧；下面各项第一次跑到时还会各留一行）");
+        DispatchFrame(session);
+    }
+
+    static void DispatchFrame(DriverSession session)
+    {
+        if (SceneMonitor.ShuttingDown || !ReferenceEquals(Volatile.Read(ref _session), session) ||
+            !FThreading.IsInGameThread()) return;
+        bool wasLoading = SceneMonitor.LoadingLocked;
+        SceneMonitor.Maintain();
+        if (wasLoading || SceneMonitor.LoadingLocked)
+        {
+            SceneMonitor.TryReleaseLoading();
+            return;
+        }
         TickDue(session);
     }
 
@@ -191,6 +228,7 @@ public static class GameFrameTick
     /// 也绝不允许把异常抛回游戏的 tick 里。</summary>
     static void TickDue(DriverSession session)
     {
+        if (SceneMonitor.LoadingLocked) return;
         if (!IsOwner()) return;   // 热重载：旧程序集的表（含它的兜底泵）退场
         if (!ReferenceEquals(Volatile.Read(ref _session), session)) return;
         int n;
@@ -220,6 +258,7 @@ public static class GameFrameTick
             {
                 // 抢到执行标记后再次核对代数，防止停止/交接恰好发生在两项之间。
                 if (!ReferenceEquals(Volatile.Read(ref _session), session)) return;
+                if (SceneMonitor.LoadingLocked) return;
                 Volatile.Write(ref e.NextDueMs, now + e.IntervalMs);
                 e.Callback();
                 if (!e.FiredLogged && !e.Quiet)
@@ -249,7 +288,7 @@ public static class GameFrameTick
         bool hookMounted;
         lock (_driverLock)
         {
-            if (_session != null) return;   // 已启动/已接管，重复调用幂等
+            if (SceneMonitor.ShuttingDown || _session != null) return;
             hookMounted = HookMounted;
             session = new DriverSession(++_generation,
                 hookMounted ? DriverState.WaitingForFrame : DriverState.Pump);
@@ -324,9 +363,20 @@ public static class GameFrameTick
 
     static void PumpLoop(DriverSession session)
     {
-        while (IsOwner() && ReferenceEquals(Volatile.Read(ref _session), session))
+        while (!SceneMonitor.ShuttingDown && IsOwner() && ReferenceEquals(Volatile.Read(ref _session), session))
         {
-            try { TickDue(session); } catch { }
+            try
+            {
+                FThreading.RunOnGameThread(() =>
+                {
+                    if (IsOwner()) DispatchFrame(session);
+                });
+            }
+            catch (Exception ex)
+            {
+                if (!SceneMonitor.ShuttingDown) A11yLog.Warning("[每帧钩子] 备用调度失败 " + ex.Message);
+                return;
+            }
             if (!IsOwner() || !ReferenceEquals(Volatile.Read(ref _session), session)) return;
             Thread.Sleep(FallbackPumpMs);
         }

@@ -18,7 +18,7 @@ namespace WkAccess.A11yMod;
 /// 不在本类保存角色、槽位、库存或“上次用了什么”。</para>
 ///
 /// <para><b>默认键与分发不在这里。</b>四个稳定动作 ID 由 <see cref="TryUse"/> 接收；
-/// 统一动作目录、录入、冲突、配置和输入分发由学生5的绑定核心负责。模块默认不占用任何键。
+/// 统一动作目录、录入、冲突、配置和输入分发由绑定核心负责。默认由 Shift 与数字 1 至 4 使用四个槽。
 /// 玩家另绑的键若同时是游戏原生的用物/法术键，绑定适配层可通过
 /// <see cref="SetPressedBindingProbe"/> 提供“此刻该动作按下的物理键”，本类只在按键仍按下时
 /// 屏蔽同键的原生键盘动作；没有探针或不在模组世界按键上下文时不改变任何原生输入。</para>
@@ -26,18 +26,9 @@ namespace WkAccess.A11yMod;
 /// <para><b>零常驻任务。</b>不订阅事件、不登记每帧回调、不起线程、不建计时器。唯一延长到
 /// 同步注入返回的状态是本次请求令牌；Started/Triggered/Completed 由 finally 收尾。</para>
 /// </summary>
-internal static class QuickSlotAction
+internal static partial class QuickSlotAction
 {
     const string LogPrefix = "[快捷物品] ";
-
-    // 列表顺序是玩家看到的左、上、右、下；最后一项才是游戏原生槽索引。
-    internal static readonly (string Id, string Direction, int Position)[] Slots =
-    {
-        ("kb.item.left",  "左", 3),
-        ("kb.item.up",    "上", 0),
-        ("kb.item.right", "右", 1),
-        ("kb.item.down",  "下", 2),
-    };
 
     /// <summary>
     /// 一次同步注入的专用凭据。只约束这一轮 Started/Triggered/Completed 中第一次进入指定槽
@@ -89,7 +80,7 @@ internal static class QuickSlotAction
         _round = new object();
         BlockedNative.Clear();
         _mounted = true;
-        A11yLog.Info(LogPrefix + "动作模块已挂载：左=槽3、上=槽0、右=槽1、下=槽2；默认不分配按键，不新增轮询。");
+        A11yLog.Info(LogPrefix + "动作模块已挂载：左=槽3、上=槽0、右=槽1、下=槽2；默认 Shift+1 至 4，不新增轮询。");
     }
 
     /// <summary>
@@ -111,35 +102,6 @@ internal static class QuickSlotAction
     {
         _pressedBindingProbe = probe;
         _probeFailureLogged = false;
-    }
-
-    /// <summary>
-    /// 统一动作接口（交接约定）：四个 ID 分别返回“本次输入已由本动作处理”。
-    /// 未知 ID 或模块未挂载返回 false，不抢输入；模块在岗时，合法 ID 即使因界面闸、空槽、
-    /// 库存为零、读取失败、冷却或游戏拒绝而未使用物品，也返回 true，绝不透传给另一个动作。
-    /// true 只表示输入已消费，不表示原生使用成功。
-    /// </summary>
-    internal static bool TryUse(string actionId)
-    {
-        int position = -1;
-        for (int i = 0; i < Slots.Length; i++)
-        {
-            if (string.Equals(actionId, Slots[i].Id, StringComparison.Ordinal))
-            {
-                position = Slots[i].Position;
-                break;
-            }
-        }
-        if (position < 0 || !_mounted) return false;
-        try
-        {
-            Use(position);
-        }
-        catch (Exception ex)
-        {
-            A11yLog.Warning(LogPrefix + "快捷动作异常，已隔离，不影响后续输入：" + ex.GetType().Name);
-        }
-        return true;
     }
 
     static void Use(int position)
@@ -168,37 +130,9 @@ internal static class QuickSlotAction
             A11yLog.Info(LogPrefix + "槽位读取失败，保持静默；不当作空槽或库存为零。");
             return;
         }
-        if (itemId.Value == 0)
-        {
-            A11yLog.Info(LogPrefix + "槽" + position + "为空。");
-            A11yTolk.Speak("无物品", interrupt: true);
-            return;
-        }
+        if (itemId.Value <= 0 ||
+            !QuickItemResultReader.TryReadRemaining(itemId.Value, out int remaining) || remaining <= 0) return;
 
-        if (!QuickItemResultReader.TryReadRemaining(itemId.Value, out int remaining))
-        {
-            A11yLog.Info(LogPrefix + "库存读取失败，保持静默；不预报扣减，不调用原生使用。");
-            return;
-        }
-        if (remaining < 0)
-        {
-            A11yLog.Info(LogPrefix + "库存读数非法，保持静默，不调用原生使用。");
-            return;
-        }
-        if (remaining == 0)
-        {
-            var zeroName = QuickItemResultReader.ResolveItemName(itemId.Value);
-            if (string.IsNullOrWhiteSpace(zeroName))
-            {
-                A11yLog.Warning(LogPrefix + "库存确为零但名称读不到，保持静默。");
-                return;
-            }
-            A11yLog.Info(LogPrefix + "槽" + position + "库存为零：" + zeroName!.Trim() + "0。");
-            A11yTolk.Speak(zeroName.Trim() + "0", interrupt: true);
-            return;
-        }
-
-        // 从取槽到发起请求只有同步读取；若期间本机玩家已被替换，不把旧读数拿去请求新角色。
         if (!ReferenceEquals(GSG.GamePlayer, player))
         {
             A11yLog.Info(LogPrefix + "读取期间本机玩家已更换，放弃旧请求。");
@@ -266,7 +200,6 @@ internal static class QuickSlotAction
         if (!GameState.IsInGame) { why = "不在游戏内"; return false; }
         if (GameState.IsTutorialMap) { why = "教学序章地图"; return false; }
         if (!GameState.IsBattleMainShowing) { why = "战斗主界面不在台上"; return false; }
-        if (KeyCapture.IsActive) { why = "正在录入按键"; return false; }
         if (MenuGate.OffBattleMain(out string off)) { why = off; return false; }
         why = "";
         return true;

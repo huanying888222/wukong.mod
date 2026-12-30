@@ -312,14 +312,14 @@ public static class PlayerAttrMenu
             if (w is UnrealEngine.UMG.UTextBlock tb)
             {
                 var s = tb.GetText()?.ToString();
-                if (!string.IsNullOrEmpty(s) && s != "Text Block") return s.Trim();
+                if (s is { Length: > 0 } && s != "Text Block") return s.Trim();
             }
             var m = w.GetType().GetMethod("GetText", Type.EmptyTypes);
             var t = m?.Invoke(w, null)?.ToString();
-            if (!string.IsNullOrEmpty(t) && t != "Text Block") return t.Trim();
+            if (t is { Length: > 0 } && t != "Text Block") return t.Trim();
             var p = w.GetType().GetProperty("Text");
             t = p?.GetValue(w)?.ToString();
-            if (!string.IsNullOrEmpty(t) && t != "Text Block") return t.Trim();
+            if (t is { Length: > 0 } && t != "Text Block") return t.Trim();
         }
         catch { }
         return null;

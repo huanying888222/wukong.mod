@@ -111,7 +111,7 @@ public static partial class XInputPoller
         if (!down)
         {
             if ((context & BindingContext.World) != 0 && outcome.HadCycle) InstalledKeyUpNativeHooks(key, outcome);
-            if (cloudFire) FThreading.RunOnGameThread(EnvironmentScanSpeaker.CancelCurrentScan);
+            if (cloudFire) BindingInput.Dispatch(EnvironmentScanSpeaker.CancelCurrentScan);
         }
     }
 }

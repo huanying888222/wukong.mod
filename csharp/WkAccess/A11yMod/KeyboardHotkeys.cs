@@ -59,6 +59,29 @@ internal static class KeyboardHotkeys
     // 2026-10-07：原先 O/U 各有一道 CombatSilent（战斗中静默）闸，按盲人玩家反馈整条删除；
     // 想恢复就照 git 历史里这一版的前一版把那两行加回来（方法名 CombatSilent）。
 
+    // E 仍交给游戏处理。附近已有交互提示、长按或交互动作时绝不向远端发请求。
+    internal static void TryRemotePickup()
+    {
+        if (!FThreading.IsInGameThread() || !WorldKeyOk("E 远程拾取") || CgSpeaker.IsInCg) return;
+        var target = EnvironmentScanner.LastSpokenKind switch
+        {
+            ScanKind.Building => EnvironmentScanner.LastSpokenBuilding,
+            ScanKind.Interact => EnvironmentScanner.LastSpokenInteract,
+            _ => null
+        };
+        if (target?.Actor is not BGUInteractiveActorBase { IsDestroyed: false, Hidden: false } actor ||
+            actor.IsActorBeingDestroyed() || WkUtils.GetControlledPawn() is not { IsDestroyed: false } pawn ||
+            !ReferenceEquals(actor.World, pawn.World) || BGUFunctionLibraryCS.BGUIsUnitInBattle(pawn) ||
+            WkUtils.GetPlayerController() is not APlayerController { IsDestroyed: false } controller ||
+            !ReferenceEquals(controller.GetControlledPawn(), pawn) ||
+            controller.PlayerState is not { IsDestroyed: false } state ||
+            BGU_DataUtil.GetUnPersistentReadOnlyData<BPC_PlayerInteractData>(state) is not { CurrentStep: null } focus ||
+            focus.IsInInteraction() || focus.BestInteractEntityRef?.Actor() is { IsDestroyed: false }) return;
+        var offset = actor.GetActorLocation() - pawn.GetActorLocation();
+        if (offset.ContainsNaN() || !(offset.Size() <= 5000f)) return;
+        global::WkAccess.Integration.Journey.Remote(actor);
+    }
+
     /// <summary>O：可交互物正向扫描（宝箱/采集物/NPC，近→远循环）。</summary>
     public static void InteractScan()
     {
@@ -171,7 +194,7 @@ internal static class KeyboardHotkeys
     /// 键盘等价键（2026-11-12 用户要求的新热键：类型二三连 X / 类型一三连 RB）。
     /// <para>只念数字：不加冒号、不念"满了/还差多少"（用户原话"只播报数值类型就行，不用加那些提示"）。
     /// 上限为 0（没精魄/没法宝/新手刚开档）时念 0%，<b>不像神力那样省略那一段</b>
-    /// （两条池子的差别见 <see cref="global::WkAccess.BM.Battle.BattleStatusReader.ReadVigorFabao"/> 的注释）。</para>
+    /// （两条池子的差别见 <see cref="global::WkAccess.BM.Battle.BattleStatusReader"/> 的注释）。</para>
     /// <para>守卫与 <see cref="SpeakStaminaEnergy"/> 完全同一套（<see cref="WorldKeyOk"/>）；
     /// 不是游戏的交互键，所以不套交互守卫。</para></summary>
     public static void SpeakVigorFabao()
@@ -181,44 +204,12 @@ internal static class KeyboardHotkeys
         BattleSpeaker.OnVigorFabaoKeyShortPress(isInteractKey: false);
     }
 
-    /// <summary>F1：念当前画面帧率（2026-11-28 用户要求：「加一个按 F1 播报当前画面帧率就可以」）。
-    /// 取数与算法全在 <see cref="FpsSpeaker"/>：游戏每帧给的 <c>DeltaTime</c> 攒满半秒算一次，
-    /// 按 F1 时拿当前这段（或上一次快照）开口。
-    /// <para>守卫只有一道：<b>游戏窗口不在前台就不念</b>（后台是游戏自己降频的不实读数，念了误导人）。
-    /// 故意<b>不</b>套 <see cref="WorldKeyOk"/>：主菜单、加载屏、背包里问"现在多少帧"都该答得上来，
-    /// 帧率也不像扫描/锁定那样需要"在游戏里"才有意义。</para></summary>
-    public static void SpeakFps()
-    {
-        Fire("F1 帧率");
-        if (!GameWindow.IsForeground()) { A11yLog.Info("[键位] F1 帧率 忽略: 游戏窗口不在前台"); return; }
-        FpsSpeaker.SpeakCurrent();
-    }
-
-    /// <summary>Ctrl+F1：实时帧率播报开/关（2026-11-29 用户要求：「长按 f1 可以开启实时帧率播报，
-    /// 每 1 秒播报一次当前帧率」→「改成 alt+f1 吧」，改为**按一下就切换**，不要长按；
-    /// 2026-12-09 键位从 `Alt+F1` 改成 `Ctrl+F1`——`Alt+F1` 是 NVIDIA 的"保存截图"全局快捷键，
-    /// 按下去系统直接交给 NVIDIA，游戏和 mod 都收不到，详见 <c>KeyBindings</c> 那一行的注释）。
-    /// <para>开启时念「实时帧率监测开启」，之后每秒念一个整数（那一秒过了多少帧）；再按一下念
-    /// 「实时帧率监测关闭」。网格、计数、范围闸全在 <see cref="FpsSpeaker"/>：**只在战斗主界面念**，
-    /// 菜单/CG 里静默但开关不停。</para>
-    /// <para>守卫：游戏窗口不在前台由 <c>KeyboardPoller</c> 统一挡掉（那一层已经判过），
-    /// 这里不重复。开关句与每秒的数字都走"绝对优先"（`interrupt` + `bypassBannerHold`），
-    /// 与 F1 那条的"问一句才答"不是一回事。</para></summary>
-    public static void ToggleRealtimeFps()
-    {
-        Fire("Ctrl+F1 实时帧率播报");
-        bool on = !FpsSpeaker.Realtime;
-        FpsSpeaker.Realtime = on;
-        A11yTolk.Speak(on ? "实时帧率监测开启" : "实时帧率监测关闭",
-                       interrupt: true, bypassBannerHold: true);
-    }
-
     /// <summary>F4：性能录制开 / 关（2026-11-29 用户需求：「按下某个按钮后就开始不断收集 MOD 在游戏里的帧率
     /// 和 CPU/GPU 的占用和温度，等我再次按下这个键就停止，然后生成一个文件拿给你评估」）。
     /// <para>开：念「性能录制开始」，之后每秒往 <c>WkAccess.perf-&lt;时间戳&gt;.csv</c> 落一行；
     /// 关：落盘 + 念一句汇总（录了几秒、平均、最低）。一秒一行怎么算、硬件从哪读、
     /// 为什么不是轮询，全在 <see cref="PerfRecorder"/> 的类注释里。</para>
-    /// <para>与 F1 / Ctrl+F1 不抢键（那两条在 F1 上，这条是**裸 F4**）；
+    /// <para>
     /// F4 上原来挂着"主线串链"菜单，同日挪到 <c>Ctrl+F4</c> / <c>Ctrl+Shift+F4</c>
     /// （都是调试版才有的键，稳定包一个都没有）。**这个物理键上的四组修饰键**现在是：
     /// 裸 <c>F4</c> 开/关录制、<c>Shift+F4</c> 清理录制文件（2026-12-05 加）、<c>Ctrl+F4</c> 串链菜单、
@@ -293,7 +284,8 @@ internal static class KeyboardHotkeys
                 NavMenu.ToggleScannedInteract();
                 return;
             default:
-                A11yLog.Info($"[键位] {k} 锁定: 这次会话还没扫过任何目标");
+                if (CombatFeedbackSession.TryLockNearest()) return;
+                A11yLog.Info($"[键位] {k} 锁定: 没有可用目标");
                 A11yTolk.Speak(BindingPrompts.ScanAnyTarget(), interrupt: true);
                 return;
         }

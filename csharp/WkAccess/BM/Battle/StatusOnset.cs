@@ -41,7 +41,7 @@ internal static class StatusOnset
         {
             _started = true;
             if (_root == null) _root = new Root(create);
-            _root.TryInit(world ?? WkUtils.GetWorld());
+            if (SceneMonitor.WorldReady) _root.TryInit(world ?? WkUtils.GetWorld());
         }
         catch (Exception ex) { A11yLog.Warning($"[StatusOnset] 启动异常: {ex.GetType().Name}"); }
     }
@@ -51,7 +51,7 @@ internal static class StatusOnset
     {
         try
         {
-            if (!_started) return false;
+            if (!_started || !SceneMonitor.WorldReady) return false;
             var root = _root;
             if (root == null) return false;
             return root.TryInit(world ?? WkUtils.GetWorld());
@@ -395,7 +395,7 @@ internal static class StatusOnset
             _listener = owner.Create();
         }
 
-        bool Current => !_disposed && _subscribed && _owner.IsCurrent && ReferenceEquals(_owner.Bound, this) &&
+        bool Current => SceneMonitor.WorldReady && !_disposed && _subscribed && _owner.IsCurrent && ReferenceEquals(_owner.Bound, this) &&
             !Actor.IsDestroyed && ReferenceEquals(WkUtils.GetControlledPawn(), Actor) &&
             ReferenceEquals(_events, BUS_EventCollectionCS.Get(Actor));
 

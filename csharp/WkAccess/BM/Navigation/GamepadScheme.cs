@@ -85,6 +85,7 @@ public static class GamepadScheme
     /// 读一次权威值；档位变了留一行 Info 日志（用户听感变化时能对上）。</summary>
     public static void RefreshNow()
     {
+        if (SceneMonitor.LoadingLocked || !FThreading.IsInGameThread()) return;
         try
         {
             var ctx = GSG.Context;

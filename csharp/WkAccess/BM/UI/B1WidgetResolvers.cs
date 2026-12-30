@@ -1,5 +1,4 @@
 using CommB1;
-using b1.Localization;
 
 namespace WkAccess.BM.UI;
 
@@ -58,7 +57,7 @@ internal static class B1WidgetResolvers
         if (raw!.Contains("名字名字")) return null;
         try
         {
-            var text = raw.ToFText().ToString();
+            var text = OwnedGameText.Localize(raw!);
             if (string.IsNullOrEmpty(text) || text.Contains("名字名字")) return null;
             var cleaned = System.Text.RegularExpressions.Regex.Replace(text, "<[^>]+>", "");
             return string.IsNullOrEmpty(cleaned) ? null : cleaned;

@@ -158,7 +158,10 @@ public static class AgreementPolicyScroller
             }
 
             // ② 拿控件（第一次进来时找；找不到就一直等——页面刚构造时控件还没绑好是正常的）
+            if (!FThreading.IsInGameThread() || !A11yMod.GameWindow.IsForeground()
+                || !ReferenceEquals(GSG.UIMgr?.GetStackTopUIPage(), page) || !page.IsActiveShowing()) return;
             if (!HasBox() && !TryBindBox(page)) return;
+            if (!A11yMod.NativeUI.StartupWidgets.Visible(_box ?? _boxRaw)) return;
 
             // ③ 这一拍的上限（页面内容随时会换，每拍重读；布局没好的那几拍是 0）
             float max = GetMax();

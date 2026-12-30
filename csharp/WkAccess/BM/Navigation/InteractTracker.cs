@@ -50,6 +50,7 @@ public static class InteractTracker
     /// 那套 100ms + count 闸只服务"事件订不上"的兜底路径。</summary>
     public static void UpdateFrom(EntitySharedRefList? list)
     {
+        if (!SceneMonitor.WorldReady || !FThreading.IsInGameThread()) return;
         if (!_eventDriven) TryInit();
 
         var now = Environment.TickCount;
@@ -139,7 +140,6 @@ public static class InteractTracker
     static AActor? _subPawn;                  // 已挂在哪只 pawn 上（换人按引用比对重挂）
     static Del_Void_Actor? _onEnter, _onLeave;
     static Del_EnterInteractActiveArea? _onLeaveActive;
-    static Del_EnterInteractActiveArea? _onEnterActive;   // 2026-12-12：宝箱任意角度交互靠它提前动手
     static BPS_GSEventCollection? _playerCol; // 玩家集子（只用它接"换 pawn"通知）
     static Del_Param_APawn? _onPawnChange;
 
@@ -177,11 +177,9 @@ public static class InteractTracker
         _onEnter ??= OnEnterInteractiveArea;
         _onLeave ??= OnLeaveInteractiveArea;
         _onLeaveActive ??= OnLeaveActiveArea;
-        _onEnterActive ??= OnEnterActiveArea;
         col.Evt_EnterInteractiveArea += _onEnter;
         col.Evt_LeaveInteractiveArea += _onLeave;
         col.Evt_LeaveActiveArea += _onLeaveActive;
-        col.Evt_EnterActiveArea += _onEnterActive;
         _pawnCol = col;
         _subPawn = pawn;
         return true;
@@ -196,7 +194,6 @@ public static class InteractTracker
                 if (_onEnter != null) _pawnCol.Evt_EnterInteractiveArea -= _onEnter;
                 if (_onLeave != null) _pawnCol.Evt_LeaveInteractiveArea -= _onLeave;
                 if (_onLeaveActive != null) _pawnCol.Evt_LeaveActiveArea -= _onLeaveActive;
-                if (_onEnterActive != null) _pawnCol.Evt_EnterActiveArea -= _onEnterActive;
             }
         }
         catch { }
@@ -228,6 +225,7 @@ public static class InteractTracker
     /// <summary>换人/变身：重挂三条事件并请求一次全量重建（新 pawn 的清单从头来）。</summary>
     static void OnControlledPawnChange(APawn pawn)
     {
+        if (!SceneMonitor.WorldReady || !FThreading.IsInGameThread()) return;
         try
         {
             var actor = pawn as AActor;
@@ -266,6 +264,7 @@ public static class InteractTracker
     /// <summary>交互物进范围（玩家 pawn 集子，载荷 = 交互物 actor）。</summary>
     static void OnEnterInteractiveArea(AActor actor)
     {
+        if (!SceneMonitor.WorldReady || !FThreading.IsInGameThread()) return;
         if (actor == null || actor.IsDestroyed) return;
         NoteFirstEvent("Evt_EnterInteractiveArea");
         lock (_interactables) _interactables[actor] = GetInteractType(actor);
@@ -290,13 +289,6 @@ public static class InteractTracker
 
     /// <summary>进入可激活区（载荷 = (交互物, 交互类型)，与离开同一套委托类型）：2026-12-12 新订。
     /// 物件按 <c>ActivableDistance</c> 进这个区、与角度无关，是目前唯一早于"够得着"的信号，
-    /// 「简易交互」（<see cref="SimpleInteract"/>）靠它提前放宽角度。</summary>
-    static void OnEnterActiveArea(AActor actor, EInteractType type)
-    {
-        if (actor == null || actor.IsDestroyed) return;
-        NoteFirstEvent("Evt_EnterActiveArea");
-        try { SimpleInteract.OnEnterActiveArea(actor, type); } catch { }
-    }
 
     /// <summary>第一次真收到事件留一行 Info（订阅成功 ≠ 事件真在来；对账用，只一行）。</summary>
     static void NoteFirstEvent(string name)
@@ -321,11 +313,11 @@ public static class InteractTracker
         _onPawnChange = null;
         _onEnter = _onLeave = null;
         _onLeaveActive = null;
-        _onEnterActive = null;
         _eventDriven = false;
         _forceRebuild = false;
         _firstEventLogged = false;
         _lastCount = -1;
+        _lastRebuildMs = 0;
         lock (_interactables) _interactables.Clear();
     }
 }

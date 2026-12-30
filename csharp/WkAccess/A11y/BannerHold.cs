@@ -63,8 +63,9 @@ public static class BannerHold
     /// <summary>横幅要开口了（<c>DefeatBannerSpeaker</c> 唯一调用点）：关闸 + 念这一句 + 念完放行。</summary>
     public static void SpeakBanner(string text)
     {
+        int generation = A11yTolk.OutputGeneration;
         var session = PassiveSpeech.Current;
-        if (!session.Alive || string.IsNullOrEmpty(text)) return;
+        if (!session.CanDeliver(generation) || string.IsNullOrEmpty(text)) return;
 
         // 设置菜单的静音闸口径**照旧优先**：开着时横幅照样不出声、照样留痕（与改动前一致）。
         // 不能因为改成直连就绕过它——那会把"菜单里全静音"这条现有承诺弄坏。
@@ -78,7 +79,7 @@ public static class BannerHold
         bool mark;
         lock (_lock)
         {
-            if (!session.Alive) return;
+            if (!session.CanDeliver(generation)) return;
             gen = ++_gen;
             _holding = true;
             _pageMode = false;
@@ -135,7 +136,9 @@ public static class BannerHold
     /// <summary>热重载/卸载（<c>ModMain.DeInit</c>）：撤掉主动播报闸、丢掉压着的、废止所有在飞回调。
     /// 被动播报闸**保持关闭**：随后执行的 <see cref="PassiveSpeech.Stop"/> 会丢弃旧队列并停线程；
     /// 若在这里开闸，后台线程会在卸载途中把旧引导送出去。</summary>
-    public static void Stop()
+    public static void Stop() => Cancel("mod 卸载");
+
+    internal static void Cancel(string reason)
     {
         lock (_lock)
         {
@@ -145,7 +148,7 @@ public static class BannerHold
             _gen++;
             DisposeTimersLocked();
             NvdaDirect.YieldToPriority = false;
-            A11yTolk.AbandonHold("mod 卸载");
+            A11yTolk.AbandonHold(reason);
         }
     }
 
@@ -168,7 +171,7 @@ public static class BannerHold
             // 顺序要紧：先把"这次掐断是横幅干的"记在被动通道账上（此刻它那条还在飞），
             // 再 cancelSpeech。反过来的话，它可能已经读完账（记成"哨子没响也没人抢断"），
             // 连着三次就会把整条哨子通道误停用。
-            bool CurrentBanner() => gen == Volatile.Read(ref _gen) && !PassiveSpeech.IsStopped;
+            bool CurrentBanner() => gen == Volatile.Read(ref _gen) && !PassiveSpeech.IsStopped && !BM.SceneMonitor.LoadingLocked;
             if (!CurrentBanner()) return;
             PassiveSpeech.NotifyBannerInterrupt();
             if (!CurrentBanner()) return;

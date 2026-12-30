@@ -1,4 +1,4 @@
-using System.Threading;
+using WkAccess.A11yMod;
 using b1.EventDelDefine;   // 2026-10-12：Del_UnitSimpleStateUpdated / Del_Param_APawn
 using WkAccess.A11y;
 using WkAccess.A11y.UE;
@@ -79,8 +79,7 @@ namespace WkAccess.BM.Battle;
 /// </summary>
 public static class SkillCdMonitor
 {
-    static Timer? _pollTimer;
-    static bool _started;
+    static GameFrameTick.Entry? _reconcile;
 
     /// <summary>上一次确认挂上状态的 pawn（用于①只在换人时打一条日志 ②关开关时连它一起清）。</summary>
     static AActor? _lastApplied;
@@ -109,29 +108,23 @@ public static class SkillCdMonitor
     public static void SetEnabled(bool on)
     {
         Enabled = on;
-        if (on) FThreading.RunOnGameThread(() => ReapplyNow("开关开"));
-        else FThreading.RunOnGameThread(Remove);
+        if (!SceneMonitor.WorldReady) return;
+        BindingInput.Dispatch(() =>
+        {
+            if (!SceneMonitor.WorldReady || Enabled != on) return;
+            if (on) ReapplyNow("开关开");
+            else Remove();
+        });
     }
 
-    /// <summary>启动轮询兜底定时器（游戏线程重挂状态）。
+    /// <summary>在游戏帧中补订角色事件。
     /// 低频兜底（1s）：状态被清的时机是过场/切场景，那种时候 <see cref="SceneMonitor"/> 会即时重挂，
     /// 平时的 1s 只是兜"变身/复活换了 pawn"这类没事件的换人。
     /// 2026-10-12：事件（<see cref="OnUnitSimpleStateUpdated"/> / <see cref="OnControlledPawnChange"/>）
     /// 订上之后，本表回调第一句就早退——它只剩"补订"与"事件挂不上时的兜底"两件事。</summary>
     public static void TryInit()
     {
-        if (_started) return;
-        _started = true;
-        _pollTimer = new Timer(_ =>
-        {
-            try
-            {
-                if (!Enabled) return;   // 未开启不投递游戏线程（零开销）
-                FThreading.RunOnGameThread(Poll);
-            }
-            catch { }
-        }, null, 1000, 1000);
-        A11yLog.Debug("[SkillCd] ✅ 技能无冷却轮询已启动 (1000ms)");
+        _reconcile ??= GameFrameTick.Register("技能无冷却补订", 1000, Poll);
     }
 
     /// <summary>切场景/传送落地后即时重挂（SceneMonitor 事件回调调用，与隐身同一批调用点）。
@@ -139,8 +132,8 @@ public static class SkillCdMonitor
     /// 事件订上之后这四个调用点其实一直是空转。</summary>
     public static void ResumeAfterSceneChange()
     {
-        if (!Enabled) return;
-        try { FThreading.RunOnGameThread(() => ReapplyNow("过场/传送落地")); } catch { }
+        if (!Enabled || !SceneMonitor.WorldReady) return;
+        try { BindingInput.Dispatch(() => ReapplyNow("过场/传送落地")); } catch { }
     }
 
     /// <summary><b>无条件</b>重挂一次 33 号状态（"开关刚打开"与"过场/传送落地"这两拍走这里）。
@@ -153,7 +146,7 @@ public static class SkillCdMonitor
     {
         try
         {
-            if (!Enabled) return;
+            if (!Enabled || !SceneMonitor.WorldReady) return;
             if (GameState.IsTutorialMap) return;
             var player = WkUtils.GetControlledPawn();
             if (player == null || player.IsDestroyed) return;
@@ -166,11 +159,8 @@ public static class SkillCdMonitor
         }
     }
 
-    public static void Stop()
+    internal static void LeaveWorld()
     {
-        _started = false;
-        try { _pollTimer?.Dispose(); } catch { }
-        _pollTimer = null;
         // 2026-10-12：退订"状态被摘"与"换 pawn"两条事件（热重载防重复回写）
         try
         {
@@ -189,15 +179,22 @@ public static class SkillCdMonitor
         _pawnChangeSubscribed = false;
         _eventDriven = false;
         _gotStateEvent = false;
+        _lastApplied = null;
+    }
+
+    public static void Stop()
+    {
+        GameFrameTick.Unregister(_reconcile);
+        _reconcile = null;
         // 关闭时摘掉状态，防热重载残留（新实例按 WkConfig 再贴回来）
         try
         {
-            if (Enabled)
+            if (Enabled && SceneMonitor.WorldReady)
                 FThreading.RunOnGameThread(Remove);
         }
         catch { }
         Enabled = false;
-        _lastApplied = null;
+        LeaveWorld();
     }
 
     /// <summary>轮询兜底（游戏线程）：开启期间持续确保 33 号状态在玩家身上。
@@ -206,7 +203,7 @@ public static class SkillCdMonitor
     {
         try
         {
-            if (!Enabled) return;
+            if (!Enabled || !SceneMonitor.WorldReady) return;
             if (GameState.IsTutorialMap) return;   // 教学序章没技能，别去碰（与隐身同口径）
             var player = WkUtils.GetControlledPawn();
             if (player == null || player.IsDestroyed) return;
@@ -306,7 +303,7 @@ public static class SkillCdMonitor
     {
         try
         {
-            if (!Enabled || !isRemove) return;
+            if (!Enabled || !isRemove || !SceneMonitor.WorldReady) return;
             if (state != EBGUSimpleState.CancelSkillCD) return;          // 按 stateID 过滤
             var unit = _subscribedUnit;
             if (unit == null || unit.IsDestroyed) return;
@@ -331,7 +328,7 @@ public static class SkillCdMonitor
     {
         try
         {
-            if (!Enabled) return;
+            if (!Enabled || !SceneMonitor.WorldReady) return;
             var actor = pawn as AActor;
             if (actor == null || actor.IsDestroyed) return;
             if (GameState.IsTutorialMap) return;

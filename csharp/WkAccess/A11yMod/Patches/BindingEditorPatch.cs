@@ -5,7 +5,7 @@ using WkAccess.A11y;
 namespace WkAccess.A11yMod.Patches;
 
 /// <summary>
-/// 本组独占的新入口钩子：仅原生 VISettingKeyboard 的首次构造、焦点归还、导航和页面收尾。
+/// 本组独占的新入口钩子：仅原生 VISettingKeyboard 的页面显示、焦点归还、导航和页面收尾。
 /// 挂载失败只撤本组新增入口与本组已挂方法；既有原生改键、Delete 清空和控制器三行继续走原路径。
 /// </summary>
 internal static class BindingEditorPatch
@@ -22,7 +22,7 @@ internal static class BindingEditorPatch
         {
             var keyboard = typeof(VISettingKeyboard);
             var page = AccessTools.TypeByName("B1UI.GSUI.UISetting") ?? throw new MissingMemberException("UISetting");
-            Hook(harmony, AccessTools.Constructor(keyboard, new[] { typeof(UUserWidget), typeof(GSUIView) }), nameof(Created));
+            Hook(harmony, AccessTools.Method(keyboard, "AsTopping", Type.EmptyTypes), nameof(Shown));
             Hook(harmony, AccessTools.Method(keyboard, "ResetFocus"), nameof(RestoreFocus), prefix: true);
             Hook(harmony, AccessTools.Method(keyboard, "UISettingInput_OnGSButtonActived"), nameof(OriginalActivated), prefix: true);
             Hook(harmony, AccessTools.Method(typeof(BUI_Button), "OnCustomWidgetNavigation", new[] { typeof(EUINavigation) }), nameof(Navigation), prefix: true);
@@ -50,8 +50,9 @@ internal static class BindingEditorPatch
         Installed.Add((target, patch));
     }
 
-    static void Created(VISettingKeyboard __instance)
+    static void Shown(VISettingKeyboard __instance)
     {
+        if (BindingInput.Loading) return;
         try { BindingEditorHost.Attach(__instance); }
         catch (Exception ex) { A11yLog.Warning("[改键表] 入口创建失败，已只撤本组新控件：" + ex.GetType().Name); }
     }
@@ -88,15 +89,15 @@ internal static class BindingEditorPatch
         catch (Exception ex) { A11yLog.Warning("[改键表] 返回异常：" + ex.GetType().Name); return !BindingEditor.IsOpen; }
     }
 
-    static void Hidden()
+    static void Hidden(object __instance)
     {
-        try { BindingEditorHost.OnSettingHidden(); }
+        try { BindingEditorHost.OnSettingHidden(__instance); }
         catch (Exception ex) { A11yLog.Warning("[改键表] 隐藏清理异常：" + ex.GetType().Name); }
     }
 
-    static void Destroyed()
+    static void Destroyed(object __instance)
     {
-        try { BindingEditorHost.OnSettingDestroyed(); }
+        try { BindingEditorHost.OnSettingDestroyed(__instance); }
         catch (Exception ex) { A11yLog.Warning("[改键表] 销毁清理异常：" + ex.GetType().Name); }
     }
 }

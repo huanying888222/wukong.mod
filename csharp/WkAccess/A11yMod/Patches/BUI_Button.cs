@@ -10,10 +10,35 @@ namespace WkAccess.A11yMod.Patches;
 [HarmonyPatch(typeof(BUI_Button), "OnAddedToFocusPath_Implementation")]
 static class H_FocusEnter
 {
+    // Never remember a widget across a load. If a focus event was suppressed,
+    // inspect the active page once after the native input handoff.
+    static bool _pending;
+    internal static void ForgetPending() => _pending = false;
+
+    internal static void Resume()
+    {
+        if (!_pending || SceneMonitor.LoadingLocked) return;
+        _pending = false;
+        var page = NativeUI.NativePages.Current();
+        if (page == null || ((EnPageID)page.PageID == EnPageID.StartGame &&
+            StartupAccess.ReadTitleState(page) == "AnyKeyShow")) return;
+        if (page.GetFocusWidgetBtn() is not { IsDestroyed:false } button || button.Address == IntPtr.Zero ||
+            !NativeUI.StartupWidgets.Visible(button) || !KeyFocusReclaim.EngineFocused(button, unknown:false)) return;
+        Postfix(button);
+    }
+
     static void Postfix(BUI_Button __instance)
     {
         try
         {
+            if (SceneMonitor.LoadingLocked)
+            {
+                _pending = !SceneMonitor.ShuttingDown;
+                return;
+            }
+            if (__instance is not { IsDestroyed:false } || __instance.Address == IntPtr.Zero ||
+                !FThreading.IsInGameThread()) return;
+            _pending = false;
             // 键盘焦点外观（2026-10-02，默认开）：键盘输入下游戏默认不给按钮画焦点框，
             // 这里按开关把"当前这个焦点控件"的键盘显示焦点类型改成"永远显示"。
             // 开关、风险边界、为什么改完要重算一次外观，见 KeyFocusFrame 类注释。
@@ -116,6 +141,8 @@ static class H_FocusEnter
                 A11yLog.Info($"[SoulSkillStrength] 格子: {text}" + (pos == null ? "（行列未定位到）" : ""));
             }
 
+            if (!isEquipBuildCell && !isFarmCell && !isShopCell && !isAlchemyCell && !isSoulCollectCell)
+                text = NativeUI.NativePages.Focus(__instance, text);
             UIFocusTracker.NotifyEnter(gsid, cn, text);
         }
         catch (System.Exception ex)

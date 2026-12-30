@@ -147,7 +147,6 @@ internal static class NativeLockObserver
 
         internal void Start()
         {
-            EnsurePawnEvents();
             RefreshPlayer();
             A11yLog.Info("[锁敌血量] 原生锁定观察已启动（事件驱动，无轮询/定时器）");
         }
@@ -177,7 +176,7 @@ internal static class NativeLockObserver
 
         internal PlayerLockAction? BeginPlayerAction()
         {
-            if (!IsCurrent || _programmaticDepth != 0) return null;
+            if (!SceneMonitor.WorldReady || !IsCurrent || _programmaticDepth != 0) return null;
             RefreshPlayer();
             var player = _player;
             // 软目标尚未真正锁上。读不到前态则放弃归因，避免把读取异常当成首次锁定。
@@ -197,14 +196,20 @@ internal static class NativeLockObserver
             var player = action.Player;
             if (player == null || !ReferenceEquals(_player, player) || player.IsDestroyed) return;
             var after = ReadLockedEnemy(player);
-            if (after == null || ReferenceEquals(after, action.BeforeActor)) return;
+            if (ReferenceEquals(after, action.BeforeActor)) return;
             if (!GameState.IsInGame || CgSpeaker.IsInCg) return;
+            if (after == null)
+            {
+                FollowLock.CancelManual(action.BeforeActor);
+                A11yTolk.Speak(global::WkAccess.A11yMod.CombatText.Labels["lock.cancel"], interrupt: true);
+                return;
+            }
             _rules.AnnounceLocked(ResolveName(after));
         }
 
         internal void RefreshPlayer()
         {
-            if (!IsCurrent) return;
+            if (!SceneMonitor.WorldReady || !IsCurrent) return;
             EnsurePawnEvents();
             AActor? pawn;
             try { pawn = WkUtils.GetControlledPawn() as AActor; }
@@ -222,7 +227,7 @@ internal static class NativeLockObserver
         {
             if (!IsCurrent) return;
             var oldTarget = _observedTarget;
-            if (oldTarget != null && !IsAliveEnemy(oldTarget)) _rules.Forget(oldTarget); // 只清已死/已毁旧命；仍活着的切走再切回保留。
+            if (SceneMonitor.WorldReady && oldTarget != null && !IsAliveEnemy(oldTarget)) _rules.Forget(oldTarget);
             DetachHealth();
             _observedTarget = null;
             UnsubscribeTargetInfo();
@@ -346,7 +351,7 @@ internal static class NativeLockObserver
         /// <summary>唯一把“实际有效目标”变成“至多一份属性监听”的地方；每次先退旧，才可能订新。</summary>
         void SynchronizeTarget(bool allowBind)
         {
-            if (!IsCurrent) return;
+            if (!SceneMonitor.WorldReady || !IsCurrent) return;
             var wanted = ReadLockedEnemy(_player);
             if (!ReferenceEquals(wanted, _observedTarget))
             {
@@ -390,7 +395,7 @@ internal static class NativeLockObserver
 
         void OnHealthSample(LockedEnemyHealthSubscription source, AActor target, float hp, float max)
         {
-            if (!IsCurrent || !ReferenceEquals(_health, source) || !ReferenceEquals(_observedTarget, target)) return;
+            if (!SceneMonitor.WorldReady || !IsCurrent || !ReferenceEquals(_health, source) || !ReferenceEquals(_observedTarget, target)) return;
             if (target.IsDestroyed || _player == null || _player.IsDestroyed)
             {
                 if (target.IsDestroyed) _rules.Forget(target);

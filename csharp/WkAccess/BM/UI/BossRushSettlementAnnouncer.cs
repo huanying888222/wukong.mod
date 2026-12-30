@@ -71,7 +71,9 @@ public static class BossRushSettlementAnnouncer
     const int PollMs = 200;
     const int StopAfterMisses = 3;     // 连续几拍找不到页面才认为已离开（防一时取不到就复位重念）
 
-    static bool _active;
+    // 一次结算页面共用一个凭证，Dispose 不能撤回已经进入队列的回调。
+    static volatile object? _session;
+    static bool Active => _session != null && !SceneMonitor.LoadingLocked;
     static Timer? _timer;
     static int _misses;
 
@@ -117,17 +119,13 @@ public static class BossRushSettlementAnnouncer
     /// <summary>页面激活通知（SceneMonitor.OnEvtUIActived 调用）。</summary>
     public static void NotifyPageActivated(EnPageID pageId)
     {
-        if (pageId == EnPageID.BossRushSettlement)
-        {
-            EnsureTopPageWatch();
-            TryStart();
-        }
+        if (pageId == EnPageID.BossRushSettlement) TryStart();
     }
 
     /// <summary>外部轮询（SceneMonitor.OnTick 兜底调用）：热重载后事件通道缺失时补启动。</summary>
     public static void Poll()
     {
-        try { if (!_active && FindPage() != null) TryStart(); }
+        try { if (!Active && FindPage() != null) TryStart(); }
         catch { }
     }
 
@@ -138,6 +136,7 @@ public static class BossRushSettlementAnnouncer
     /// <summary>拿到游戏“当前最上层页”的通知订阅。幂等；订不上只写一行，N/Y 会退回按键时查顶页。</summary>
     static void EnsureTopPageWatch()
     {
+        if (SceneMonitor.LoadingLocked) return;
         try
         {
             var op = GSG.GSPageOP;
@@ -172,6 +171,7 @@ public static class BossRushSettlementAnnouncer
 
     static void HandleTopPageChanged(EChangeReason reason, GSUIPage? oldPage, GSUIPage? newPage)
     {
+        if (SceneMonitor.LoadingLocked || !_topWatchOk) return;
         try
         {
             bool now = IsBossRushPage(newPage);
@@ -204,7 +204,6 @@ public static class BossRushSettlementAnnouncer
     /// <summary>页面构造好了（补丁：<c>UIBossRushSettlement.OnUIPageConstructImpl</c> postfix）。</summary>
     public static void NotifyPageBuilt()
     {
-        EnsureTopPageWatch();
         TryStart();
     }
 
@@ -212,7 +211,7 @@ public static class BossRushSettlementAnnouncer
     public static void NotifyPageTornDown()
     {
         _topIsBossRush = false;   // 页面没了，顶页通知可能还来不及换（TopPage 永不置 null）——先把开关打掉
-        if (!_active) return;
+        if (!Active) return;
         A11yLog.Info("[BossRushSettle] 结算页已销毁，停止监听");
         StopListening();
     }
@@ -224,7 +223,7 @@ public static class BossRushSettlementAnnouncer
     /// <c>_summarySpoken</c> 保证一场结算只念一遍。</para></summary>
     public static void NotifyDataMaybeReady()
     {
-        if (!_active) return;
+        if (!Active) return;
         try { TryAnnounceSummary(); }
         catch (Exception ex) { A11yLog.Info($"[BossRushSettle] 摘要处理异常: {ex.Message}"); }
     }
@@ -233,7 +232,7 @@ public static class BossRushSettlementAnnouncer
     /// ——动画播完、<c>CurrentDisplayPageState</c> 刚写进目标态）：数据页/功能菜单在这里开口。</summary>
     public static void NotifyPageStateSettled()
     {
-        if (!_active) return;
+        if (!Active) return;
         try
         {
             var page = FindPage();
@@ -255,7 +254,7 @@ public static class BossRushSettlementAnnouncer
     /// 每换一件都会来一次——这是**原样行为**，用户 2026-10-08 明确要求保留）。</summary>
     public static void NotifyAwardFocusChanged()
     {
-        if (!_active) return;
+        if (!Active) return;
         try
         {
             // 先补摘要：焦点事件在 InitPage_Award 里就来了（比 OnSettlementInitInfoChange 的
@@ -275,7 +274,7 @@ public static class BossRushSettlementAnnouncer
     /// 等摘要的那句数据页在这里补上。**事件式的"念完了"**，不去反复问 <c>IsSpeaking</c>。</summary>
     public static void NotifySpeechIdle()
     {
-        if (!_active || !_battlePending) return;
+        if (!Active || !_battlePending) return;
         _battlePending = false;
         TrySpeakBattleInfo();
     }
@@ -288,12 +287,20 @@ public static class BossRushSettlementAnnouncer
         _topIsBossRush = false;
     }
 
+    internal static void ResumeAfterLoading()
+    {
+        if (Active || FindPage() is not { } page || Root(page) is null) return;
+        TryStart();
+        if (Active) PollPage(page);
+    }
+
     /// <summary>当前是否停在结算页（Y 键/N 键用）。
     /// <para><b>2026-12-18 改</b>：按<b>游戏当前最上层页</b>判断，不再用 GetAllShowingPage 扫“还在显示”
     /// 的页——结算页压在修行页下面时后者也会命中，曾导致 N/Y 仍念连战结算。顶页状态由
     /// GSUIPageOP.TopPage 的通知维护；没有订阅上时只在按键这一刻读一次顶页，不建定时器。</para></summary>
     public static bool IsCurrentPage()
     {
+        if (SceneMonitor.LoadingLocked) return false;
         try
         {
             EnsureTopPageWatch();
@@ -345,9 +352,10 @@ public static class BossRushSettlementAnnouncer
 
     static void TryStart()
     {
-        if (_active) return;
+        if (SceneMonitor.LoadingLocked || Active) return;
         EnsureTopPageWatch();
-        _active = true;
+        var session = new object();
+        _session = session;
         _misses = 0;
         _diagLogged = false;
         _summarySpoken = false;
@@ -367,33 +375,33 @@ public static class BossRushSettlementAnnouncer
             return;
         }
         A11yLog.Info("[BossRushSettle] 兜底：事件钩子没挂全，退回 200ms 轮询");
-        try { _timer = new Timer(_ => Tick(), null, FirstDelayMs, PollMs); }
+        try { _timer = new Timer(_ => Tick(session), null, FirstDelayMs, PollMs); }
         catch (Exception ex)
         {
             A11yLog.Warning($"[BossRushSettle] 定时器启动失败: {ex.Message}");
-            _active = false;
+            _session = null;
         }
     }
 
-    static void StopListening()
+    internal static void StopListening()
     {
-        if (!_active && _timer == null) return;
-        _active = false;
+        _session = null;
         _battlePending = false;
         try { _timer?.Dispose(); } catch { }
         _timer = null;
     }
 
     /// <summary>轮询兜底那一拍（**只在事件钩子没挂全时才会跑**）。</summary>
-    static void Tick()
+    static void Tick(object session)
     {
+        if (!Active || !ReferenceEquals(session, _session)) return;
         try
         {
             FThreading.RunOnGameThread(() =>
             {
                 try
                 {
-                    if (!_active || _eventsOk) return;
+                    if (!Active || !ReferenceEquals(session, _session) || _eventsOk) return;
                     var page = FindPage();
                     if (page == null)
                     {
@@ -464,6 +472,7 @@ public static class BossRushSettlementAnnouncer
 
         _summarySpoken = true;
         A11yLog.Info($"[BossRushSettle] 结算摘要: {summary}");
+        SpeechHistory.AddResults(summary!);
         MarkSummarySpeaking(summary!);   // 先登记"摘要占着喇叭"，再开口
         Speak(summary!);
     }
@@ -546,15 +555,16 @@ public static class BossRushSettlementAnnouncer
         int wait = _summaryMinHoldMs - elapsed;
         if (wait < 200) wait = 200;
 
-        var mySession = _summaryTick;   // 用摘要时刻当"这一场"的代号：换场/停听即作废
+        var session = _session;
         Task.Run(async () =>
         {
             try
             {
                 await Task.Delay(wait);
+                if (!Active || !ReferenceEquals(session, _session)) return;
                 FThreading.RunOnGameThread(() =>
                 {
-                    if (!_active || !_battlePending || mySession != _summaryTick) return;
+                    if (!Active || !_battlePending || !ReferenceEquals(session, _session)) return;
                     _battlePending = false;
                     TrySpeakBattleInfo();
                 });
@@ -963,11 +973,11 @@ public static class BossRushSettlementAnnouncer
     /// <summary>控件树转储（`名字=文本`，只看有名字的节点，最多 maxNodes 条）。</summary>
     static void DumpTree(UWidget? w, int depth, int maxDepth, List<string> outp, int maxNodes, HashSet<string> seen)
     {
-        if (w == null || depth > maxDepth || outp.Count >= maxNodes) return;
-        try { if (!w.IsValidLowLevel()) return; } catch { return; }
+        if (w is null || depth > maxDepth || outp.Count >= maxNodes) return;
+        if (!PopupWidgetGuard.IsLive(w)) return;
 
         var deref = WidgetTreeDumper.Dereference(w);
-        if (deref != null && !ReferenceEquals(deref, w))
+        if (deref is not null && !ReferenceEquals(deref, w))
         {
             DumpTree(deref, depth, maxDepth, outp, maxNodes, seen);
             return;
@@ -994,11 +1004,11 @@ public static class BossRushSettlementAnnouncer
     /// <summary>只收文本（诊断菜单/容器用）。</summary>
     static void CollectTexts(UWidget? w, int depth, int maxDepth, List<string> outp, int maxNodes)
     {
-        if (w == null || depth > maxDepth || outp.Count >= maxNodes) return;
-        try { if (!w.IsValidLowLevel()) return; } catch { return; }
+        if (w is null || depth > maxDepth || outp.Count >= maxNodes) return;
+        if (!PopupWidgetGuard.IsLive(w)) return;
 
         var deref = WidgetTreeDumper.Dereference(w);
-        if (deref != null && !ReferenceEquals(deref, w))
+        if (deref is not null && !ReferenceEquals(deref, w))
         {
             CollectTexts(deref, depth, maxDepth, outp, maxNodes);
             return;
@@ -1020,6 +1030,7 @@ public static class BossRushSettlementAnnouncer
 
     static GSUIPage? FindPage()
     {
+        if (SceneMonitor.LoadingLocked) return null;
         try
         {
             var mgr = GSG.UIMgr;
@@ -1040,13 +1051,13 @@ public static class BossRushSettlementAnnouncer
     {
         try
         {
-            if (ReflectCache.FieldValue(page, "RootUserWidget") is UWidget r && r.IsValidLowLevel()) return r;
+            if (ReflectCache.FieldValue(page, "RootUserWidget") is UWidget r && PopupWidgetGuard.IsLive(r)) return r;
         }
         catch { }
         try
         {
             var m = ReflectCache.Method(page.GetType(), "GetRootBUIWidget");
-            if (m?.Invoke(page, null) is UWidget v && v.IsValidLowLevel()) return v;
+            if (m?.Invoke(page, null) is UWidget v && PopupWidgetGuard.IsLive(v)) return v;
         }
         catch { }
         return null;
@@ -1063,13 +1074,13 @@ public static class BossRushSettlementAnnouncer
     /// ③ 递归每个孩子（面板里可能还挂着别的 UUserWidget）。</summary>
     static UWidget? FindChildDeep(UWidget? root, string name, int depth)
     {
-        if (root == null || depth > 6) return null;
-        try { if (!root.IsValidLowLevel()) return null; } catch { return null; }
+        if (root is null || depth > 6) return null;
+        if (!PopupWidgetGuard.IsLive(root)) return null;
 
         try
         {
             var hit = WidgetTreeDumper.FindChildByName(root, name);
-            if (hit != null) return hit;
+            if (PopupWidgetGuard.IsLive(hit)) return hit;
         }
         catch { }
 
@@ -1078,7 +1089,7 @@ public static class BossRushSettlementAnnouncer
             try
             {
                 var hit = GSUIUtil.FindChildWidget(uw, name);
-                if (hit != null && hit.IsValidLowLevel()) return hit;
+                if (PopupWidgetGuard.IsLive(hit)) return hit;
             }
             catch { }
         }
@@ -1090,14 +1101,14 @@ public static class BossRushSettlementAnnouncer
             for (int i = 0; i < n; i++)
             {
                 var hit = FindChildDeep(panel.GetChildAt(i), name, depth + 1);
-                if (hit != null) return hit;
+                if (PopupWidgetGuard.IsLive(hit)) return hit;
             }
         }
         return null;
     }
 
     static string? ChildText(UWidget? parent, string name)
-        => parent == null ? null : WidgetText(FindChild(parent, name));
+        => parent is null ? null : WidgetText(FindChild(parent, name));
 
     static string? TargetText(UWidget? root)
         => FirstText(root, "RichTxtName_Info", "TxtGroup_Info", "RichTxtName_Referee", "TxtGroup_Referee");
@@ -1107,7 +1118,7 @@ public static class BossRushSettlementAnnouncer
 
     static string? FirstText(UWidget? root, params string[] names)
     {
-        if (root == null) return null;
+        if (root is null) return null;
         foreach (var n in names)
         {
             var t = ChildText(root, n);
@@ -1122,9 +1133,9 @@ public static class BossRushSettlementAnnouncer
         if (v == null) return null;
         try
         {
-            if (v is UTextBlock tb) return CleanWs(tb.GetText()?.ToString());
-            if (v is UWidget uw && uw.IsValidLowLevel())
+            if (v is UWidget uw && PopupWidgetGuard.IsLive(uw))
             {
+                if (uw is UTextBlock tb) return CleanWs(tb.GetText()?.ToString());
                 var s = ReflectCache.Method(uw.GetType(), "GetText")?.Invoke(uw, null)?.ToString();
                 if (!string.IsNullOrEmpty(s)) return CleanWs(s);
                 s = ReflectCache.Prop(uw.GetType(), "Text")?.GetValue(uw)?.ToString();
@@ -1246,6 +1257,7 @@ public static class BossRushSettlementAnnouncer
 
     static void Speak(string text)
     {
+        if (!Active) return;
         try { OnAnnounce?.Invoke(text); }
         catch (Exception ex) { A11yLog.Warning($"[BossRushSettle] 播报失败: {ex.Message}"); }
     }

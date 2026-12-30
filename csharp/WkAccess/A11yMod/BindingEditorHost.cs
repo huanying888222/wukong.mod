@@ -20,15 +20,16 @@ internal static class BindingEditorHost
     sealed class EntryView : BindingMenuEntry
     {
         internal readonly VISettingKeyboard Parent;
+        internal readonly GSUIPage Page;
         internal readonly BUI_Button Original;
         internal readonly UUserWidget Template;
         internal readonly FInputSettingTracker Tracker;
         internal bool ReturnToWk;
         internal BUI_Button? FocusedOriginal;
-        internal EntryView(VISettingKeyboard parent, UUserWidget template, BUI_Button original, FInputSettingTracker tracker)
+        internal EntryView(VISettingKeyboard parent, GSUIPage page, UUserWidget template, BUI_Button original, FInputSettingTracker tracker)
             : base(parent, "WkAccessKeyEntryKeyboard", BindingEditorHost.Label, template, original, template, 1)
         {
-            Parent = parent; Template = template; Original = original; Tracker = tracker;
+            Parent = parent; Page = page; Template = template; Original = original; Tracker = tracker;
         }
 
         internal bool IsOriginal(BUI_Button widget)
@@ -123,7 +124,8 @@ internal static class BindingEditorHost
         var button = Field<BUI_Button>(parent, "MainBtn");
         var tracker = Field<FInputSettingTracker>(parent, "InputSettingTracker");
         if (template == null || button == null || tracker == null) throw new MissingMemberException("原生键鼠入口未就绪");
-        var entry = new EntryView(parent, template, button, tracker);
+        var page = parent.GetOwnerPage() ?? throw new InvalidOperationException("设置页缺失");
+        var entry = new EntryView(parent, page, template, button, tracker);
         Views.Add(parent, entry);
         Widgets[entry.Button.Address] = entry;
         if (entry.Inner != null && entry.Inner.Address != entry.Button.Address) Widgets[entry.Inner.Address] = entry;
@@ -132,7 +134,7 @@ internal static class BindingEditorHost
 
     static void SyncDevice(VISettingKeyboard? keyboard, ESettingInputStat device)
     {
-        if (keyboard == null || !Views.TryGetValue(keyboard, out var entry)) return;
+        if (keyboard == null || !Views.TryGetValue(keyboard, out var entry) || !entry.HasButton) return;
         bool show = device == ESettingInputStat.Keyboard;
         if (!show && _returnEntry == entry) CloseActive(false);
         entry.Button.SetVisibility(show ? ESlateVisibility.SelfHitTestInvisible : ESlateVisibility.Collapsed);
@@ -179,7 +181,7 @@ internal static class BindingEditorHost
 
     static bool OpenFromGamepad()
     {
-        if (!_armed || BindingEditor.IsOpen) return false;
+        if (BindingInput.Loading || !_armed || BindingEditor.IsOpen) return false;
         bool opened;
         try { opened = BindingEditor.Open(BindingDevice.Gamepad); }
         catch (Exception ex) { Warn("open-gamepad", ex); return false; }
@@ -190,7 +192,7 @@ internal static class BindingEditorHost
 
     static void Activate(EntryView entry)
     {
-        if (!_armed || !entry.Visible || BindingEditor.IsOpen) return;
+        if (BindingInput.Loading || !_armed || !entry.Visible || BindingEditor.IsOpen) return;
         if (NativeOpenFromKeyboard(entry)) return;
         if (!BindingEditor.IsOpen)
         {
@@ -238,7 +240,7 @@ internal static class BindingEditorHost
     static void CloseActive(bool restoreFocus)
     {
         bool wasOpen = BindingEditor.IsOpen;
-        _returnEntry?.ShowRow("");
+        if (!BindingInput.Loading) _returnEntry?.ShowRow("");
         _padOpened = _keyboardOpened = false;
         _returnEntry = null;
         if (wasOpen) BindingEditor.Close();
@@ -250,17 +252,24 @@ internal static class BindingEditorHost
         }
     }
 
-    internal static void OnSettingHidden()
+    internal static void OnSettingHidden(object page)
     {
-        CloseActive(false);
-        foreach (var entry in Views.Values) entry.ReturnToWk = false;
+        if (ReferenceEquals(_returnEntry?.Page, page)) CloseActive(false);
+        foreach (var entry in Views.Values)
+            if (ReferenceEquals(entry.Page, page)) entry.ReturnToWk = false;
     }
 
-    internal static void OnSettingDestroyed()
+    internal static void OnSettingDestroyed(object page)
     {
-        CloseActive(false);
-        foreach (var entry in Views.Values.ToArray()) entry.Detach();
-        Views.Clear(); Widgets.Clear();
+        OnSettingHidden(page);
+        foreach (var entry in Views.Values.Where(e => ReferenceEquals(e.Page, page)).ToArray())
+        {
+            Views.Remove(entry.Parent);
+            // A recycled UE address may already point at the replacement page.
+            foreach (var key in Widgets.Where(p => ReferenceEquals(p.Value, entry)).Select(p => p.Key).ToArray())
+                Widgets.Remove(key);
+            entry.Detach();
+        }
     }
 
     /// <summary>既有 BUI_Button 焦点钩子的扩展点；返回真时通用文本提取不再重复读本入口或编辑态。</summary>
@@ -291,7 +300,7 @@ internal static class BindingEditorHost
     internal static bool TryNavigate(BUI_Button source, EUINavigation direction, out UWidget target)
     {
         target = source;
-        if (source == null) return false;
+        if (BindingInput.Loading || source == null) return false;
         if (BindingEditor.IsOpen) return true;
         foreach (var entry in Views.Values)
         {
@@ -315,6 +324,7 @@ internal static class BindingEditorHost
 
     internal static bool OriginalActivated(VISettingKeyboard parent)
     {
+        if (BindingInput.Loading) return true;
         if (!Views.TryGetValue(parent, out var entry)) return true;
         if (!entry.Visible) return false;
         entry.ReturnToWk = false;
@@ -324,6 +334,7 @@ internal static class BindingEditorHost
     /// <summary>页面自己要把焦点还给原自定义按键时，如果用户从我们入口离开则还给我们的控件。</summary>
     internal static bool RestoreFocus(VISettingKeyboard parent)
     {
+        if (BindingInput.Loading) return true;
         if (BindingEditor.IsOpen) return false;
         if (!Views.TryGetValue(parent, out var entry) || !entry.ReturnToWk || !entry.Visible) return true;
         RestoreEntryFocus(entry);
@@ -332,6 +343,7 @@ internal static class BindingEditorHost
 
     internal static bool NativeBack(long now)
     {
+        if (BindingInput.Loading) return false;
         var before = BindingEditor.IsOpen;
         var result = BindingEditor.NativeBack(now);
         if (result == BindingEditorBackResult.Closed && before) RestoreAfterUserClose();
@@ -390,7 +402,7 @@ internal static class BindingEditorHost
     internal static void FocusLost()
     {
         if (!_armed) return;
-        if (BindingEditor.IsOpen) CloseActive(true);
+        if (BindingEditor.IsOpen) CloseActive(!BindingInput.Loading);
         _lt = _rt = false;
     }
 

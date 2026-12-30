@@ -51,14 +51,15 @@ public static partial class PopupSpeaker
 
     /// <summary>订掉落面板自己的两个数据 prop（常驻页 UIMDropMain 的 <c>DropMainData</c>）。
     /// 常驻页不是保活页，DS 随页面实例走 → 换了实例就退旧订新（每 2s 最多复查一次）。</summary>
-    static void EnsureDropPanelSubscription()
+    static void EnsureDropPanelSubscription(GSUIPage? visiblePage = null)
     {
         try
         {
             // 已经订上 → 每 2 秒最多复查一次页面实例（换图/关页后 DS 会换，别订在死对象上）
-            if (_dropItemDataProp != null && Environment.TickCount - _dropPropCheckTick < 2000) return;
+            if (visiblePage == null && _dropItemDataProp != null && Environment.TickCount - _dropPropCheckTick < 2000) return;
             _dropPropCheckTick = Environment.TickCount;
-            var page = FindDropPage();
+            var page = visiblePage ?? FindDropPage();
+            if (!ReferenceEquals(page, _dropPage)) UnsubscribeDropPanel();
             if (page == null) return;
             var ds = ReflectCache.FieldValue(page, "DropMainData");
             if (ds == null) return;
@@ -115,7 +116,7 @@ public static partial class PopupSpeaker
         try
         {
             return ReflectCache.FieldValue(page, fieldName) is UnrealEngine.UMG.UWidget widget
-                && widget.IsValidLowLevel() ? widget : null;
+                && PopupWidgetGuard.IsLive(widget) ? widget : null;
         }
         catch { return null; }
     }
@@ -133,7 +134,7 @@ public static partial class PopupSpeaker
             var list = EnumerateFieldList(page, flags, "DropItemList");
             foreach (var e in list)
             {
-                if (e is not UnrealEngine.UMG.UWidget ew || !ew.IsValidLowLevel()) continue;
+                if (e is not UnrealEngine.UMG.UWidget ew || !PopupWidgetGuard.IsLive(ew)) continue;
                 if (ReadFieldText(ew, flags, "ShowState") == "Show") return true;
                 if (ReadBoolField(ew, flags, "IsShow")) return true;
             }
@@ -161,9 +162,16 @@ public static partial class PopupSpeaker
     /// 返回值 = 面板上确实有在用内容（供 <see cref="NotifyDropItemContentWritten"/> 留诊断痕）。</summary>
     static bool DropKnock()
     {
+        if (SceneMonitor.LoadingLocked) return false;
         try
         {
-            var page = _dropPage ?? FindDropPage();
+            // 页面可能在两次激活之间被重建。只遍历当前显示列表中的面板。
+            var page = FindDropPage();
+            if (!ReferenceEquals(page, _dropPage))
+            {
+                if (page == null) UnsubscribeDropPanel();
+                else EnsureDropPanelSubscription(page);
+            }
             // 只在"面板上确实有在用内容"时抓（常驻页恒在显示列表，空转抓一遍会刷诊断日志）
             if (page != null && HasActiveDropContent(page))
             {
@@ -189,7 +197,7 @@ public static partial class PopupSpeaker
     /// <b>这里同样只决定"什么时候去读面板"，文本一个字都不由它生成。</b></summary>
     public static void NotifyDropItemContentWritten()
     {
-        if (!_running || !IsSlotOwner()) return;
+        if (SceneMonitor.LoadingLocked || !_running || !IsSlotOwner()) return;
         if (!_dropHookAliveLogged)
         {
             _dropHookAliveLogged = true;
@@ -248,17 +256,15 @@ public static partial class PopupSpeaker
     /// <paramref name="force"/> = true 时无视横幅先念（只给那支一次性 20 秒保险用）。</summary>
     static void FlushPendingDropSpeech(bool force = false)
     {
-        if (_pendingDropSpeech.Count == 0) return;
+        if (SceneMonitor.LoadingLocked || _pendingDropSpeech.Count == 0) return;
         if (!RewardRules.Drops.CanSubmit(force, !force && IsBannerShowing())) return;   // 横幅还在屏上 → 压着，等它走（不是等多少秒）
         var text = RewardRules.Drops.ComposeBatch(_pendingDropSpeech);
-        _pendingDropSpeech.Clear();
-        CancelDropTimers();
+        DiscardPendingDrops();
         A11yLog.Info($"[Popup] 朗读: {text}");
-        SpeechHistory.Add(text);
         // 2026-10-07 改走被动播报通道：掉落整段攒在这儿一起念，最怕的就是刚开口被别的播报抢断
         // （2026-09-23 实机：开口 23 毫秒后被「已击败」掐掉）。走哨子后它念完才轮到下一条被动播报。
         // 第三阶段第 3 项起不再在这里选通道：整批文本只发布一次，由统一入口决定时机和备用通道。
-        OnDropAnnounce?.Invoke(text);
+        if (!SceneMonitor.LoadingLocked) OnDropAnnounce?.Invoke(text);
     }
 
     /// <summary>面板抓取（原 HandleDropAnnounce，2026-09-28 回退时拆成"抓"与"念"两步）：
@@ -278,6 +284,13 @@ public static partial class PopupSpeaker
             }
         }
         catch { }
+    }
+
+    static void DiscardPendingDrops()
+    {
+        CancelDropTimers();
+        foreach (var gain in _pendingDropSpeech) SpeechHistory.AddObtained(gain);
+        _pendingDropSpeech.Clear();
     }
 
     static void CancelDropTimers()
@@ -302,11 +315,13 @@ public static partial class PopupSpeaker
         {
             try
             {
+                if (SceneMonitor.LoadingLocked || !_running ||
+                    !ReferenceEquals(System.Threading.Volatile.Read(ref _dropGuardTicket), ticket)) return;
                 FThreading.RunOnGameThread(() =>
                 {
                     try
                     {
-                        if (!_running || !IsSlotOwner()) return;
+                        if (SceneMonitor.LoadingLocked || !_running || !IsSlotOwner()) return;
                         if (!ReferenceEquals(System.Threading.Interlocked.CompareExchange(ref _dropGuardTicket, null, ticket), ticket)) return;
                         ForceFlushPendingDropSpeech();
                     }
@@ -342,11 +357,13 @@ public static partial class PopupSpeaker
         {
             try
             {
+                if (SceneMonitor.LoadingLocked || !_running ||
+                    !ReferenceEquals(System.Threading.Volatile.Read(ref _dropCoalesceTicket), ticket)) return;
                 FThreading.RunOnGameThread(() =>
                 {
                     try
                     {
-                        if (!_running || !IsSlotOwner()) return;
+                        if (SceneMonitor.LoadingLocked || !_running || !IsSlotOwner()) return;
                         if (!ReferenceEquals(System.Threading.Interlocked.CompareExchange(ref _dropCoalesceTicket, null, ticket), ticket)) return;
                         FlushPendingDropSpeech();
                     }
@@ -370,7 +387,7 @@ public static partial class PopupSpeaker
             var list = EnumerateFieldList(page, flags, "DropItemList", preserveNulls: true);
             for (int i = 0; i < list.Count; i++)
             {
-                if (list[i] is not UnrealEngine.UMG.UWidget ew || !ew.IsValidLowLevel())
+                if (list[i] is not UnrealEngine.UMG.UWidget ew || !PopupWidgetGuard.IsLive(ew))
                     continue;   // 空元素/无效控件不能证明退场，也不能让后面的槽位编号错位
                 var state = ReadFieldText(ew, flags, "ShowState");
                 if (RewardRules.Drops.IsConfirmedExitState(state))
@@ -425,7 +442,7 @@ public static partial class PopupSpeaker
             for (int i = 0; i < list.Count; i++)
             {
                 var e = list[i];
-                if (e is not UnrealEngine.UMG.UWidget ew || !ew.IsValidLowLevel())
+                if (e is not UnrealEngine.UMG.UWidget ew || !PopupWidgetGuard.IsLive(ew))
                 {
                     // 无效控件不能证明槽位已经退场，保留旧键。
                     continue;

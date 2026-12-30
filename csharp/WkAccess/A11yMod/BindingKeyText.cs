@@ -30,7 +30,6 @@ internal static class BindingKeyText
         if (gamepad)
         {
             // 第六批前手柄试听与路标是固定 LT；其他手柄条目在第五批已在核心。
-            if (!known && id == "kb.sound.preview") return "LT扳机，单次短按";
             return null;
         }
 

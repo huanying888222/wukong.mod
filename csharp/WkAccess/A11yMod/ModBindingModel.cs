@@ -40,6 +40,8 @@ internal enum BindingContext
     /// <summary>当前在跟路线导航；可与 World/原生界面位并存，不单独构成页面。</summary>
     Navigating = 1 << 18,
     OtherNativeUi = 1 << 19,
+    /// <summary>仅可查阅当前原生页详情。独立于 Inventory，不授权坐标、导航、解锁或其他操作。</summary>
+    NativeDetail = 1 << 20,
     EditableAll = World | Inventory | StoryMenu | ModSettings | Review | Help | NativeSettings | PlayerAttrMenu
         | EquipMain | BagMain | Shop | Craft | Shenhou | Collection | Settlement | SoundPreviewReady | Navigating | OtherNativeUi,
 }

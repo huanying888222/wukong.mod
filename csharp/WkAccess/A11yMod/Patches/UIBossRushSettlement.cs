@@ -25,7 +25,7 @@ namespace WkAccess.A11yMod.Patches;
 /// <c>BossRushSettlementAnnouncer.SetEventHooks(false)</c> 让它退回原来的 200ms 轮询
 /// （那套代码原样留着当保底）。宁可退回旧路，也不留半吊子的事件路。</para>
 ///
-/// <para>为什么按名字挂、每条自己 try/catch：同 <see cref="QuickItemSelectPatch"/>——
+/// <para>为什么按名字挂、每条自己 try/catch：同 <see cref="QuickItemResultPatch"/>——
 /// 属性式 <c>[HarmonyPatch]</c> 一旦找不到目标会连累 <c>PatchAll()</c> 后面所有补丁。</para>
 /// </summary>
 internal static class BossRushSettlementPatch

@@ -415,7 +415,7 @@ public static class LoadingTipsSpeaker
         {
             // AD659 第 22 项：只补普通加载小贴士，记的就是紧接着要念的完整“标题。正文”；
             // 与即时朗读共用可见性、换页、残影和已念判断，不额外开口。连战/复战旁白不记。
-            SpeechHistory.Add(text);
+            SpeechHistory.AddGuidance(text);
             A11yTolk.Speak(text, interrupt: false);
             string brief = body.Length > 24 ? body.Substring(0, 24) + "…" : body;
             A11yLog.Info($"[加载贴士] 读屏（第 {_spoken} 则）：{title}｜{brief}");

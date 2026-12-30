@@ -118,29 +118,6 @@ public static class EnvironmentScanner
         catch { return true; }
     }
 
-    /// <summary>重扫一次，返回<b>最近的活怪</b>（一只都没有 → null）。长按下键发现旧记录作废时用它改锁身边那只
-    /// （2026-11-07）：走的是与下键短按同一条收集管线，所以"环境生物"开关、半径、名字兜底全都一致。</summary>
-    public static ScanTarget? NearestLiveEnemy()
-    {
-        try
-        {
-            foreach (var t in ScanEnemies())
-            {
-                var a = t.Actor;
-                if (a == null || a.IsDestroyed) continue;
-                try
-                {
-                    var bar = BGU_DataUtil.GetReadOnlyData<BUC_UnitBarInfoData>(a);
-                    if (bar != null && bar.IsDead) continue;
-                }
-                catch { }
-                return t;
-            }
-        }
-        catch (Exception ex) { A11yLog.Warning($"[Scan] 重扫活怪异常: {ex.Message}"); }
-        return null;
-    }
-
     // 2026-12-24（模块化重构·Control 第一步）：类型类别名与 InteractMonitor 共用
     // BM/Features/Control/ControlInteractTypeNames.cs 那一份，不再各存一份（文字不变）。
 
@@ -150,6 +127,11 @@ public static class EnvironmentScanner
     public static List<ScanTarget> ScanInteractables()
     {
         _lastInteract = CollectInteractables();
+        if (_lastInteract.Count == 0)
+        {
+            LastSpokenInteract = null;
+            LastSpokenKind = null;
+        }
         return _lastInteract;
     }
 
@@ -487,7 +469,7 @@ public static class EnvironmentScanner
         }
 
         // 占位名（开发遗留"采集物测试"等）→ 采集物真名兜底：优先掉落物品名（"紫芝"），回退采集组名（"普通灵芝"）
-        if (string.IsNullOrEmpty(resolved) || resolved.Contains("测试"))
+        if (string.IsNullOrEmpty(resolved) || resolved!.Contains("测试"))
         {
             var itemName = ResolveCollectionDropItemName(actor);
             if (!string.IsNullOrEmpty(itemName)) { name = itemName!; return AppendDone(name, actor); }
@@ -600,6 +582,11 @@ public static class EnvironmentScanner
     public static List<ScanTarget> ScanEnemies()
     {
         _lastEnemies = CollectEnemies();
+        if (_lastEnemies.Count == 0)
+        {
+            LastSpokenEnemy = null;
+            LastSpokenKind = null;
+        }
         return _lastEnemies;
     }
 
@@ -777,6 +764,7 @@ public static class EnvironmentScanner
         // 跟随锁定怪物（2026-10-27）：扫到的正是"跟着的那只"、而它现在没被锁着 → 试一次回锁。
         // 这是那个功能**唯一的人工出路**（几何类丢锁游戏不发通知，不轮询就只能靠玩家重新扫到它）。
         global::WkAccess.BM.Battle.FollowLock.OnScanned(t?.Actor);
+        global::WkAccess.A11yMod.CombatFeedbackSession.SelectEnemy(t?.Actor);
         return t;
     }
 
@@ -831,6 +819,11 @@ public static class EnvironmentScanner
     public static List<ScanTarget> ScanBuildings()
     {
         _lastBuildings = CollectBuildings();
+        if (_lastBuildings.Count == 0)
+        {
+            LastSpokenBuilding = null;
+            LastSpokenKind = null;
+        }
         return _lastBuildings;
     }
 
@@ -854,7 +847,7 @@ public static class EnvironmentScanner
                     if (desc != null && !string.IsNullOrEmpty(desc.Name))
                     {
                         var resolved = B1WidgetResolvers.ResolveFText(desc.Name);
-                        if (!string.IsNullOrEmpty(resolved)) return resolved;
+                        if (!string.IsNullOrEmpty(resolved)) return resolved!;
                     }
                 }
             }
@@ -864,7 +857,7 @@ public static class EnvironmentScanner
                 if (data?.InteractiveUnitCommDesc != null)
                 {
                     var resolved = B1WidgetResolvers.ResolveFText(data.InteractiveUnitCommDesc.Name);
-                    if (!string.IsNullOrEmpty(resolved)) return resolved;
+                    if (!string.IsNullOrEmpty(resolved)) return resolved!;
                 }
             }
         }
@@ -932,7 +925,7 @@ public static class EnvironmentScanner
             if (data?.InteractiveUnitCommDesc != null)
             {
                 var resolved = B1WidgetResolvers.ResolveFText(data.InteractiveUnitCommDesc.Name);
-                if (!string.IsNullOrEmpty(resolved)) return resolved;
+                if (!string.IsNullOrEmpty(resolved)) return resolved!;
             }
         }
         catch { }

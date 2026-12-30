@@ -1,0 +1,73 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <OutputType>Exe</OutputType>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <RootNamespace>WkAccess.Checks</RootNamespace>
+    <Mod>../../WkAccess/Integration</Mod>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../../WkAccess/A11yMod/NativeUI/FocusReader.cs" Link="FocusReader.cs" />
+    <Compile Include="$(Mod)/Exploration/CollectionBook.cs" Link="Exploration/CollectionBook.cs" />
+    <Compile Include="$(Mod)/Exploration/CollectionBookSites.cs" Link="Exploration/CollectionBookSites.cs" />
+    <Compile Include="$(Mod)/Exploration/CollectionCatalog.cs" Link="Exploration/CollectionCatalog.cs" />
+    <Compile Include="$(Mod)/Exploration/CollectionEvidence.cs" Link="Exploration/CollectionEvidence.cs" />
+    <Compile Include="$(Mod)/Exploration/FlightAdvance.cs" Link="Exploration/FlightAdvance.cs" />
+    <Compile Include="$(Mod)/Exploration/FlightPath.cs" Link="Exploration/FlightPath.cs" />
+    <Compile Include="$(Mod)/Exploration/InteractionAngleLease.cs" Link="Exploration/InteractionAngleLease.cs" />
+    <Compile Include="$(Mod)/Exploration/InteractionState.cs" Link="Exploration/InteractionState.cs" />
+    <Compile Include="$(Mod)/Exploration/LocalRouteIdentity.cs" Link="Exploration/LocalRouteIdentity.cs" />
+    <Compile Include="$(Mod)/Exploration/MapJourney.cs" Link="Exploration/MapJourney.cs" />
+    <Compile Include="$(Mod)/Exploration/MapObjective.cs" Link="Exploration/MapObjective.cs" />
+    <Compile Include="$(Mod)/Exploration/NearbyTargets.cs" Link="Exploration/NearbyTargets.cs" />
+    <Compile Include="$(Mod)/Exploration/RemoteCollection.cs" Link="Exploration/RemoteCollection.cs" />
+    <Compile Include="$(Mod)/Exploration/RouteFollower.cs" Link="Exploration/RouteFollower.cs" />
+    <Compile Include="$(Mod)/Exploration/RoutePlanner.cs" Link="Exploration/RoutePlanner.cs" />
+    <Compile Include="$(Mod)/Exploration/RouteRetry.cs" Link="Exploration/RouteRetry.cs" />
+    <Compile Include="$(Mod)/Exploration/ShrineJourneyState.cs" Link="Exploration/ShrineJourneyState.cs" />
+    <Compile Include="$(Mod)/Exploration/ShrineRoute.cs" Link="Exploration/ShrineRoute.cs" />
+    <Compile Include="$(Mod)/Exploration/ShrineSearch.cs" Link="Exploration/ShrineSearch.cs" />
+    <Compile Include="$(Mod)/Exploration/ShrineTransit.cs" Link="Exploration/ShrineTransit.cs" />
+    <Compile Include="$(Mod)/Exploration/StationCommands.cs" Link="Exploration/StationCommands.cs" />
+    <Compile Include="$(Mod)/Exploration/StoryBrowser.cs" Link="Exploration/StoryBrowser.cs" />
+    <Compile Include="$(Mod)/Exploration/StoryCatalog.cs" Link="Exploration/StoryCatalog.cs" />
+    <Compile Include="$(Mod)/Exploration/StoryMeditation.cs" Link="Exploration/StoryMeditation.cs" />
+    <Compile Include="$(Mod)/Exploration/JumpArc.cs" Link="Exploration/JumpArc.cs" />
+    <Compile Include="$(Mod)/Exploration/SurfaceCorridor.cs" Link="Exploration/SurfaceCorridor.cs" />
+    <Compile Include="$(Mod)/Exploration/SurfaceMap.cs" Link="Exploration/SurfaceMap.cs" />
+    <Compile Include="$(Mod)/Exploration/SurfaceTransfers.cs" Link="Exploration/SurfaceTransfers.cs" />
+    <Compile Include="$(Mod)/Exploration/TeleportSession.cs" Link="Exploration/TeleportSession.cs" />
+    <Compile Include="$(Mod)/Exploration/TerrainEvidence.cs" Link="Exploration/TerrainEvidence.cs" />
+    <Compile Include="$(Mod)/Exploration/WalkClearance.cs" Link="Exploration/WalkClearance.cs" />
+    <Compile Include="$(Mod)/Exploration/NativeWalkCandidates.cs" Link="Exploration/NativeWalkCandidates.cs" />
+    <Compile Include="$(Mod)/Exploration/WalkSimulation.cs" Link="Exploration/WalkSimulation.cs" />
+    <Compile Include="$(Mod)/Exploration/WalkBlock.cs" Link="Exploration/WalkBlock.cs" />
+    <Compile Include="$(Mod)/Navigation/CameraFollow.cs" Link="Navigation/CameraFollow.cs" />
+    <Compile Include="$(Mod)/Navigation/DirectionText.cs" Link="Navigation/DirectionText.cs" />
+    <Compile Include="$(Mod)/Navigation/GroundProfile.cs" Link="Navigation/GroundProfile.cs" />
+    <Compile Include="$(Mod)/Navigation/RouteDistance.cs" Link="Navigation/RouteDistance.cs" />
+    <Compile Include="$(Mod)/Navigation/WorldPoint.cs" Link="Navigation/WorldPoint.cs" />
+    <Compile Include="$(Mod)/Runtime/RouteModel.cs" Link="Runtime/RouteModel.cs" />
+    <Compile Include="$(Mod)/Runtime/Catalog.cs" Link="Runtime/Catalog.cs" />
+    <Compile Include="$(Mod)/../BM/Navigation/AreasData.JsonParser.cs" Link="AreasData.JsonParser.cs" />
+    <Compile Include="$(Mod)/Runtime/StationMenu.cs" Link="Runtime/StationMenu.cs" />
+    <Compile Include="$(Mod)/Exploration/AreaState.cs" Link="Exploration/AreaState.cs" />
+    <Compile Include="$(Mod)/Exploration/TerrainSurvey.cs" Link="Exploration/TerrainSurvey.cs" />
+    <Compile Include="$(Mod)/Exploration/TerrainState.cs" Link="Exploration/TerrainState.cs" />
+    <Compile Include="$(Mod)/Exploration/AtlasState.cs" Link="Exploration/AtlasState.cs" />
+    <Compile Include="$(Mod)/Exploration/AheadReading.cs" Link="Exploration/AheadReading.cs" />
+    <Compile Include="$(Mod)/Navigation/GuidanceCues.cs" Link="Navigation/GuidanceCues.cs" />
+    <Compile Include="$(Mod)/Navigation/BeaconCadence.cs" Link="Navigation/BeaconCadence.cs" />
+    <Compile Include="$(Mod)/Runtime/RouteContext.cs" Link="Runtime/RouteContext.cs" />
+    <Compile Include="$(Mod)/Review/ReviewLog.cs" Link="Review/ReviewLog.cs" />
+    <Compile Include="$(Mod)/Speech/RouteCue.cs" Link="Speech/RouteCue.cs" />
+    <Compile Include="$(Mod)/Speech/SpeechQuery.cs" Link="Speech/SpeechQuery.cs" />
+    <Compile Include="../../WkAccess/A11yMod/NativeUI/ShrineFocusText.cs" Link="ShrineFocusText.cs" />
+    <Compile Include="../../WkAccess/A11yMod/NativeUI/InventoryTotals.cs" Link="InventoryTotals.cs" />
+    <Compile Include="$(Mod)/Runtime/ReadRequests.cs" Link="ReadRequests.cs" />
+    <Compile Include="$(Mod)/Runtime/RuntimeDiagnostics.cs" Link="RuntimeDiagnostics.cs" />
+    <EmbeddedResource Include="$(Mod)/Data/*.tsv;$(Mod)/Data/*.csv;$(Mod)/Data/*.json" LogicalName="WkAccess.%(Filename)%(Extension)" WithCulture="false" />
+    <None Update="cases.tsv" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+</Project>

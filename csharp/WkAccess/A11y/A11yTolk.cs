@@ -1,5 +1,10 @@
 using System;
 using System.Runtime.InteropServices;
+using System.Threading;
+using WkAccess.A11yMod;
+using WkAccess.BM;
+using WkAccess.BM.Battle;
+using WkAccess.BM.UI;
 
 namespace WkAccess.A11y;
 
@@ -100,6 +105,35 @@ public static class A11yTolk
     /// <summary>全局播报静音闸（设置菜单开门时置 true，其余播报闭嘴；菜单自己的播报走 bypassSuppress）。</summary>
     public static volatile bool Suppressed;
 
+    // Menu overrides never bypass map loading. A queued callback must also
+    // belong to the current map after the lock opens again.
+    static int _outputGeneration;
+    internal static int OutputGeneration => Volatile.Read(ref _outputGeneration);
+    internal static bool CanDeliver(int generation) =>
+        !SceneMonitor.LoadingLocked && generation == OutputGeneration;
+
+    internal static void OnLoadingStarted()
+    {
+        Interlocked.Increment(ref _outputGeneration);
+        _spokenOnce = false;
+        _busyUntilMs = Environment.TickCount;
+        _lastText = "";
+        // Only discard work owned by the mod. Never cancel screen-reader
+        // speech that may have been submitted by another application.
+        BannerHold.Cancel("地图加载");
+        PassiveSpeech.DiscardPending();
+        ResidentAudio.Output?.ClearAll();
+        UIFocusBuffer.ResetSpeech();
+        EnvironmentScanSpeaker.CancelCurrentScan();
+        BattleSpeaker.Stop();
+        AttackAlertMonitor.ClearPendingBells();
+        AchievementAnnouncer.DiscardPending();
+        SoundHintSpeaker.DiscardPending();
+        ChapterAwardAnnouncer.StopListening();
+        BossRushSettlementAnnouncer.StopListening();
+        PopupSpeaker.DiscardPendingSpeech();
+    }
+
     // ── 击败横幅"占用闸"（2026-10-17，用户要求：任何播报都得先给击败横幅让路）──────────
     // 口径：横幅开口那一拍关闸 → 横幅**真念完**才放行。占用期间别人的播报一律**压着**（不是丢掉），
     // 放行时按原顺序补念（用户 2026-10-17 选的是"全等"：连「躲」也等，不设豁免）。
@@ -135,6 +169,7 @@ public static class A11yTolk
     public static void EndHold(string reason)
     {
         var session = PassiveSpeech.Current;
+        int generation = OutputGeneration;
         List<HeldLine> batch;
         int dropped;
         lock (_heldLock)
@@ -152,17 +187,18 @@ public static class A11yTolk
         // Tolk 那条路一直是游戏线程在用（见 PassiveSpeech.SpeakViaTolk 的注释）；
         // 而放闸的触发点有三个不在游戏线程（哨子回调线程 / 两张一次性表，只有页面事件那条在），
         // 所以整批补念先挪回游戏线程再开口。
-        try { FThreading.RunOnGameThread(() => FlushHeld(session, batch)); }
-        catch { FlushHeld(session, batch); }
+        if (batch.Count == 0 || !CanDeliver(generation)) return;
+        try { FThreading.RunOnGameThread(() => FlushHeld(session, generation, batch)); }
+        catch { FlushHeld(session, generation, batch); }
     }
 
     /// <summary>把压住的一批按原顺序补念（第一条抢断式、其余排队式）。</summary>
-    static void FlushHeld(PassiveSpeech.Session session, List<HeldLine> batch)
+    static void FlushHeld(PassiveSpeech.Session session, int generation, List<HeldLine> batch)
     {
         for (int i = 0; i < batch.Count; i++)
         {
             // EndHold 已把这批从 _heldLines 取走，卸载时 AbandonHold 无法再撤回它。
-            if (!session.Alive) return;
+            if (!session.Alive || !CanDeliver(generation)) return;
             try { Speak(batch[i].Text, interrupt: i == 0, bypassSuppress: batch[i].BypassSuppress); }
             catch { }
         }
@@ -177,11 +213,12 @@ public static class A11yTolk
     }
 
     /// <summary>压住一条（占用期内 <see cref="Speak"/> 的入口）。</summary>
-    static void HoldLine(string text, bool bypassSuppress)
+    static void HoldLine(string text, bool bypassSuppress, int generation)
     {
         bool dropped;
         lock (_heldLock)
         {
+            if (!_holdActive || !CanDeliver(generation)) return;
             dropped = false;
             if (_heldLines.Count >= HeldCap) { _heldLines.RemoveAt(0); _heldDropped++; dropped = true; }
             _heldLines.Add(new HeldLine(text, bypassSuppress));
@@ -267,6 +304,21 @@ public static class A11yTolk
     /// 名字来自 Tolk 的 NVDA 驱动构造参数 <c>ScreenReaderDriver(L"NVDA", ...)</c>
     /// （sig-a11y/tolk 的 ScreenReaderDriverNVDA.cpp，2026-10-07 核），认不出来时是 "unknown"。
     /// 顺带触发一次 Tolk 懒加载（和 Speak 里那条同一个 EnsureLoaded，不会重复动手）。</summary>
+    internal static string CurrentReader()
+    {
+        EnsureLoaded();
+        if (_loaded)
+        {
+            try
+            {
+                var name = Marshal.PtrToStringUni(Tolk_DetectScreenReader());
+                if (!string.IsNullOrWhiteSpace(name)) return name!;
+            }
+            catch (Exception e) { A11yLog.Warning("读取读屏器名称失败 " + e.Message); }
+        }
+        return "未检测到读屏器";
+    }
+
     public static bool IsNvdaReader()
     {
         EnsureLoaded();
@@ -309,8 +361,10 @@ public static class A11yTolk
     /// 不是静音开关；静音另有 <see cref="Suppressed"/>）。</para></summary>
     public static void Silence()
     {
+        int generation = OutputGeneration;
+        if (!CanDeliver(generation)) return;
         EnsureLoaded();
-        if (!_loaded) return;
+        if (!_loaded || !CanDeliver(generation)) return;
         try
         {
             Tolk_Silence();
@@ -335,7 +389,8 @@ public static class A11yTolk
 
     public static void Speak(string text, bool interrupt = false, bool bypassSuppress = false, bool bypassBannerHold = false)
     {
-        if (string.IsNullOrEmpty(text)) return;
+        int generation = OutputGeneration;
+        if (string.IsNullOrEmpty(text) || !CanDeliver(generation)) return;
         if (Suppressed && !bypassSuppress)
         {
             // 2026-09-23：静音闸挡下的播报原来完全没痕迹——日志照写"朗读"，实际一个字没出，
@@ -349,7 +404,7 @@ public static class A11yTolk
         // 位置在静音闸**之后**：设置菜单开着时照旧"挡下 + 留痕"，不改成压着（行为与改动前一致）。
         if (_holdActive && !bypassBannerHold)
         {
-            HoldLine(text, bypassSuppress);
+            HoldLine(text, bypassSuppress, generation);
             return;
         }
 
@@ -380,6 +435,7 @@ public static class A11yTolk
             // 清不成只是没清成，照样往下念，所以不看返回值；_lastText 此刻还是上一句。
             if (interrupt && UseBoySilence())
             {
+                if (!CanDeliver(generation)) return;
                 bool stopped = Tolk_Silence();
                 A11yLog.Debug($"{Prefix} ⏹ 保益清队={stopped}，随后开口（上一句\"{Head(_lastText)}\"）");
             }
@@ -396,7 +452,7 @@ public static class A11yTolk
                 PassiveSpeech.NotifyActiveInterrupt();
             }
 
-            if (!Tolk_Speak(text, interrupt))
+            if (CanDeliver(generation) && !Tolk_Speak(text, interrupt))
             {
                 A11yLog.Warning($"{Prefix} Tolk_Speak returned false: \"{text}\"");
             }

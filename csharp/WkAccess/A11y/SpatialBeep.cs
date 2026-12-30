@@ -478,13 +478,16 @@ public static class SpatialBeep
     /// （最多再乘 0.615 = −4.2 dB）。换成的闷咚本来就比原来的铃轻 2 dB，再叠这一层就真会听不清；
     /// 关掉之后远处反而比换音色前响 2.2 dB。路标声呐 2026-10-09 就是这么处理的，口径一致。</para></summary>
     public static void PlaySampleDedicated(double azimuthDeg, double distMeters)
+        => TryPlaySampleDedicated(azimuthDeg, distMeters);
+
+    internal static bool TryPlaySampleDedicated(double azimuthDeg, double distMeters)
     {
         // 2026-10-27：音色由设置菜单切（低沉/高亢），**这里只是换成对应那份样本**。
         // 下面两行一个字没动——音量读 _beaconVolume、地板仍是 0.14，所以换音色后两条设置照样生效。
         var tone = CurrentBeaconTone ?? _ping;
-        if (_hrirs == null || tone == null) return;
+        if (_hrirs == null || tone == null) return false;
         int vol = _beaconVolume;
-        if (vol <= 0) return;   // 静音：连播放器都不占，也不去掐别的声道
+        if (vol <= 0) return false;
         lock (_beaconLock)
         {
             try
@@ -495,11 +498,12 @@ public static class SpatialBeep
                 // 4 参重载 = (方位, 距离, 距离地板, 音量倍数)。
                 // **第 4 个位置是音量倍数、不是压缩系数**（路标声呐就是栽在这里，见 _beaconVolume 的注释）
                 provider.SetTarget(azimuthDeg, distMeters, 0.14, vol / 100.0);
-                ResidentAudio.Submit(AudioLane.RouteSonar, provider);
+                return ResidentAudio.Submit(AudioLane.RouteSonar, provider);
             }
             catch (Exception ex)
             {
                 A11yLog.Error($"[SpatialBeep] dedicated Play 异常: {ex.Message}");
+                return false;
             }
         }
     }

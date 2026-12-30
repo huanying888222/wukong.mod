@@ -17,8 +17,7 @@ namespace WkAccess.A11yMod.Patches;
 /// 协作版摘录里的 &lt;CreateOnActorSetShortCutCallBack&gt; 是另一条 GSE 客户端的闭包路径，
 /// 且会回收参数，不用于这里的 UI 回包。
 ///
-/// 10：BagItemBlind.OnItemChange 由 DSRoleItem.SetNum → GSUIBiProp.SetValue 同步触发，
-/// 新数量已经写入数据。后置只观察结果，不依赖按键/槽位/预计消耗；没有定时器和后台任务。
+/// 数量反馈由当前角色的 Evt_TriggerItemEffectReal 统一确认。
 /// </summary>
 internal static class QuickItemResultPatch
 {
@@ -35,10 +34,9 @@ internal static class QuickItemResultPatch
     static readonly object LifecycleGate = new object();
     static readonly object SeenGate = new object();
     static readonly List<BindingStamp> SeenBindings = new List<BindingStamp>();
-    static readonly QuickItemUseGate UseGate = new QuickItemUseGate();
+    static object? _bindingRoot;
     static Harmony? _harmony;
     static MethodBase? _rpcTarget;
-    static MethodBase? _bagTarget;
     static volatile bool _enabled;
     static volatile object? _run;
 
@@ -69,7 +67,7 @@ internal static class QuickItemResultPatch
         {
             Stop();
             _harmony = harmony;
-            bool rpc = false, bag = false;
+            bool rpc = false;
             try
             {
                 var target = AccessTools.Method(typeof(CSRpc), nameof(CSRpc.InvokeRpcCallBack),
@@ -82,34 +80,15 @@ internal static class QuickItemResultPatch
             }
             catch (Exception ex) { A11yLog.Warning(LogPrefix + "07 回包钩子挂载失败：" + ex.GetBaseException().Message); }
 
-            try
-            {
-                var target = AccessTools.Method(typeof(BagItemBlind), nameof(BagItemBlind.OnItemChange),
-                    new[] { typeof(ChangeReason), typeof(int), typeof(int) });
-                var postfix = AccessTools.Method(typeof(QuickItemResultPatch), nameof(OnItemChanged));
-                if (target == null || postfix == null) throw new MissingMethodException("BagItemBlind.OnItemChange");
-                harmony.Patch(target, prefix: new HarmonyMethod(typeof(QuickItemResultPatch), nameof(Begin)), postfix: new HarmonyMethod(postfix));
-                _bagTarget = target;
-                bag = true;
-            }
-            catch (Exception ex) { A11yLog.Warning(LogPrefix + "10 用量钩子挂载失败：" + ex.GetBaseException().Message); }
-
-            if (rpc || bag)
+            if (rpc)
             {
                 _run = new object();
                 _enabled = true;
-                A11yLog.Info(LogPrefix + "已挂载：07=" + (rpc ? "RPC回包" : "失败")
-                    + "，10=" + (bag ? "背包数量变更" : "失败"));
             }
-            else
-            {
-                _harmony = null;
-                A11yLog.Warning(LogPrefix + "两个结果钩子都未挂载");
-            }
+            else _harmony = null;
         }
     }
 
-    /// <summary>ModMain.DeInit 在拆其它事件时调用；先闭闸清账，再只摘本组两组钩子。</summary>
     internal static void Stop()
     {
         lock (LifecycleGate)
@@ -118,10 +97,8 @@ internal static class QuickItemResultPatch
             _run = null;
             var harmony = _harmony;
             var rpcTarget = _rpcTarget;
-            var bagTarget = _bagTarget;
             _harmony = null;
             _rpcTarget = null;
-            _bagTarget = null;
             if (harmony != null)
             {
                 try
@@ -131,36 +108,23 @@ internal static class QuickItemResultPatch
                     if (rpcTarget != null && rpcPostfix != null) harmony.Unpatch(rpcTarget, rpcPostfix);
                 }
                 catch { }
-                try
-                {
-                    if (bagTarget != null) harmony.Unpatch(bagTarget, AccessTools.Method(typeof(QuickItemResultPatch), nameof(Begin)));
-                    var bagPostfix = AccessTools.Method(typeof(QuickItemResultPatch), nameof(OnItemChanged));
-                    if (bagTarget != null && bagPostfix != null) harmony.Unpatch(bagTarget, bagPostfix);
-                }
-                catch { }
             }
             lock (SeenGate) SeenBindings.Clear();
-            UseGate.Reset();
+            _bindingRoot = null;
         }
-    }
-
-    static void ClearBindings()
-    {
-        lock (SeenGate) SeenBindings.Clear();
     }
 
     static void NoteCurrentSession()
     {
-        var player = GSG.GamePlayer;
         var root = QuickItemResultReader.ReadSessionRoot();
-        var world = QuickItemResultReader.ReadSessionWorld();
-        if (UseGate.NoteSession(player, root, world, GameState.CurrentLevelId)) ClearBindings();
+        lock (SeenGate)
+        {
+            if (ReferenceEquals(_bindingRoot, root)) return;
+            _bindingRoot = root;
+            SeenBindings.Clear();
+        }
     }
 
-    /// <summary>
-    /// 同一 RPC 包装或同一 Txnid 的重复回包只处理一次。非零 Txnid 按 (CSRpc 实例,Txnid)，
-    /// 零流水属于通知，不作应答。有界 64 条，不按时间屏蔽合法的新配置。
-    /// </summary>
     static bool AcceptBinding(CSRpc owner, CSMsg request)
     {
         ulong txn = request.Head.Txnid;
@@ -272,37 +236,4 @@ internal static class QuickItemResultPatch
 
     // Harmony postfix: BagItemBlind.OnItemChange(ChangeReason Reason, int OldValue, int NewValue)
     // ___MyPlayerState 注入游戏原方法的私有字段；只读，不改。
-    static void OnItemChanged(BagItemBlind __instance, APlayerState ___MyPlayerState,
-        ChangeReason Reason, int OldValue, int NewValue, Scope __state)
-    {
-        try
-        {
-            if (!_enabled || !__state.Current || __instance == null || Reason == null) return;
-            if (ReferenceEquals(Reason, ChangeReason.UiInit)) return;
-            if (!QuickItemResultReader.IsLocalPlayerBag(__instance, ___MyPlayerState)) return;
-            int itemId = __instance.ItemID;
-            if (itemId <= 0 || OldValue < 0 || NewValue < 0 || OldValue == NewValue) return;
-            if (!QuickItemResultReader.TryReadRemaining(itemId, out int actual) || actual != NewValue) return;
-
-            NoteCurrentSession();
-            bool eligible = OldValue > NewValue
-                && QuickItemResultReader.IsNativeUse(Reason)
-                && QuickItemResultReader.IsUsableConsumable(itemId);
-            if (!eligible || !GameState.IsInGame)
-            {
-                UseGate.ObserveUse(itemId, OldValue, NewValue, false);
-                return;
-            }
-
-            var text = QuickItemResultPolicy.UseText(QuickItemResultReader.ResolveItemName(itemId), actual);
-            if (text == null)
-            {
-                A11yLog.Warning(LogPrefix + "实际使用已扣减但名称读不到，不报剩余数量");
-                return;
-            }
-            if (!__state.Current || !UseGate.ObserveUse(itemId, OldValue, NewValue, true)) return;
-            A11yTolk.Speak(text, interrupt: true);
-        }
-        catch (Exception ex) { A11yLog.Warning(LogPrefix + "10 数量回调异常：" + ex.GetBaseException().Message); }
-    }
 }

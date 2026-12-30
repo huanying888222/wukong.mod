@@ -22,7 +22,7 @@ namespace WkAccess.BM.Battle;
 ///
 /// <para><b>完全不管强行锁定</b>：mod 自己的锁槽（<see cref="NavMenu.ForceLockEnemy"/>，装槽 + 带路导航）
 /// 与本功能毫无关系——它不武装本功能、本功能也不碰它。2026-10-27 那条「锁完等 Tab」的闸
-/// （<see cref="AutoPath.NoteMonsterForcedLock"/>）只由强行锁定设置，本文件一次都不调它。</para>
+/// （<see cref="global::WkAccess.Integration.Journey.TakeOver"/>）只由强行锁定设置，本文件一次都不调它。</para>
 ///
 /// <para><b>全程不轮询</b>（用户 2026-10-27 的硬约束，<see cref="AttackAlertMonitor"/> 那类
 /// "每 N 毫秒问一次"在这里一个都没有）：回锁只有两处触发——
@@ -77,6 +77,7 @@ public static class FollowLock
     // ── 跟着谁 ──
     static AActor? _target;          // 跟着的那只（活着的敌人）
     static string _targetName = "";
+    static int _targetForm;
 
     // ── 目标单位的状态层订阅（per-unit，照 AttackAlertMonitor 的订阅簿）──
     static BUS_GSEventCollection? _targetCol;
@@ -178,7 +179,7 @@ public static class FollowLock
     {
         try
         {
-            if (!Enabled) return;
+            if (!Enabled || !SceneMonitor.WorldReady) return;
 
             // 换 pawn 通知挂在世界级的玩家事件集上，比 pawn 本身先就绪，所以先订它
             SubscribePawnChange();
@@ -596,13 +597,16 @@ public static class FollowLock
         if (_attempting || !Enabled || target == null) return;
         var pawn = WkUtils.GetControlledPawn();
         if (pawn == null || pawn.IsDestroyed) return;
-        if (ReferenceEquals(LockedActor(pawn), target))
+        var liveTarget = LockedActor(pawn);
+        if (ReferenceEquals(liveTarget, target))
         {
             _lostNoticed = false;   // 已经锁着它（自己回来了/玩家又锁上了）：下一轮丢了要能再念
             _failStreak = 0;
             return;
         }
 
+        if (liveTarget != null || !_lostNoticed || !ReferenceEquals(_subscribedPawn, pawn) ||
+            !BGUFunctionLibraryCS.BGUIsUnitInBattle(pawn)) return;
         var now = Environment.TickCount;
         if (now < _retryGateMs) return;   // 刚被拒过：同一秒里的状态连发别再试（1 秒后照常放行）
         if (!GuardsOk(out string blocked))
@@ -614,6 +618,11 @@ public static class FollowLock
         if (target.IsDestroyed) { StandDown("目标已销毁"); return; }
         if (target is not BGUCharacterCS chr) { StandDown("目标不是活体单位"); return; }
         if (!IsFollowable(target)) { StandDown("目标不再是活着的敌人"); return; }
+        if (_targetForm <= 0 || chr.GetResID() != _targetForm)
+        {
+            StandDown("目标形态已经变化");
+            return;
+        }
         if (BGUFunctionLibraryCS.BGUHasUnitSimpleState(chr, EBGUSimpleState.CantBeLock))
         {
             if (now - _lastMissMs >= PROBE_GAP_MS)
@@ -654,6 +663,10 @@ public static class FollowLock
             return;
         }
 
+        if (WkUtils.GetPlayerController() is not APlayerController { IsDestroyed: false } controller ||
+            !global::WkAccess.A11yMod.TargetVisibility.Clear(pawn, controller, chr,
+                hit.LockTargetType == ELockTargetType.SkeletonSocket ? hit.LockTargetSkeletonSocketName : null) ||
+            !ReferenceEquals(target, _target) || LockedActor(pawn) != null) return;
         _attempting = true;
         try { GameTargetLock.CallLock(pawn, target, $"跟随回锁 {_targetName}"); }
         finally { _attempting = false; }
@@ -713,6 +726,7 @@ public static class FollowLock
 
         UnsubscribeTarget();
         _target = actor;
+        _targetForm = chr.GetResID();
         _targetName = string.IsNullOrWhiteSpace(name) ? "那只怪" : name;
         _lostNoticed = false;                 // 换了目标：上一轮"丢锁已记录"作废
         _retryGateMs = 0;                     // 换了目标：上一只"刚被拒"的闸作废
@@ -730,6 +744,11 @@ public static class FollowLock
     }
 
     /// <summary>松手（不播报）：退掉目标单位的状态订阅，忘掉跟着的那只。</summary>
+    internal static void CancelManual(AActor? target)
+    {
+        if (target != null && ReferenceEquals(target, _target)) StandDown("玩家主动解除锁定");
+    }
+
     static void StandDown(string why)
     {
         if (_target == null) return;
@@ -741,6 +760,7 @@ public static class FollowLock
     static void ClearTarget()
     {
         _target = null;
+        _targetForm = 0;
         _targetName = "";
         _retryGateMs = 0;
         _failStreak = 0;
@@ -758,7 +778,7 @@ public static class FollowLock
         var now = Environment.TickCount;
         if (now - _lastLostMs < SPEECH_GAP_MS) return;
         _lastLostMs = now;
-        Say("锁定丢失");
+        Say(global::WkAccess.A11yMod.CombatText.Labels["lock.cancel"]);
     }
 
     /// <summary>「锁定成功」：与回车那条路的用词一致，排队式、同一只 3 秒一次。</summary>

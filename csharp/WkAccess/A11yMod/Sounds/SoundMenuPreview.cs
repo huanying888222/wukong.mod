@@ -10,6 +10,7 @@ internal static class SoundMenuPreview
 {
     internal static void Stop()
     {
+        ResidentAudio.Clear(AudioLane.Preview);
         try { SpatialBeep.StopPreview(); }
         catch (Exception ex) { A11yLog.Warning($"[SoundMenu] 停止空间试听异常: {ex.GetType().Name}"); }
         try { EnemyHealthAlerts.StopPreview(); }

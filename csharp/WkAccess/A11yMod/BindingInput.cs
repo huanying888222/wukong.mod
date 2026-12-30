@@ -15,6 +15,33 @@ internal static class BindingInput
     static readonly HashSet<FKey> HelpPad = new();
     static bool _lt, _rt;
     static bool _active;
+    static volatile int _loadingGeneration;
+    internal static bool Loading => SceneMonitor.LoadingLocked;
+    internal static int LoadingGeneration => _loadingGeneration;
+
+    // Called on the game thread when a new loading screen takes ownership.
+    // Cancel the gesture, including the pending release, without dispatching it.
+    internal static void BeginLoading()
+    {
+        unchecked { ++_loadingGeneration; }
+        KeyboardPoller.BeginLoading();
+        XInputPoller.BeginLoading();
+        CameraTurnKeys.BeginLoading();
+        NativeKeySettings.BeginLoading();
+        Reset();
+        MouseHoldKeys.RecheckGates();
+        RightSideKeys.RecheckGates();
+    }
+
+    internal static void Dispatch(Action action)
+    {
+        int generation = _loadingGeneration;
+        if (Loading) return;
+        FThreading.RunOnGameThread(() =>
+        {
+            if (generation == _loadingGeneration && !Loading) action();
+        });
+    }
     internal static bool Editing => BindingEditor.IsOpen;
     internal static bool Modal => PageHelpAction.IsOpen || PadTableRuntime.IsReading
         || PadTableRuntime.IsEditorActive || ReviewMode.IsOpen || ModBindingCore.IsCapturing || BindingEditor.IsOpen;
@@ -29,11 +56,7 @@ internal static class BindingInput
         PageHelpAction.ModKeyLabel = BindingScene.Label;
         BindingScene.ResetDevice();
         ReviewShortcutGamepad.ResetWorldInput = XInputPoller.ResetBindingInput;
-        foreach (var slot in QuickSlotAction.Slots)
-        {
-            string id = slot.Id;
-            ModBindingCore.SetHandler(id, pad => !pad && QuickSlotAction.TryUse(id));
-        }
+        QuickSlotAction.RegisterBindings();
         QuickSlotAction.SetPressedBindingProbe(id => SlotKeys.TryGetValue(id, out var key) ? key : (FKey?)null);
         ModBindingCore.SetHandler("kb.ui.help", pad =>
         {
@@ -90,7 +113,8 @@ internal static class BindingInput
 
     internal static void Reset()
     {
-        BindingEditorHost.FocusLost();
+        try { BindingEditorHost.FocusLost(); }
+        catch (Exception ex) { A11yLog.Warning("[改键] 释放输入时无法恢复焦点 " + ex.Message); }
         BindingScene.ResetDevice();
         BindingHold.Cancel();
         BindingNative.Reset();
@@ -132,6 +156,7 @@ internal static class BindingInput
 
     internal static bool KeyDown(FKey key, bool shift, bool ctrl, bool alt)
     {
+        if (Loading) return true;
         if (!_active) return false;
         if (RightSideKeys.IsSyntheticEcho(key)) return true;
         BindingScene.Observe(false);
@@ -157,6 +182,7 @@ internal static class BindingInput
 
     internal static bool KeyUp(FKey key)
     {
+        if (Loading) return true;
         if (!_active) return false;
         if (RightSideKeys.IsSyntheticEcho(key)) return true;
         BindingHold.Release(false, KeyTable.KeyName(key));
@@ -182,6 +208,7 @@ internal static class BindingInput
 
     internal static bool Pad(FKey key, bool down)
     {
+        if (Loading) return true;
         if (!_active || !IsPad(key)) return false;
         if (!GameWindow.IsForeground()) { Reset(); return true; }
         if (down) BindingScene.Observe(true);
@@ -211,7 +238,7 @@ internal static class BindingInput
             return true;
         }
         var context = Context();
-        if ((context & (BindingContext.World | BindingContext.Inventory)) == 0)
+        if ((context & (BindingContext.World | BindingContext.Inventory | BindingContext.NativeDetail)) == 0)
         {
             ModBindingCore.ResetPadEdges();
             return false;
@@ -224,6 +251,7 @@ internal static class BindingInput
     // 复用既有手柄采样，只转发扳机边沿和已按住的手势。
     internal static bool Tick(bool left, bool right)
     {
+        if (Loading) return true;
         if (!_active) return false;
         if (!GameWindow.IsForeground()) { Reset(); return true; }
         if ((left && !_lt) || (right && !_rt)) BindingScene.Observe(true);
@@ -234,7 +262,7 @@ internal static class BindingInput
             return true;
         }
         bool capture = ModBindingCore.IsCapturing;
-        if (!capture && (PageHelpAction.IsOpen || PadTableRuntime.IsReading || PadTableRuntime.IsEditorActive || KeyCapture.IsActive))
+        if (!capture && (PageHelpAction.IsOpen || PadTableRuntime.IsReading || PadTableRuntime.IsEditorActive))
         {
             _lt = left; _rt = right;
             if (BindingPad.HasLiveState) ModBindingCore.ResetPadEdges();

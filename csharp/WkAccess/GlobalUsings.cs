@@ -1,5 +1,7 @@
 /* BCL */
 global using System;
+global using WkAccess.Core.Interface;
+global using WkAccess.Core.Review;
 global using System.Collections.Generic;
 global using System.IO;
 global using System.Linq;

@@ -1,4 +1,4 @@
-﻿using WkAccess.A11y;
+using WkAccess.A11y;
 using WkAccess.BM.UI;
 
 namespace WkAccess.A11yMod;
@@ -11,7 +11,6 @@ namespace WkAccess.A11yMod;
 internal static class PageHelpAction
 {
     internal const string ActionId = "kb.ui.help";
-    const int MaximumRows = 48;
     const int MaximumActionChars = 36;
 
     static bool _open, _viewPad;
@@ -25,7 +24,7 @@ internal static class PageHelpAction
 
     /// <summary>
     /// Teacher/student-5 adapter: valid MOD key label for (action ID, gamepad), or null when unbound.
-    /// Read on every capture, never cached; returning null/empty makes that operation disappear.
+    /// Resolve on each query. The profile overview labels unbound actions explicitly.
     /// </summary>
     public static Func<string, bool, string?>? ModKeyLabel { get; set; }
 
@@ -206,18 +205,19 @@ internal static class PageHelpAction
                 catch (Exception ex)
                 {
                     Warn("mod-key", ex);
-                    key = null;
+                    continue;
                 }
             }
             else key = offer.Key;
             key = CompactKey(key);
+            if (key == null && offer.ShowUnbound && offer.Kind == PageHelpKeyKind.ModAction)
+                key = "未绑定";
             if (key == null) continue;
             string action = CompactAction(offer.Action);
             if (action.Length == 0) continue;
             string line = key + " " + action;
             if (!lines.Add(line)) continue;
             result.Add(line);
-            if (result.Count >= MaximumRows) break;
         }
         return result;
     }

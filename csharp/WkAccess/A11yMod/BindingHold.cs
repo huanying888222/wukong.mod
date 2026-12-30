@@ -141,6 +141,7 @@ internal static class BindingHold
     /// </summary>
     internal static bool Press(string id, bool pad, string control, IEnumerable<string>? participants)
     {
+        if (BindingInput.Loading) return false;
         if (string.IsNullOrEmpty(control) || !IsContinuous(id)) return false;
         var parts = new List<string>(4) { control };
         if (participants != null)

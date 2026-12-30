@@ -19,6 +19,8 @@ internal sealed class PageHelpOffer
     public int Priority { get; set; } = 100;
     /// <summary>False for a row that is known but not currently usable.</summary>
     public bool Available { get; set; } = true;
+    // Only explicitly documented menu/profile actions can display a missing binding.
+    public bool ShowUnbound { get; set; }
 
     public PageHelpOffer Clone() => (PageHelpOffer)MemberwiseClone();
 }

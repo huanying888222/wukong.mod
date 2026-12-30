@@ -20,7 +20,7 @@ internal static class NativeKeyText
         {
             try
             {
-                text = GSB1UIUtil.GetUIWordDescFText((EUIWordID)wordId)?.ToString();
+                text = OwnedGameText.UiWord((EUIWordID)wordId);
                 if (!string.IsNullOrWhiteSpace(text) && !B1WidgetResolvers.LooksLikeLocKey(text)) return text!;
             }
             catch (Exception ex) { A11yLog.Warning($"[NativeUnbind] localization: {ex.GetType().Name}"); }

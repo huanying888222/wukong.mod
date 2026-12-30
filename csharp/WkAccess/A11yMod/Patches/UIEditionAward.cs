@@ -24,7 +24,7 @@ namespace WkAccess.A11yMod.Patches;
 ///
 /// <para><b>为什么按名字挂、每条自己 try/catch</b>：属性式 <c>[HarmonyPatch]</c> 补丁全在
 /// <c>ModMain</c> 那一次 <c>PatchAll()</c> 里一起挂，任何一个目标找不到都会抛出去，连累后面所有补丁。
-/// 这里照 <see cref="QuickItemSelectPatch"/>/<see cref="ChapterAwardPatch"/> 那套：每条自己 try/catch，
+/// 这里照 <see cref="QuickItemResultPatch"/>/<see cref="ChapterAwardPatch"/> 那套：每条自己 try/catch，
 /// 挂不上只写一行警告、游戏里一切照旧。补丁按固定 owner id 挂，热重载时被现成的
 /// <c>UnpatchAll(HarmonyId)</c> 摘干净，不会念两遍。</para>
 /// </summary>

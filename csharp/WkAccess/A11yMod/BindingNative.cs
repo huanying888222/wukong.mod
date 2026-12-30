@@ -240,6 +240,7 @@ internal static class BindingNative
     static bool TryPrepare(string? id, bool pad, BindingContext context, out Target target, out Candidate candidate, out string why)
     {
         target = null!; candidate = null!; why = "";
+        if (BindingInput.Loading) { why = "加载中"; return false; }
         var found = Find(id);
         if (found == null) { why = "不是本组四个原生动作"; return false; }
         target = found;

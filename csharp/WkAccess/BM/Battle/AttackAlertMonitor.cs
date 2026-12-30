@@ -522,17 +522,22 @@ public static class AttackAlertMonitor
 
     /// <summary>不在游戏里（回主菜单/换档）整体复位：起手账、响铃、闸门账一律清空，表停掉。
     /// 2026-10-11 前这几行在 100ms 调度 Tick 的开头，Tick 已撤，挪到这里（3 秒节流够用）。</summary>
+    internal static void ClearPendingBells()
+    {
+        _skeletonBells.Clear();
+        try { _bellTimer?.Change(Timeout.Infinite, Timeout.Infinite); } catch { }
+    }
+
     static void ResetBattleState()
     {
         _lastBellMs = 0;
         _skeletonRingsPerCast.Clear();
         _lastWaveTableRingMs.Clear();
         _lastCastMs.Clear();
-        _skeletonBells.Clear();
+        ClearPendingBells();
         _waveBellsPerCast.Clear();
         _lastWaveBellMs.Clear();
         _lastMoveBellMs.Clear();
-        try { _bellTimer?.Change(Timeout.Infinite, Timeout.Infinite); } catch { }
     }
 
 

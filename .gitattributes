@@ -4,3 +4,12 @@
 # Stable packaging verifies these narration assets byte for byte.
 assets/wkad-zh-Hans/*.tsv text eol=lf
 assets/wkad-zh-Hans/*.wav binary
+csharp/NavigationData/*.gz binary
+csharp/TestSupport/*.dll binary
+csharp/WkAccess/sounds/*.wav binary
+test-build/route11/Runtime.zip binary
+test-build/route11/Files.sha256 text eol=lf
+*.cmd text eol=crlf
+# Empty trailing TSV fields are structural data.
+csharp/WkAccess/Integration/Data/*.tsv whitespace=-blank-at-eol
+csharp/tests/Routes/*.tsv whitespace=-blank-at-eol

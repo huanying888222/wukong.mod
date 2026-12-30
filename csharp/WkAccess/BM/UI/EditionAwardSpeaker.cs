@@ -93,7 +93,7 @@ public static class EditionAwardSpeaker
                 if (root != null && root.IsValidLowLevel())
                     name = FindFirstTextRecursive(root, 0, 12) ?? "";
             }
-            if (string.IsNullOrEmpty(name)) return;
+            if (name is not { Length: > 0 }) return;
 
             var text = string.IsNullOrEmpty(tips) ? name : $"{name}，{tips}";
             if (text == _lastText) return;

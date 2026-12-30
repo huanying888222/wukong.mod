@@ -257,7 +257,7 @@ public static class FarmAnnouncer
             try
             {
                 var ex = UIScreenTextProvider.Extract(cell);
-                if (!string.IsNullOrWhiteSpace(ex)) label = ex.Trim();
+                if (ex != null && !string.IsNullOrWhiteSpace(ex)) label = ex.Trim();
             }
             catch { }
         }

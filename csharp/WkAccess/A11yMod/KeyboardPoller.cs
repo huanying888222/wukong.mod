@@ -60,10 +60,6 @@ namespace WkAccess.A11yMod;
 /// 同口径）。事件式下这道闸天然成立（窗口不在前台游戏收不到键），但照旧留着挡意外，
 /// 且被挡时只留一行日志（每个"失焦段"一行，不刷屏）。</para>
 ///
-/// <para><b>改键态</b>：玩家在「键位设置」里进了编辑态时，每一个按下<b>先送给
-/// <see cref="KeyCapture"/></b>；它说"这一下归我"（返回真）就到此为止——<b>所有功能键静默</b>，
-/// 不然玩家想绑 <c>O</c>，一按 <c>O</c> 扫描先响了。</para>
-///
 /// <para><b>日志</b>：每一下都留一行 Info —— <c>[键位] 按下: O（Shift=否 Ctrl=否 Alt=否）</c>；
 /// "键有绑定但修饰键组合没匹配上"也留一行。诊断口径不变：没有 <c>[键位]</c> 行 = 这一下没到 mod；
 /// 有行 + "忽略" = 到了但被守卫挡了；有行 + 动作 = 正常。
@@ -93,6 +89,17 @@ internal static class KeyboardPoller
     static readonly Dictionary<FKey, bool> _down = new();   // 键 → 此刻是否按着（true=按着，认边沿用）
     // 复查吃掉的按下沿不能派发改绑动作的松手，即使先关了复查再松键。
     static readonly HashSet<FKey> _reviewKeys = new();
+    static readonly LoadingKeyFilter<FKey> LoadingKeys = new();
+    internal static bool WaitingForRelease(FKey key) => LoadingKeys.Blocked(key);
+
+    internal static void BeginLoading()
+    {
+        foreach (var pair in _down)
+            if (pair.Value) LoadingKeys.Block(pair.Key);
+        _down.Clear();
+        _reviewKeys.Clear();
+        _lastEventAt = 0;
+    }
     // AD659 第六批：统一 BindingActions 已接管的旧表 ID。进程内一旦退休，Stop/重载间隙也不得复活；
     // 放在 KeyboardPoller 内只依赖自身，旧专项链接真实收键口时不需要知道新动作模块。
     static readonly HashSet<string> _retiredLegacyIds = new(StringComparer.Ordinal);
@@ -109,7 +116,6 @@ internal static class KeyboardPoller
     static BGW_EventCollection? _events;
     static bool _subscribed;
     static volatile int _binding;
-    static int _session;
     static b1.EventDelDefine.Del_Void_FKeyEvent? _onKeyDown;
     static b1.EventDelDefine.Del_Void_FKeyEvent? _onKeyUp;
 
@@ -130,7 +136,6 @@ internal static class KeyboardPoller
         _upSeen.Clear();
         _repeatLogged = false;
         _warnedUnfocused = false;
-        int session = unchecked(++_session);
         _running = true;
         try { AppDomain.CurrentDomain.SetData(SlotInstance, _token); } catch { }
 
@@ -143,8 +148,7 @@ internal static class KeyboardPoller
                      + "键位表在 KeyTable、收键口收游戏键 FKey，不再有\"映射不到就丢\"那份死名单）");
         A11yLog.Info("[键位] 事件绑定: " + string.Join(" ", KeyTable.Entries.Select(e => Title(e))));
 
-        // 立刻订一次（世界还没起来就等 SceneMonitor 的 2 秒对账重试）
-        try { FThreading.RunOnGameThread(() => { if (_running && session == _session) TryInit(WkUtils.GetWorld()); }); } catch { }
+        // SceneMonitor wires the four input event sources together after initialization.
     }
 
     /// <summary>日志里怎么称呼一条键位（"O" / "Shift+O" / "F3"）——沿用历史口径。</summary>
@@ -159,6 +163,7 @@ internal static class KeyboardPoller
 
     public static void Stop()
     {
+        LoadingKeys.Clear();
         _running = false;
         Unbind();
         try
@@ -231,6 +236,7 @@ internal static class KeyboardPoller
             }
 
             var key = UGSE_EngineFuncLib.GetInputKey(e);
+            if (LoadingKeys.Ignore(key, true, BindingInput.Loading)) return;
             if (BindingInput.IsPad(key)) return;
             long now = Environment.TickCount;
             if (_lastEventAt != 0 && ControlGestureRules.IsStale(now, _lastEventAt, StaleClearMs))
@@ -244,8 +250,6 @@ internal static class KeyboardPoller
             // 返回假时下面 MOD 自己的改键入口、键表派发和所有其它页面保持原样。
             if (NativeKeySettings.SuppressModKey(key)) return;
 
-            // 改键态：每一个按下先归它（返回真 = 这一下归改键管，别的键位一律静默）
-            if (KeyCapture.TryKeyDown(key)) return;
 
             // 边沿判定看的是**值**（此刻是否真按着），不是"这个键在不在表里"。
             // 2026-10-11 修：原来写 ContainsKey + OnKeyUp 只置 false 不删键 → 每个键在"第一下"
@@ -274,9 +278,20 @@ internal static class KeyboardPoller
             }
 
             bool shift = KeyDown(VK_SHIFT), ctrl = KeyDown(VK_CONTROL), alt = KeyDown(VK_MENU);
+            // Shift/Ctrl/Alt are sampled directly from Windows, independently
+            // of the binding ledger. A held pre-load modifier cannot start a
+            // fresh combination (for example a quick medicine) after travel.
+            if (shift && (WaitingForRelease(EKeys.LeftShift) || WaitingForRelease(EKeys.RightShift)) ||
+                ctrl && (WaitingForRelease(EKeys.LeftControl) || WaitingForRelease(EKeys.RightControl)) ||
+                alt && (WaitingForRelease(EKeys.LeftAlt) || WaitingForRelease(EKeys.RightAlt)))
+            {
+                _down[key] = false;
+                LoadingKeys.Block(key);
+                return;
+            }
 
             // AD659 第 21 项：复查门开着时，翻阅键必须先于 KeyTable 匹配归复查。
-            // 特别是不改键位表的 PageUp/PageDown：门内只翻历史，绝不再落到丹药格滚轮；
+            // PageUp/PageDown 在复查菜单内只翻历史。
             // 门关着这里恒为 false，原有（含玩家改键后的）匹配、派发一字不变。门内全吞，
             // 但带修饰键时只吞不做动作（取消旧 Ctrl+回车清空，也防错翻）。
             if (BindingInput.KeyDown(key, shift, ctrl, alt))
@@ -338,6 +353,7 @@ internal static class KeyboardPoller
                 return;
             }
             var key = UGSE_EngineFuncLib.GetInputKey(e);
+            if (LoadingKeys.Ignore(key, false, BindingInput.Loading)) return;
             // 原生页接管过的键在松开时释放按住账；其它键为空操作，不改原松开逻辑。
             NativeKeySettings.ReleaseKey(key);
             // 账本先复位（改键态里按下的那些键也要复位，不然改键结束后"第一下"会被当成自动重复吞掉）
@@ -348,7 +364,6 @@ internal static class KeyboardPoller
             bool reviewKey = _reviewKeys.Remove(key);
             // 广播"某个键松开了"（亮度滑条的数值播报用它：按住期间一声不响，松手才报最终值）
             try { OnAnyKeyUp?.Invoke(key); } catch { }
-            if (KeyCapture.IsActive) { KeyCapture.ClearPress(); return; }   // 改键态：松开只复位提示
             // 只限制日志次数。绑定的松开动作每一轮都要执行。
             if (_upSeen.Add(key))
                 A11yLog.Info($"[键位] ✅ 首次收到按键松开事件: {key}（自动重复判定靠它复位）");
@@ -369,9 +384,11 @@ internal static class KeyboardPoller
         try
         {
             int binding = _binding;
+            int generation = BindingInput.LoadingGeneration;
             int attempt = ControlLockAttemptToken.Shared.Snapshot;
             Utils.TryRunOnGameThread(() =>
             {
+                if (generation != BindingInput.LoadingGeneration || BindingInput.Loading) return;
                 if (!_running || binding != _binding || !IsSlotOwner()) return;
                 if (unlockAll && attempt != ControlLockAttemptToken.Shared.Snapshot) return;
                 try { fn(); }

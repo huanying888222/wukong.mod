@@ -91,6 +91,18 @@ internal static class SoundMenuSettings
         var beaconInterval = Move(nav, navigation, "nav.beaconInterval");
         Style(beaconInterval, "声呐响铃间隔", BeaconInterval, SpatialBeep.PlayBeaconPreview);
 
+        void NavigationVolume(Core.Settings.VolumeGroup group, string name, string hint)
+        {
+            Audio.RouteAudio.Set(group, 50);
+            var level = AddInt(navigation, "audio.navigation." + group, name + "提示音量", 50,
+                () => Audio.RouteAudio.Get(group), value => Audio.RouteAudio.Set(group, value));
+            Style(level, name + "提示音量", hint + "，调到零时静音。", () => Integration.Journey.Preview(group));
+        }
+        NavigationVolume(Core.Settings.VolumeGroup.RouteStart, "开始导航", "开始核对路线时响一次");
+        NavigationVolume(Core.Settings.VolumeGroup.Turn, "转弯", "临近转弯时提示方向");
+        NavigationVolume(Core.Settings.VolumeGroup.Arrival, "抵达", "确认到达路线目标时响一次");
+        NavigationVolume(Core.Settings.VolumeGroup.RouteFail, "查路失败", "当前无法找到路线时响一次");
+
         var scanEnemy = AddBool(navigation, ScanEnemyKey, "扫怪提示音", true,
             () => SoundCueState.IsScanEnabled(ScanKind.Enemy),
             on => SoundCueState.SetScanEnabled(ScanKind.Enemy, on));
@@ -137,9 +149,13 @@ internal static class SoundMenuSettings
             () => KillCueAudio.Volume, KillCueAudio.SetVolume);
         Style(killVolume, "击杀提示音效音量", KillVolume, () => KillCueAudio.PlayPreview());
 
+        var rangeVolume = AddInt(combat, "audio.combat.rangeVolume", "攻击距离提示音量", 100,
+            () => CombatFeedbackSession.RangeVolume, CombatFeedbackSession.SetRangeVolume);
+        Style(rangeVolume, "攻击距离提示音量", "进入可攻击范围时的提示音。", CombatFeedbackSession.PreviewRange);
+
         var radar = AddBool(combat, "audio.combat.radar", "敌人雷达", true,
             () => EnemyRadarAudio.Enabled, EnemyRadarAudio.SetEnabled);
-        Style(radar, "敌人雷达", "强行锁定或原生锁定敌人后，持续从它的方向发声。解锁后停止。", EnemyRadarAudio.Preview);
+        Style(radar, "敌人雷达", "战斗中只提示扫描选中的敌人。被遮挡、超出五十米或目标失效时停止。", EnemyRadarAudio.Preview);
         var radarVolume = AddInt(combat, "audio.combat.radarVolume", "敌人雷达音量", EnemyRadarAudio.DefaultVolume,
             () => EnemyRadarAudio.Volume, EnemyRadarAudio.SetVolume);
         Style(radarVolume, "敌人雷达音量", "调节敌人雷达的响度，默认百分之八十。调到零时静音。", EnemyRadarAudio.Preview);

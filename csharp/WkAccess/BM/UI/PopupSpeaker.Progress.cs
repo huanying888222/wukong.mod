@@ -164,12 +164,14 @@ public static partial class PopupSpeaker
         {
             try
             {
+                if (SceneMonitor.LoadingLocked || !_running ||
+                    !ReferenceEquals(System.Threading.Volatile.Read(ref _progressTicket), ticket)) return;
                 FThreading.RunOnGameThread(() =>
                 {
                     try
                     {
                         // 定时器只负责投递；真正在游戏线程执行时再确认实例与这次任务仍然有效。
-                        if (!_running || !IsSlotOwner()) return;
+                        if (SceneMonitor.LoadingLocked || !_running || !IsSlotOwner()) return;
                         if (!ReferenceEquals(
                                 System.Threading.Interlocked.CompareExchange(ref _progressTicket, null, ticket),
                                 ticket))
@@ -187,7 +189,7 @@ public static partial class PopupSpeaker
     /// 打坐是"获得经验X／灵光点 +N／等级提升"（<c>MeditationCheck</c> 的 parts 顺序），
     /// 升级是"等级提升／灵光点 +N"（<c>LevelUpCheck</c> 的顺序）；日志前缀与播报通道也各自沿用
     /// （<c>[Meditation] 打坐奖励</c> / <c>[LevelUp] 播报</c>，都进复查记录 + 被动播报通道）。</summary>
-    static void FlushProgress()
+    static void FlushProgress(bool announce = true)
     {
         var xp = _progXpPart;
         var lv = _progLevelPart;
@@ -195,12 +197,14 @@ public static partial class PopupSpeaker
         _progXpPart = _progLevelPart = _progTalentPart = null;
         bool med = _progressLogTag == ProgressSource.Meditation;
         _progressLogTag = null;
+        if (xp == null && lv == null && tp == null) return;
 
         var text = RewardRules.Progress.Compose(med, xp, lv, tp);
         if (text == null) return;
+        SpeechHistory.AddGrowth(text);
+        if (!announce || SceneMonitor.LoadingLocked) return;
         if (med) A11yLog.Info($"[Meditation] 打坐奖励: {text}");
         else A11yLog.Info($"[LevelUp] 播报: {text}");
-        SpeechHistory.Add(text);   // 复查记录（Ctrl+L）：打坐奖励/升级都属于"获得"
         OnProgressAnnounce?.Invoke(text);
     }
 }

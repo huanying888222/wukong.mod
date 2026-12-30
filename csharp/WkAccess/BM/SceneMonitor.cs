@@ -56,19 +56,23 @@ public static partial class SceneMonitor
     /// <summary>尝试从 GameInstance 上下文初始化事件订阅。</summary>
     public static void TryInit(UObject context)
     {
-        if (_eventsSubscribed) return;
+        if (_eventsSubscribed && _lifeTime != null) return;
         try
         {
-            _events = BGW_EventCollection.Get(context);
             _lifeTime = BGW_GameLifeTimeMgr.Get(context);
+            if (_eventsSubscribed) return;
+            _events = BGW_EventCollection.Get(context);
 
             if (_events != null)
             {
                 SubscribeEvents();
                 _eventsSubscribed = true;
                 A11yLog.Debug("[SceneMonitor] ✅ BGW_EventCollection 事件订阅完成");
-                NativeLockObserver.OnSceneReady();
-                StatusOnset.TryInit(context);   // 第43/45项只借已有场景启动/换图生命周期完成订阅对账，不新增计时器
+                if (WorldReady)
+                {
+                    NativeLockObserver.OnSceneReady();
+                    StatusOnset.TryInit(context);
+                }
             }
         }
         catch (Exception ex)
@@ -93,19 +97,20 @@ public static partial class SceneMonitor
         }
     }
 
-    /// <summary>启动后备轮询定时器（Mod 初始化时调用）。</summary>
+    /// <summary>重置订阅。场景维护由游戏帧驱动。</summary>
     public static void Start()
     {
-        StartFallbackTimer();
+        ResetSubscribeGates();
+        _lastFsmCheck = DateTime.MinValue;
+        _fsmHookHits = 0;
         PopupSpeaker.Start();   // 弹窗朗读（2026-10-10 起事件驱动：五页订 prop + 页面激活窗口表）
     }
 
     /// <summary>清理资源（Mod 卸载时调用）。</summary>
     public static void Stop()
     {
-        _fallbackRun = null; // 作废已经投递但尚未执行的上一轮检查
-        _fallbackTimer?.Dispose();
-        _fallbackTimer = null;
+        _modReady = false;
+        if (!ShuttingDown) Load.Reset();
         PopupSpeaker.Stop();   // 停弹窗朗读（退订全部 prop + 停那几支按需表，2026-10-10 起无高频轮询）
         _eventsSubscribed = false;
         UnsubscribeEvents();
@@ -120,16 +125,19 @@ public static partial class SceneMonitor
 
     static void UpdateScene(GameState.GameScene newScene)
     {
-        bool enteredGame = !GameState.IsInGame && newScene == GameState.GameScene.InGame;
+        bool enteredGame = !GameState.InGameScene && newScene == GameState.GameScene.InGame;
+        bool leftGame = GameState.InGameScene && newScene != GameState.GameScene.InGame;
+        if (enteredGame || leftGame || newScene == GameState.GameScene.Loading && !LoadingLocked)
+            BeginLoading("场景切换");
         GameState.SetScene(newScene);
         MouseHoldKeys.RecheckGates();   // 出游戏内 → 正替玩家按着的鼠标键立刻补松开（§四.7·7.2）
         RightSideKeys.RecheckGates();   // 同上：正替玩家按着的左Shift/左Ctrl立刻补松开（2026-12-14）
 
-        if (newScene is GameState.GameScene.MainMenu or GameState.GameScene.InGame)
+        if (!LoadingLocked && newScene is (GameState.GameScene.MainMenu or GameState.GameScene.InGame))
         {
             TryInitGSG();
         }
-        if (enteredGame) StoryMediaSignals.NotifyEnteredGame();   // AD659-37：真正进入游戏，只发事实，不轮询
+        if (GameState.TitleOrStartup && LoadingLocked) TryReleaseLoading();
     }
 
     // ── 事件订阅 ──
@@ -140,6 +148,8 @@ public static partial class SceneMonitor
         UnsubscribeEvents();
 
         _events.Evt_PreLoadMap += OnEvtPreLoadMap;
+        _events.Evt_PostLoadingScreenOpen += ScreenOpened;
+        _events.Evt_PostLoadingScreenClose += ScreenClosed;
         _events.Evt_PostLoadMapWithWorld += OnEvtPostLoadMapWithWorld;
         _events.Evt_OnSeamlessTravelStart += OnEvtSeamlessTravelStart;
         _events.Evt_PostSeamlessTravel += OnEvtPostSeamlessTravel;
@@ -155,6 +165,7 @@ public static partial class SceneMonitor
         _events.Evt_OnPlayerPostLogin += OnEvtPlayerPostLogin;
         _events.Evt_PlayerControllerBeginPlay += OnEvtPlayerControllerBeginPlay;
         _events.Evt_PlayerControllerEndPlay += OnEvtPlayerControllerEndPlay;
+        _events.Evt_PostPlayerInputDispose += OnEvtPlayerControllerEndPlay;
         _events.Evt_PlayerDelayBeginPlayFinished += OnEvtPlayerDelayBeginPlayFinished;
 
         _events.Evt_ClearAllGameData += OnEvtClearAllGameData;
@@ -178,6 +189,8 @@ public static partial class SceneMonitor
         if (_events == null) return;
 
         _events.Evt_PreLoadMap -= OnEvtPreLoadMap;
+        _events.Evt_PostLoadingScreenOpen -= ScreenOpened;
+        _events.Evt_PostLoadingScreenClose -= ScreenClosed;
         _events.Evt_PostLoadMapWithWorld -= OnEvtPostLoadMapWithWorld;
         _events.Evt_OnSeamlessTravelStart -= OnEvtSeamlessTravelStart;
         _events.Evt_PostSeamlessTravel -= OnEvtPostSeamlessTravel;
@@ -190,6 +203,7 @@ public static partial class SceneMonitor
         _events.Evt_OnPlayerPostLogin -= OnEvtPlayerPostLogin;
         _events.Evt_PlayerControllerBeginPlay -= OnEvtPlayerControllerBeginPlay;
         _events.Evt_PlayerControllerEndPlay -= OnEvtPlayerControllerEndPlay;
+        _events.Evt_PostPlayerInputDispose -= OnEvtPlayerControllerEndPlay;
         _events.Evt_PlayerDelayBeginPlayFinished -= OnEvtPlayerDelayBeginPlayFinished;
         _events.Evt_ClearAllGameData -= OnEvtClearAllGameData;
         _events.Evt_NextChapterTravelBegin -= OnEvtNextChapterTravelBegin;
@@ -204,6 +218,9 @@ public static partial class SceneMonitor
 
     static void OnEvtPreLoadMap(string mapName)
     {
+        if (ShuttingDown) return;
+        BeginLoading("载入地图");
+        global::WkAccess.Integration.Journey.Travel(true);
         NativeLockObserver.OnLeaving();
         PlayerStanceFacts.Reset("换图前");   // AD659-42：旧图成功事件订阅/基线立即作废
         global::WkAccess.A11yMod.Patches.StanceGestureGate.Cancel("换图前");   // 换图也清半截棍式手势
@@ -236,7 +253,10 @@ public static partial class SceneMonitor
 
     static void OnEvtPostLoadMapWithWorld()
     {
+        global::WkAccess.Integration.Journey.Travel(false);
+        if (LoadingLocked) return;
         A11yLog.Debug("[SceneMonitor] ✅ PostLoadMapWithWorld — 世界加载完成");
+        CombatAssists.Refresh();
         PlayerStanceFacts.OnSceneReady();   // AD659-42：只借已有场景就绪事件一次现读/重订，不建轮询
         ResetSubscribeGates();   // 2026-10-12 §0.3：新世界放行一次订阅对账（事件集可能换了对象）
         RebirthPointLibrary.NotifySceneReady();   // 进图即收集土地庙（2026-08-21 性能优化：不再每 2 秒全图扫）
@@ -252,6 +272,10 @@ public static partial class SceneMonitor
 
     static void OnEvtSeamlessTravelStart(string travelUrl)
     {
+        if (ShuttingDown) return;
+        BeginLoading("无缝切图");
+        global::WkAccess.Integration.Journey.Travel(true);
+        UpdateScene(GameState.GameScene.Loading);
         NativeLockObserver.OnLeaving();
         PlayerStanceFacts.Reset("无缝旅行前");
         global::WkAccess.A11yMod.Patches.StanceGestureGate.Cancel("无缝旅行前");
@@ -260,7 +284,11 @@ public static partial class SceneMonitor
 
     static void OnEvtPostSeamlessTravel()
     {
+        global::WkAccess.Integration.Journey.Travel(false);
+        ApplyFsmScene();
+        if (LoadingLocked) return;
         A11yLog.Debug("[SceneMonitor] ✅ PostSeamlessTravel — 无缝过渡完成");
+        CombatAssists.Refresh();
         PlayerStanceFacts.OnSceneReady();
         ResetSubscribeGates();   // 2026-10-12 §0.3：同上
         RebirthPointLibrary.NotifySceneReady();   // 无缝过渡落地后重扫土地庙（2026-08-21）
@@ -276,7 +304,9 @@ public static partial class SceneMonitor
 
     static void OnEvtOpenLevelFinished()
     {
+        if (LoadingLocked) return;
         A11yLog.Debug("[SceneMonitor] ✅ OpenLevelFinished");
+        CombatAssists.Refresh();
         PlayerStanceFacts.OnSceneReady();
         ResetSubscribeGates();   // 2026-10-12 §0.3：同上
         RebirthPointLibrary.NotifySceneReady();   // OpenLevel 完成后重扫土地庙（2026-08-21）
@@ -292,6 +322,9 @@ public static partial class SceneMonitor
 
     static void OnEvtLeavingMap()
     {
+        if (ShuttingDown) return;
+        BeginLoading("离开地图");
+        UpdateScene(GameState.GameScene.Loading);
         NativeLockObserver.OnLeaving();
         PlayerStanceFacts.Reset("离开地图");
         global::WkAccess.A11yMod.Patches.StanceGestureGate.Cancel("离开地图");
@@ -313,7 +346,9 @@ public static partial class SceneMonitor
 
     static void OnEvtTeleportFinished()
     {
+        if (LoadingLocked) return;
         A11yLog.Debug("[SceneMonitor] ⚡ TeleportFinished");
+        CombatAssists.Refresh();
         PlayerStanceFacts.OnSceneReady();
         ResetSubscribeGates();   // 2026-10-12 §0.3：同上
         RebirthPointLibrary.NotifySceneReady();   // 传送落地后重扫土地庙（2026-08-21）
@@ -328,7 +363,9 @@ public static partial class SceneMonitor
 
     static void OnEvtPlayerPostLogin()
     {
+        if (LoadingLocked) return;
         NativeLockObserver.OnSceneReady();
+        CombatAssists.Refresh();
         PlayerStanceFacts.OnSceneReady();
         A11yLog.Debug("[SceneMonitor] 🧑 PlayerPostLogin");
         // 2026-10-12 性能改造 §3.5：登录完成 → 重订经验绑定（替掉 2 秒表上那支周期维护）
@@ -340,6 +377,14 @@ public static partial class SceneMonitor
 
     static void OnEvtPlayerControllerEndPlay()
     {
+        if (ShuttingDown || _controllerEnded) return;
+        if (FGlobals.IsRequestingExit || FGlobals.ExitPurge)
+        {
+            BeginShutdown();
+            return;
+        }
+        _controllerEnded = true;
+        if (GameState.InGameScene) BeginLoading("玩家控制器结束");
         NativeLockObserver.OnLeaving();
         PlayerStanceFacts.Reset("玩家控制器结束");
         global::WkAccess.A11yMod.Patches.StanceGestureGate.Cancel("玩家控制器结束");
@@ -351,7 +396,9 @@ public static partial class SceneMonitor
 
     static void OnEvtPlayerDelayBeginPlayFinished()
     {
+        if (LoadingLocked) return;
         A11yLog.Debug("[SceneMonitor] ⏳ PlayerDelayBeginPlayFinished");
+        CombatAssists.Refresh();
         PlayerStanceFacts.OnSceneReady();
         // 跟随锁定怪物（2026-10-27）：这一拍玩家角色必定真的起来了，拿不到 pawn 时这里是最后一道
         // "事件驱动"的补订机会（本功能全程没有定时器，不能靠轮询等 pawn 就绪）。
@@ -361,6 +408,8 @@ public static partial class SceneMonitor
 
     static void OnEvtClearAllGameData()
     {
+        if (ShuttingDown) return;
+        if (GameState.InGameScene) BeginLoading("清除游戏数据");
         NativeLockObserver.OnLeaving();
         PlayerStanceFacts.Reset("清空游戏数据");
         global::WkAccess.A11yMod.Patches.StanceGestureGate.Cancel("清空游戏数据");
@@ -369,6 +418,8 @@ public static partial class SceneMonitor
 
     static void OnEvtNextChapterTravelBegin(int chapterId)
     {
+        if (ShuttingDown) return;
+        BeginLoading("章节切换");
         NativeLockObserver.OnLeaving();
         GameState.SetChapter(chapterId);
         A11yLog.Warning($"[SceneMonitor] 📖 NextChapterTravelBegin: Chapter={chapterId}（已存入 GameState）");
@@ -379,6 +430,11 @@ public static partial class SceneMonitor
 
     static void OnEvtUIActived(int pageId, bool active)
     {
+        if (LoadingLocked)
+        {
+            GameState.SetPageActive(pageId, active);
+            return;
+        }
         if (active)
         {
             if (!_knownPages.Contains((EnPageID)pageId))
@@ -429,6 +485,8 @@ public static partial class SceneMonitor
             BenchMarkPage.NotifyPageClosed((EnPageID)pageId);   // 性能测试结果页（2026-12-07）
         }
         GameState.SetPageActive(pageId, active);
+        if (pageId == (int)EnPageID.BattleMainCon && active ||
+            pageId == (int)EnPageID.EquipMain && !active) CombatAssists.Refresh();
         StoryEvents.PageChanged((EnPageID)pageId, active);   // AD659-36/37：页面账更新后转发原生页面事实
         if (pageId == (int)EnPageID.Story) SubtitleSpeaker.PageChanged(active);
         // 击败横幅占用闸（2026-10-17）：页面 24 收起 = "横幅从屏幕上没了"的游戏事件。
@@ -438,7 +496,7 @@ public static partial class SceneMonitor
         // 页面账更新之后再通知（必须在 SetPageActive 之后，否则关闭那一拍账还认为开着）：
         // 一级页签的"离开背包复位 / 再进背包同分类补播一次"靠这句（2026-10-10 §四.5·5.1）
         BagTabAnnouncer.OnAnyPageActivityChanged();
-        BagSubTabAnnouncer.OnAnyPageActivityChanged();
+        BagSubTabAnnouncer.OnAnyPageActivityChanged(active && pageId == (int)EnPageID.BagMain);
         MouseHoldKeys.RecheckGates();   // 输入型页面开/关 → J/K 按着的那一下立刻补松开（§四.7·7.2）
         RightSideKeys.RecheckGates();   // 同上：右侧键注入的左Shift/左Ctrl（2026-12-14）
         MenuGate.OnGateMaybeChanged();   // 页面开/关 → 门该不该自动退（§四.5·5.4）
@@ -463,6 +521,15 @@ public static partial class SceneMonitor
 
     static void OnEvtSetGamePause(EPauseEvent pauseEvent, bool isPaused)
     {
+        if (pauseEvent == EPauseEvent.LoadingScreen)
+        {
+            Load.Pause(isPaused);
+            if (isPaused) BeginLoading("加载暂停");
+            else if (GameState.TitleOrStartup) TryReleaseLoading();
+            A11yLog.Info($"[加载保护] 游戏加载暂停={(isPaused ? "开始" : "结束")}");
+            return;
+        }
+        if (LoadingLocked) return;
         StoryMediaSignals.NotifyChapterPauseChanged(isPaused);   // AD659-37：只转发游戏暂停事实
         if (!isPaused) StoryEvents.Recheck();                      // AD659-36：暂停解除后只作一次交还核对
         // 2026-09-18：原来这里靠 UIAndBattleInput 瞬时暂停脉冲判"进 CG"（3-5ms 恢复，探针实锤 2026-08-10）。
@@ -471,11 +538,5 @@ public static partial class SceneMonitor
         // 此处只保留日志（这行还能当"CG 前后"的时间戳线索用）。
         A11yLog.Info($"[SceneMonitor] ⏸️ SetGamePause: {pauseEvent} -> {(isPaused ? "暂停" : "恢复")}");
 
-        // 加载屏解除暂停 = 世界真的开始跑，人已经能动 = 「加载完成」（2026-12-13）。
-        // 实测比关屏早 3.03 秒，所以"完成"以这一拍为准，关屏那条只当兜底。
-        if (pauseEvent == EPauseEvent.LoadingScreen && !isPaused)
-        {
-            try { LoadingAnnouncer.OnLoadingPauseEnded(); } catch { }
-        }
     }
 }

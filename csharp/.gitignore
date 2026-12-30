@@ -1,5 +1,9 @@
 # Visual Studio
 /.vs/
+/B1CSharpLoader/GameDll/
+/.route11/
+!/TestSupport/GSE.ProtobufDB.dll
+!/TestSupport/PerfectDodgeV2.4.dll
 
 WkAccess-MOD/b1
 obj/

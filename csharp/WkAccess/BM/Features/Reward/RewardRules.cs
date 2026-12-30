@@ -64,7 +64,7 @@ internal interface IChapterCardSpeechPolicy
 
 internal interface IGourdReplyPolicy
 {
-    string Compose(float hpDiff, float mpDiff, int drinkLeft);
+    string Compose(int drinkLeft);
 }
 
 internal interface IRewardPolicies

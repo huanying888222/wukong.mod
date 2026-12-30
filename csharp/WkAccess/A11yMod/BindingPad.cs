@@ -401,7 +401,6 @@ internal static class BindingPad
         bool reset = Prepare(ep, snapshot, context);
         if (reset) CancelHooks(ep);
 
-        bool preview = false;
         bool continuous = false;
         Cycle? cycleRef = null;
         string? continuousId = null;
@@ -456,12 +455,6 @@ internal static class BindingPad
                     if (!string.Equals(e.Binding.Control, key, StringComparison.Ordinal)
                         || !SameModifiers(e.Binding.Modifiers, mods)) continue;
                     if (!BindingScene.Allows(e.Action.Id, true, context)) continue;
-                    if (e.Action.Id == "kb.sound.preview" && e.Binding.Gesture == BindingGesture.Tap)
-                    {
-                        cycle.HoldFired = true;
-                        preview = outcome.Consumed = true;
-                        break;
-                    }
                     if (e.Binding.Gesture is not (BindingGesture.Continuous or BindingGesture.Tap or BindingGesture.Hold)) continue;
                     bool isCont;
                     try { isCont = ep.HoldIsContinuous?.Invoke(e.Action.Id) == true; }
@@ -616,7 +609,6 @@ internal static class BindingPad
         }
         if (down)
         {
-            if (preview) QueryAndRun(ep, false, "kb.sound.preview", context, generation, outcome);
             if (!continuous || cycleRef == null) return outcome;
             string id = continuousId ?? "";
             bool can = QueryCanRun(ep, NativeIds.Contains(id), id, context);

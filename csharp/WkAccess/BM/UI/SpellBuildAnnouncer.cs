@@ -185,7 +185,7 @@ public static class SpellBuildAnnouncer
     /// <summary>类型中文名（枚举值/名称均可）。</summary>
     public static string ResolveSpellTypeName(string? typeName)
     {
-        if (string.IsNullOrEmpty(typeName)) return "法术";
+        if (typeName is not { Length: > 0 }) return "法术";
         return _typeNames.TryGetValue(typeName, out var cn) ? cn : typeName;
     }
 

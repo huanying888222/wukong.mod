@@ -11,10 +11,10 @@ namespace WkAccess.A11yMod;
 /// 开门动作仍由统一绑定层回调 <see cref="ReviewShortcutAction.TryOpen"/>。本类不看绑定，
 /// 所以无论复查由 F3 还是独立快捷入口打开，同一门内习惯都一致；门关且无尾巴时恒不接管。</para>
 ///
-/// <para><b>映射沿用现有菜单/复查浏览语义</b>：十字上/左向旧一条，下/右向新一条；
+/// <para><b>映射沿用现有菜单/复查浏览语义</b>：十字上下翻阅，左右切分类；
 /// A 重读当前条，B 返回关闭。只在按下沿动作，重复按下和按住丢弃；X/Y/肩键/摇杆键/Start/Back
 /// 在门内只吞下，不串扫描、锁定、切棍、选药或原生确认。所有动作都调用原 <see cref="ReviewMode"/>，
-/// 共用其 200 条会话、稳定 ID 游标、空表/边界原文和原有读屏出口，不另建历史或语音通道。</para>
+/// 共用本次游戏的复查记录、游标、空表/边界原文和原有读屏出口，不另建历史或语音通道。</para>
 ///
 /// <para><b>尾巴与恢复</b>：门内按下的键一直记到对应松开；B 关门的同一按下也已记账，
 /// 之后松开的 B、邻键或仍按着的方向都不会落回原世界分支。尚未全部松开时新按只吞不动作。
@@ -91,12 +91,14 @@ internal static class ReviewShortcutGamepad
 
     static bool Dispatch(FKey key)
     {
-        if (key.Equals(EKeys.Gamepad_DPad_Up) || key.Equals(EKeys.Gamepad_DPad_Left))
+        if (key.Equals(EKeys.Gamepad_DPad_Left)) ReviewMode.PreviousCategory();
+        else if (key.Equals(EKeys.Gamepad_DPad_Right)) ReviewMode.NextCategory();
+        else if (key.Equals(EKeys.Gamepad_DPad_Up))
         {
             A11yLog.Info("[ReviewShortcut] 手柄复查：上一条");
             ReviewMode.Prev();
         }
-        else if (key.Equals(EKeys.Gamepad_DPad_Down) || key.Equals(EKeys.Gamepad_DPad_Right))
+        else if (key.Equals(EKeys.Gamepad_DPad_Down))
         {
             A11yLog.Info("[ReviewShortcut] 手柄复查：下一条");
             ReviewMode.Next();
@@ -109,8 +111,8 @@ internal static class ReviewShortcutGamepad
         else if (key.Equals(EKeys.Gamepad_FaceButton_Right))
         {
             // 只在门确实开着时关；Held 保留到对应松开，关门后尾巴仍由本适配器吞掉。
-            if (ReviewMode.IsOpen) ReviewMode.Toggle();
-            A11yLog.Info("[ReviewShortcut] 手柄复查：返回关闭");
+            ReviewMode.Back();
+            A11yLog.Info("[ReviewShortcut] 手柄复查：返回");
         }
         // 其余手柄键（X/Y/肩键/摇杆按下/Start/Back）在门内只吞下，绝不落回原世界分支。
         return true;

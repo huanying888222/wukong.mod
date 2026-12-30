@@ -1,5 +1,4 @@
 using System.Diagnostics;
-using System.Threading;
 using WkAccess.A11y;
 using WkAccess.A11y.UE;
 using WkAccess.A11yMod;
@@ -167,12 +166,7 @@ public static class CombatTracker
     /// 不需要额外复位；停表再起反而多一份"起表时刻"的状态要维护。</para></summary>
     static volatile bool _cgMuted;
 
-    static Timer? _timer;
-    static bool _started;
-    /// <summary>定时器实例的启动身份；Stop 最先清掉它，已经交出去或迟到的旧回调不能借用新表。</summary>
-    static volatile object? _startToken;
-    /// <summary>开关轮次：关闭时递增，让关闭前已经投递的游戏线程工作失效；重新打开后沿用当前定时器。</summary>
-    static int _switchRound;
+    static GameFrameTick.Entry? _tracking;
 
     // ── 本场记账（只给日志/性能对账用，一个字节都不影响播报）──
     static bool _inFight;          // 上一跳在不在战斗里（用来认"这一场刚开打"）
@@ -204,9 +198,7 @@ public static class CombatTracker
     {
         if (!on)
         {
-            // 先关门再换轮次，避免定时线程在“轮次已换、Enabled 还没落”的窗口里投出可执行任务。
             Enabled = false;
-            Interlocked.Increment(ref _switchRound);
             ResetFight();
             return;
         }
@@ -235,7 +227,7 @@ public static class CombatTracker
     {
         try
         {
-            if (victim == null || _boss == null) return;
+            if (!SceneMonitor.WorldReady || victim is null || _boss is null) return;
             if (!ReferenceEquals(victim, _boss)) return;
             _boss = null;
             _bossName = "";
@@ -257,8 +249,8 @@ public static class CombatTracker
     {
         try
         {
-            if (!Enabled) return;
-            if (victim == null || victim.IsDestroyed) return;
+            if (!Enabled || !SceneMonitor.WorldReady) return;
+            if (victim is not { IsDestroyed:false }) return;
             if (!(dmg > 0f)) return;
 
             long now = Environment.TickCount;
@@ -280,68 +272,21 @@ public static class CombatTracker
         catch { }
     }
 
-    /// <summary>启动 3 秒一跳的定时器（<c>ModMain.Init</c> 调用；热重载会重新调一次）。
-    /// 关着的时候回调第一句就 return：不投递游戏线程、不碰任何 UE 接口，等于零开销。</summary>
+    // Only a live game frame can dispatch Poll. There is no queued task to
+    // survive a change of scene, a switch change or a driver generation.
     public static void TryInit()
     {
-        if (_started) return;
-        _started = true;
-        var start = new object();
-        _startToken = start;
-        try
-        {
-            _timer = new Timer(TimerTick, start, INTERVAL_MS, INTERVAL_MS);
-        }
-        catch (Exception ex)
-        {
-            if (ReferenceEquals(_startToken, start)) _startToken = null;
-            _started = false;
-            A11yLog.Warning($"[CombatTracker] ⏱ 战斗追踪定时器启动失败: {ex.GetType().Name}: {ex.Message}");
-            throw;
-        }
-        A11yLog.Debug($"[CombatTracker] ⏱ 战斗追踪定时器已启动（{INTERVAL_MS}ms）");
+        _tracking ??= GameFrameTick.Register("战斗追踪", INTERVAL_MS, Poll);
     }
 
-    /// <summary>正式定时器回调：先核对启动身份和开关轮次再投递，旧表回调在新表建立后也不得借用新身份。</summary>
-    internal static void TimerTick(object? state)
-    {
-        try
-        {
-            int round = Volatile.Read(ref _switchRound);
-            if (!TimerStillCurrent(state, round)) return;
-            FThreading.RunOnGameThread(() =>
-            {
-                // 游戏线程真正执行前再核对投递当时的启动身份与开关轮次；失效在 Poll 之前返回。
-                if (!TimerStillCurrent(state, round)) return;
-                Poll();
-            });
-        }
-        catch { }
-    }
-
-    /// <summary>定时器身份与当前启动/开关轮次是否仍有效；调用方只在游戏线程执行 Poll 前再次核对。</summary>
-    static bool TimerStillCurrent(object? start, int round)
-    {
-        return Enabled
-            && ReferenceEquals(start, _startToken)
-            && round == Volatile.Read(ref _switchRound);
-    }
-
-    /// <summary>热重载/卸载（<c>ModMain.DeInit</c> 调用）：停定时器并清状态，旧程序集不再开口。
-    /// <see cref="Enabled"/> 一并归假——新实例会照 WkConfig.json 把用户设的值贴回来。</summary>
     public static void Stop()
     {
-        _startToken = null;
-        _started = false;
-        Enabled = false;
-        Interlocked.Increment(ref _switchRound);
-        var timer = _timer;
-        _timer = null;
-        try { timer?.Dispose(); } catch { }
-        ResetFight();
+        GameFrameTick.Unregister(_tracking);
+        _tracking = null;
+        SetEnabled(false);
     }
 
-    /// <summary>一跳（**游戏线程**，由上面的定时器投递进来；内部自带异常保护）。
+    /// <summary>战斗追踪由游戏帧每三秒检查一次。
     /// 顺序就是四道闸：开关开着 → 不在剧情 CG 里 → 在游戏里且在战斗中 → 扫得到 Boss；任一不成立就安静退出。</summary>
     public static void Poll()
     {
@@ -633,8 +578,10 @@ public static class CombatTracker
             var bar = BGU_DataUtil.GetReadOnlyData<BUC_UnitBarInfoData>(actor);
             if (bar == null) continue;
             float hp = BloodPercent(bar);
-            bool unlit = BarRank(bar) == 0;
-            if (!unlit && hp < 0f) continue;   // 条点亮着却 0%：已经死了/正在死，别念
+            int rank = BarRank(bar);
+            bool unlit = rank == 0;
+            if (unlit ? !bar.PlayerInBossBattle : rank < 2) continue;
+            if (!unlit && hp <= 0f) continue;   // 条点亮着却 0%：已经死了/正在死，别念
 
             double d;
             try { d = HorizontalDistance(playerPos, actor.GetActorLocation()); } catch { continue; }
@@ -772,7 +719,7 @@ public static class CombatTracker
         ResetFight();
     }
 
-    static void ResetFight()
+    internal static void ResetFight()
     {
         _inFight = false;
         _scans = 0;

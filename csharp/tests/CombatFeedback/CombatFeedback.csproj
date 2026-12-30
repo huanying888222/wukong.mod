@@ -1,0 +1,31 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <OutputType>Exe</OutputType>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <Mod>../../WkAccess/A11yMod</Mod>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="$(Mod)/CombatFeedback/PlayerResources.cs" Link="PlayerResources.cs" />
+    <Compile Include="$(Mod)/CombatFeedback/CombatText.cs" Link="CombatText.cs" />
+    <Compile Include="$(Mod)/CombatFeedback/AilmentReading.cs" Link="AilmentReading.cs" />
+    <Compile Include="$(Mod)/CombatFeedback/PartAimRules.cs" Link="PartAimRules.cs" />
+    <Compile Include="$(Mod)/CombatFeedback/PartReading.cs" Link="PartReading.cs" />
+    <Compile Include="$(Mod)/CombatFeedback/WeakPointRules.cs" Link="WeakPointRules.cs" />
+    <Compile Include="$(Mod)/CombatFeedback/WeakPartVitalRules.cs" Link="WeakPartVitalRules.cs" />
+    <Compile Include="$(Mod)/CombatFeedback/AttackRangeCue.cs" Link="AttackRangeCue.cs" />
+    <Compile Include="$(Mod)/Features/Item/QuickItemResultPolicy.cs" Link="QuickItemResultPolicy.cs" />
+    <Compile Include="$(Mod)/QuickSlotBindings.cs" Link="QuickSlotBindings.cs" />
+    <Compile Include="$(Mod)/LoadingKeyFilter.cs" Link="LoadingKeyFilter.cs" />
+    <Compile Include="$(Mod)/ModBindingModel.cs" Link="ModBindingModel.cs" />
+    <Compile Include="$(Mod)/ModBindingCatalog.cs" Link="ModBindingCatalog.cs" />
+    <Compile Include="$(Mod)/ModBindingStore.cs" Link="ModBindingStore.cs" />
+    <Compile Include="$(Mod)/ModBindingCore.cs" Link="ModBindingCore.cs" />
+    <Compile Include="$(Mod)/ModBindingRuntime.cs" Link="ModBindingRuntime.cs" />
+    <Compile Include="$(Mod)/ModBindingHold.cs" Link="ModBindingHold.cs" />
+    <Compile Include="$(Mod)/BindingSceneRules.cs" Link="BindingSceneRules.cs" />
+    <Compile Include="$(Mod)/BindingSceneDetails.cs" Link="BindingSceneDetails.cs" />
+  </ItemGroup>
+</Project>

@@ -1,0 +1,22 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <OutputType>Exe</OutputType>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <Rules>../../WkAccess/A11yMod</Rules>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="$(Rules)/Assist/GuardedGauge.cs" Link="GuardedGauge.cs" />
+    <Compile Include="$(Rules)/Assist/ResourceProtection.cs" Link="ResourceProtection.cs" />
+    <Compile Include="$(Rules)/Assist/MedicineReceipt.cs" Link="MedicineReceipt.cs" />
+    <Compile Include="$(Rules)/Assist/GameAssistRules.cs" Link="GameAssistRules.cs" />
+    <Compile Include="$(Rules)/Assist/EffectProtectionRules.cs" Link="EffectProtectionRules.cs" />
+    <Compile Include="$(Rules)/Assist/ProtectionOptions.cs" Link="ProtectionOptions.cs" />
+    <Compile Include="$(Rules)/Assist/DaShengGear.cs" Link="DaShengGear.cs" />
+    <Compile Include="$(Rules)/CombatFeedback/AilmentReading.cs" Link="AilmentReading.cs" />
+    <Compile Include="$(Rules)/CombatFeedback/PlayerResources.cs" Link="PlayerResources.cs" />
+    <Compile Include="$(Rules)/CombatFeedback/CombatText.cs" Link="CombatText.cs" />
+  </ItemGroup>
+</Project>

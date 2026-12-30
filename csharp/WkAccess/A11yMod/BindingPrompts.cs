@@ -65,13 +65,7 @@ internal static class BindingPrompts
 
     internal static string SoundPreviewEnterHint()
     {
-        string? kb = BindingKeyText.Short("kb.sound.preview", false);
-        string? pad = BindingKeyText.Short("kb.sound.preview", true);
-        string preview = kb != null && pad != null ? $"按 {kb} 或手柄 {pad} 试听"
-            : kb != null ? $"按 {kb} 试听"
-            : pad != null ? $"按手柄 {pad} 试听"
-            : "试听键未绑定";
-        return "，" + preview + "，在音量项按回车或手柄 A 听用途说明。";
+        return "，浏览或调整音量时自动试听，按确认听用途说明。";
     }
 
     internal static string MarkerDescription()
@@ -82,7 +76,7 @@ internal static class BindingPrompts
             : kb != null ? $"可用{kb}临时启停。"
             : pad != null ? $"可用短按手柄{pad}临时启停。"
             : "暂未绑定临时启停键。";
-        return "把刚扫到的目标挂上路标声呐后，按目标方位和随距离变化的节拍持续提示，并按距离改变响度。战斗中主界面" + toggle
+        return "路标声呐指向扫描目标，距离越近响得越快。导航期间暂停路标声，方便听清路线方向。战斗中主界面" + toggle
             + "关闭总开关会停止这一路并清除临时开关和锚点，不改变扫描提示音或其他声道。";
     }
 }

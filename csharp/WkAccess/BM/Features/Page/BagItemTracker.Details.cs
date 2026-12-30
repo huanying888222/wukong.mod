@@ -312,7 +312,7 @@ public static partial class BagItemTracker
     /// <summary>这串字是不是游戏界面里的**设计模板字**（不是真数据）。命中就别念。</summary>
     static bool IsTemplateText(string? s)
     {
-        if (string.IsNullOrEmpty(s)) return false;
+        if (s is not { Length: > 0 }) return false;
         return s.Contains("这般这般") || s.Contains("药材名") || s.Contains("名字名字")
             || s == "品质" || s == "法术名" || s.Contains("某某");
     }
@@ -424,11 +424,11 @@ public static partial class BagItemTracker
             if (soul != null)
             {
                 var effectDesc = B1WidgetResolvers.CleanEquipName(soul.EffectTalentDesc);
-                if (!string.IsNullOrEmpty(effectDesc))
+                if (effectDesc is { Length: > 0 })
                 {
                     // 本地化 key（如 "SoulSkill_xxx_Desc"）→ 中文；纯文本原样保留
                     var resolved = B1WidgetResolvers.ResolveFText(effectDesc);
-                    if (!string.IsNullOrEmpty(resolved) && resolved != effectDesc)
+                    if (resolved is { Length: > 0 } && resolved != effectDesc)
                         parts.Add(resolved);
                     else if (effectDesc.Length > 2)
                         parts.Add(effectDesc);

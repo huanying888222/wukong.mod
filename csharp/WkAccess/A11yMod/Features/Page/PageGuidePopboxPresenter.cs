@@ -60,7 +60,7 @@ internal static class PageGuidePopboxPresenter
         var decision = Policy.Evaluate(PageGuidePopboxReader.Read(page));
         if (!decision.Announce || decision.Text == null) return;
         A11yLog.Info($"[GuidePopbox] 朗读: {decision.Text}");
-        SpeechHistory.Add(decision.Text);
+        SpeechHistory.AddGuidance(decision.Text);
         try { GuidePopboxSpeaker.Publish(decision.Text); }
         catch (Exception ex) { A11yLog.Warning($"[GuidePopbox] 提交失败: {ex.GetType().Name}"); }
     }

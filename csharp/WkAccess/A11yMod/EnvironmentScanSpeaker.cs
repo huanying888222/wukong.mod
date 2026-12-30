@@ -1,10 +1,9 @@
-using System.Diagnostics;
-using System.Threading;
-using System.Threading.Tasks;
+using WkAccess.Integration;
 using WkAccess.A11y;
 using WkAccess.A11y.UE;
 using WkAccess.BM;
 using WkAccess.BM.Battle;
+using WkAccess.BM.UI;
 using WkAccess.BM.Navigation;
 
 namespace WkAccess.A11yMod;
@@ -24,11 +23,14 @@ public static class EnvironmentScanSpeaker
 
     /// <summary>mod 生命周期标志：DeInit 置 false，残留后台任务据此退出。</summary>
     static volatile bool _alive = true;
+    static GameFrameTick.Entry? _pending;
 
     /// <summary>mod 重载/卸载时调用（ModMain.DeInit）。</summary>
     public static void Stop()
     {
         _alive = false;
+        GameFrameTick.Unregister(_pending);
+        _pending = null;
         SpeechGen++;   // 作废旧扫描的延时与跟随窗口，防止下一次初始化时复活
     }
 
@@ -79,6 +81,8 @@ public static class EnvironmentScanSpeaker
         string tag = kind == ScanKind.Enemy ? "怪物" : kind == ScanKind.Building ? "建筑" : "交互物";
         A11yLog.Info($"[EnvScan] {tag}扫描触发（{(reverse ? "反向" : "正向")}，{(fromKeyboard ? "键盘" : "手柄")}）");
         if (!CanScan()) return;
+        GameFrameTick.Unregister(_pending);
+        _pending = null;
         try
         {
             int count;
@@ -221,36 +225,36 @@ public static class EnvironmentScanSpeaker
 
         // 停顿后播报名字（主线程）。活物统一格式：名字，血量%，方位，距离米
         // （交互物 HealthPercent=-1 自动省略血量段）
-        var dir = EnvironmentScanner.AzimuthToWord(t.Azimuth);
-        // 第 54 项：只改怪物/Boss扫描最终念出的距离；上面 PlayScan/UpdateAzimuth 的定位音仍用原 t.Distance，
-        // 不写回 t.Distance/Position，也不动扫描排序、指针、方位或血量。失败原样回 t.Distance。
-        double spokenDistance = t.Distance;
-        if (kind == ScanKind.Enemy && t.Actor != null)
+        Journey.Scan(t.Actor);
+        void Deliver()
         {
-            try { spokenDistance = BossDistance.ForSpeech(WkUtils.GetControlledPawn(), t.Actor, t.Distance); }
-            catch { spokenDistance = t.Distance; }
-        }
-        var name = EnvironmentScanner.FormatAliveTarget(t.Name, t.HealthPercent, dir, spokenDistance);
-        Task.Run(async () =>
-        {
-            try
+            if (gen != SpeechGen || !_alive || !FThreading.IsInGameThread() || !CanScan() ||
+                SettingsMenu.IsOpen || ReviewMode.IsOpen || PageHelpAction.IsOpen ||
+                NavMenu.CurrentMode != NavMenu.Mode.Idle || t.Actor?.IsDestroyed == true) return;
+            var pawn = WkUtils.GetControlledPawn();
+            var position = t.Actor?.GetActorLocation() ?? t.Position;
+            var dir = EnvironmentScanner.AzimuthToWord(EnvironmentScanner.RecalcAzimuth(position));
+            var text = EnvironmentScanner.FormatAliveTarget(t.Name, t.HealthPercent, dir, -1);
+            double distance = t.Distance;
+            if (kind != ScanKind.Enemy && Journey.WalkingDistance(t.Actor) is double walk)
+                text += $"；步行{Math.Round(walk)}米";
+            else
             {
-                await Task.Delay(300);
-                // 已被新扫描顶替 / mod 已卸载 → 不播（防延迟播报顺序错乱/卸载残留，2026-08-11）
-                if (gen != SpeechGen || !_alive) return;
-                FThreading.RunOnGameThread(() =>
-                {
-                    try
-                    {
-                        A11yTolk.Speak(name, interrupt: true);
-                    }
-                    catch (Exception ex)
-                    {
-                        A11yLog.Error($"[EnvScan] 播报异常: {ex.Message}");
-                    }
-                });
+                if (kind == ScanKind.Enemy && t.Actor != null)
+                    distance = BossDistance.ForSpeech(pawn, t.Actor, distance);
+                text += $"；直距{Math.Round(distance)}米";
             }
-            catch { }
+            if (pawn is { IsDestroyed: false })
+            {
+                double dz = (position.Z - pawn.GetActorLocation().Z) / 100d;
+                if (Math.Abs(dz) >= 1) text += $"；{(dz > 0 ? "上" : "下")}；{Math.Round(Math.Abs(dz))}米";
+            }
+            A11yTolk.Speak(text, interrupt: true);
+        }
+        _pending = GameFrameTick.Once("扫描朗读", 300, () =>
+        {
+            if (FThreading.IsInGameThread()) Deliver();
+            else FThreading.RunOnGameThread(Deliver);
         });
     }
 }

@@ -261,57 +261,6 @@ internal static class KeyTable
         return null;
     }
 
-    // ── 改键（第 2 步接配置、第 3 步接界面，两处都走这里）─────────────────────
-
-    /// <summary>把某一行的键换掉（改键的唯一入口：字段、索引、配置一次改齐）。
-    /// 调用方负责播报与重复提醒（见 <c>KeyCapture</c>）。改键界面只做"一个修饰键 + 一个主键"，
-    /// 所以进来的三个要求要么 <see cref="Req.Yes"/> 要么 <see cref="Req.No"/>。</summary>
-    public static void SetKey(string id, FKey key, Req shift, Req ctrl, Req alt)
-    {
-        var e = Get(id);
-        if (e == null)
-        {
-            A11yLog.Warning($"[键位表] 改键失败：没有这个条目 {id}");
-            return;
-        }
-        e.Key = key; e.Shift = shift; e.Ctrl = ctrl; e.Alt = alt;
-        RebuildIndex();
-        KeyConfig.Save(e);
-        A11yLog.Info($"[键位表] {e.Name} → {Describe(e)}");
-    }
-
-    /// <summary>恢复全部出厂键（界面里那条「键位恢复默认」）。</summary>
-    public static void RestoreDefaults()
-    {
-        foreach (var e in _entries) e.RestoreDefault();
-        RebuildIndex();
-        KeyConfig.ClearAll();
-        A11yLog.Info($"[键位表] 已恢复默认键位（{_entries.Count} 条）");
-    }
-
-    /// <summary><b>改键时的撞键判据</b>：同一颗键上，两行的修饰键要求<b>有任何交集</b>就算撞
-    /// （玩家按一下会同时命中两条 → 另一条永远按不出来）。
-    ///
-    /// <para>为什么不能只判"一模一样"：<see cref="Req.Any"/> 那一行对任何修饰键状态都算匹配，而
-    /// <see cref="Match"/> 取先登记的那条 —— 玩家把新功能绑到 <c>Ctrl+回车</c>，表面上没跟裸回车
-    /// "重复"，实际上按不出来（<see cref="SelfCheck"/> 的遮蔽检查说的就是这种）。所以这里按
-    /// "有没有一个修饰键状态能同时满足两边"来判：<see cref="Req.Any"/> 与谁都相交，
-    /// <see cref="Req.Yes"/> 只与 <see cref="Req.Yes"/>/<see cref="Req.Any"/> 相交，
-    /// <see cref="Req.No"/> 只与 <see cref="Req.No"/>/<see cref="Req.Any"/> 相交。</para></summary>
-    public static Entry? FirstOverlap(string exceptId, FKey key, Req shift, Req ctrl, Req alt)
-    {
-        foreach (var e in _entries)
-        {
-            if (e.Id == exceptId) continue;
-            if (!e.Key.Equals(key)) continue;
-            if (Overlaps(e.Shift, shift) && Overlaps(e.Ctrl, ctrl) && Overlaps(e.Alt, alt)) return e;
-        }
-        return null;
-    }
-
-    /// <summary>两个修饰键要求有没有交集（<see cref="FirstOverlap"/> 用）。</summary>
-    static bool Overlaps(Req a, Req b) => a == Req.Any || b == Req.Any || a == b;
-
     // ── 播报用文本 ─────────────────────────────────────────────
 
     /// <summary>某一行此刻的键位文本（"O键" / "Shift+O键"），菜单条目的值就是它。</summary>
@@ -340,36 +289,7 @@ internal static class KeyTable
     /// <para>名字出处是 <see cref="KeyNames"/> 反查：<c>EKeys</c> 那边"从键取名字"的口子在本仓库的
     /// USharp 封装里不可用（2026-10-11 编译实锤：<c>FKey</c> 没有 <c>KeyName</c> 成员），
     /// 表外的键退回 <c>EKeys.Xxx</c> 这种 <c>ToString()</c> 剥前缀的形态。</para></summary>
-    public static string KeyText(FKey key)
-    {
-        var name = KeyName(key);
-        if (name.Length == 1 && char.IsLetter(name[0])) return name + "键";
-        if (name.Length == 2 && name[0] == 'F' && char.IsDigit(name[1])) return name + "键";
-        return name switch
-        {
-            "Backslash" => "反斜杠键",
-            "RightBracket" => "右中括号键",   // 2026-10-24「报节点方位」的出厂键（在反斜杠左边）
-            "Semicolon" => "分号键",   // 2026-10-23「视角回中」的出厂键（播报成"分号键"而不是"Semicolon键"）
-            "BackSpace" => "退格键",
-            "Enter" => "回车键",
-            "Escape" => "Esc键",
-            "SpaceBar" => "空格键",
-            "Tab" => "Tab键",
-            "PageUp" => "PageUp键",
-            "PageDown" => "PageDown键",
-            "Up" => "方向上键",
-            "Down" => "方向下键",
-            "Left" => "方向左键",
-            "Right" => "方向右键",
-            "LeftShift" => "左Shift键",
-            "RightShift" => "右Shift键",
-            "LeftControl" => "左Ctrl键",
-            "RightControl" => "右Ctrl键",
-            "LeftAlt" => "左Alt键",
-            "RightAlt" => "右Alt键",
-            _ => name + "键",
-        };
-    }
+    public static string KeyText(FKey key) => ModBindingCore.KeyLabel(KeyName(key));
 
     /// <summary>键 → 键名（配置里存的、播报里用的都是它）。</summary>
     public static string KeyName(FKey key)

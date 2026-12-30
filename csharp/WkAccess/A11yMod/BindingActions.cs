@@ -25,12 +25,13 @@ internal static class BindingActions
         "kb.scan.enemy", "kb.scan.enemyBack",
         "kb.speak.heading", "kb.speak.nextnode", "kb.speak.coords", "kb.speak.status",
         "kb.speak.staminaEnergy", "kb.speak.vigorFabao", "kb.speak.vitals", "kb.speak.itemDesc",
-        "kb.speak.fps", "kb.fps.realtime", "kb.beacon.toggle",
+        "kb.beacon.toggle",
         "kb.ui.playerAttr", "kb.route.repath", "kb.menu.story", "kb.menu.settings",
-        "kb.menu.descriptionExport", "kb.item.wheelUp", "kb.item.wheelDown", "kb.camera.recenter",
+        "kb.menu.descriptionExport", "kb.camera.recenter",
         "kb.world.lock", "kb.lock.teleport", "kb.lock.unlockAll",
         "kb.lock.landmark", "kb.teleport.landmark", "kb.lock.interact", "kb.teleport.interact",
-        "kb.lock.enemy", "kb.teleport.enemy", "kb.sonar.waypoint", "kb.sound.preview",
+        "kb.lock.enemy", "kb.teleport.enemy", "kb.sonar.waypoint",
+        "kb.lock.partNext", "kb.route.walk", "kb.route.ground", "kb.route.nearby", "kb.route.face", "kb.route.details",
     };
 
     internal static IReadOnlyCollection<string> ActionIds => OwnedIds;
@@ -90,6 +91,7 @@ internal static class BindingActions
     /// <summary>交接约定：先查场景与可执行前提，特别是实际锁种/有效性、导航与页面。</summary>
     internal static bool CanRun(string id, bool pad, BindingContext context)
     {
+        if (BindingInput.Loading) return false;
         if (string.IsNullOrEmpty(id) || !OwnedIds.Contains(id) || context == BindingContext.None) return false;
         var action = ActionOf(id);
         if (action == null) return false;
@@ -111,6 +113,12 @@ internal static class BindingActions
             case "kb.speak.staminaEnergy":
             case "kb.speak.vigorFabao":
             case "kb.speak.vitals":
+            case "kb.lock.partNext":
+            case "kb.route.walk":
+            case "kb.route.ground":
+            case "kb.route.nearby":
+            case "kb.route.face":
+            case "kb.route.details":
                 return WorldOk();
 
             case "kb.world.lock":
@@ -122,8 +130,6 @@ internal static class BindingActions
 
             case "kb.speak.itemDesc":
             case "kb.menu.descriptionExport":
-            case "kb.speak.fps":
-            case "kb.fps.realtime":
                 return true;
 
             case "kb.beacon.toggle":
@@ -143,9 +149,6 @@ internal static class BindingActions
             case "kb.menu.settings":
                 return ReviewMode.IsOpen || SettingsMenu.IsOpen || WorldOk();
 
-            case "kb.item.wheelUp":
-            case "kb.item.wheelDown":
-                return WorldOk() && GameState.IsBattleMainShowing;
 
             case "kb.camera.recenter":
                 return GameState.IsInGame;
@@ -185,8 +188,6 @@ internal static class BindingActions
             case "kb.sonar.waypoint":
                 return WaypointSonar.Enabled && GameState.IsInGame && MenuGate.CanOpenInBattle(out _);
 
-            case "kb.sound.preview":
-                return SettingsMenu.CanPreviewSound;
         }
         return false;
     }
@@ -226,6 +227,7 @@ internal static class BindingActions
     /// <summary>只调一次旧业务。调用前由 <see cref="CanRun"/> 验证；本方法不轮询、不重试、不再次分发。</summary>
     internal static bool TryRun(string id, bool pad)
     {
+        if (BindingInput.Loading) return false;
         switch (id)
         {
             case "kb.scan.interact":
@@ -266,7 +268,7 @@ internal static class BindingActions
                 else KeyboardHotkeys.SpeakNextNode();
                 return true;
             case "kb.speak.coords":
-                KeyboardHotkeys.SpeakCoords();
+                if (!global::WkAccess.Integration.Journey.Location()) KeyboardHotkeys.SpeakCoords();
                 return true;
             case "kb.speak.status":
                 if (pad) BattleSpeaker.OnStatusKeyShortPress(PadInteractKeyForStatus(id));
@@ -286,12 +288,6 @@ internal static class BindingActions
                 return true;
             case "kb.speak.itemDesc":
                 KeyBindings.BindingSpeakCurrentItemDescription();
-                return true;
-            case "kb.speak.fps":
-                KeyboardHotkeys.SpeakFps();
-                return true;
-            case "kb.fps.realtime":
-                KeyboardHotkeys.ToggleRealtimeFps();
                 return true;
             case "kb.beacon.toggle":
                 KeyboardHotkeys.ToggleBeacon();
@@ -314,15 +310,18 @@ internal static class BindingActions
             case "kb.menu.descriptionExport":
                 NarrationFeedback.ExportFromUserAction();
                 return true;
-            case "kb.item.wheelUp":
-                MouseHoldKeys.WheelUp();
-                return true;
-            case "kb.item.wheelDown":
-                MouseHoldKeys.WheelDown();
-                return true;
             case "kb.camera.recenter":
                 CameraTurnKeys.RequestRecenter();
                 return true;
+            case "kb.lock.partNext":
+                CombatFeedbackSession.NextPart();
+                return true;
+            case "kb.route.walk":
+            case "kb.route.ground":
+            case "kb.route.nearby":
+            case "kb.route.face":
+            case "kb.route.details":
+                return global::WkAccess.Integration.Journey.Run(id);
             case "kb.world.lock":
                 KeyboardHotkeys.LockScannedTarget();
                 return true;
@@ -357,9 +356,6 @@ internal static class BindingActions
             case "kb.sonar.waypoint":
                 if (pad) WaypointSonar.HandleGamepadTap();
                 else WaypointSonar.HandleBackspace();
-                return true;
-            case "kb.sound.preview":
-                SettingsMenu.PreviewCurrentSound();
                 return true;
             default:
                 return false;

@@ -82,7 +82,7 @@ internal static class MapSheetNames
     internal static string Localize(string? raw)
     {
         if (string.IsNullOrEmpty(raw)) return "";
-        try { return b1.Localization.GSLocalization.ToFText(raw, false).ToString() ?? ""; }
+        try { return OwnedGameText.Localize(raw!); }
         catch { return ""; }
     }
 

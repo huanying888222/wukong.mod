@@ -83,6 +83,7 @@ public sealed class WkAccess : ICSharpMod
     /// <remarks>注意：热加载模组，会再次调用此函数！</remarks>
     public void Init()
     {
+        SceneMonitor.PrepareBoot();
         A11yLog.Info($"{ModNameFull} Init() Start:");
         DebugCommands.PrintModBuildInfo();
         NoteLeftoverInstance();
@@ -111,20 +112,20 @@ public sealed class WkAccess : ICSharpMod
         InvisibleMonitor.TryInit();   // 无限隐身轮询兜底（开关在 F3 设置菜单 → 战斗辅助，2026-08-16）
                                       // 正式版 v1.0.0 起不编译（整份 InvisibleMonitor.cs 进同一道闸）
 #endif
-        SkillCdMonitor.TryInit();     // 技能无冷却轮询兜底（开关在设置菜单 → 战斗辅助，2026-09-24 用户需求）
+        SkillCdMonitor.TryInit();     // 技能无冷却轮询兜底（开关在设置菜单 → 无敌模式 用户需求）
 #if !WKA_STABLE
-        SummonKeeper.TryInit();       // 群殴模式轮询（开关在设置菜单 → 战斗辅助，2026-09-24 用户需求 A 方案：毛猴常驻）
+        SummonKeeper.TryInit();       // 群殴模式轮询（开关在设置菜单 → 无敌模式 用户需求 A 方案：毛猴常驻）
                                       // 正式版 v1.0.0 起不编译（整份 SummonKeeper.cs 进同一道闸）
 #endif
         // 战斗追踪统一播报入口（第三阶段第 3 项第七批）：CombatTracker.Poll 通过全部闸门后只发布整句，
-        // 这里固定按 CombatTracker 来源交给 SpeechRouter。订阅必须早于 TryInit，避免 3 秒定时器首跳早到；
+        // 这里固定按 CombatTracker 来源交给 SpeechRouter。先订阅，再向游戏帧登记。
         // 重复 Init 用同一保存委托先摘再订。
         var combatTrackerAnnounce = _onCombatTrackerAnnounce
             ??= (text) => SpeechRouter.Submit(SpeechSource.CombatTracker, text);
         CombatTracker.OnAnnounce -= combatTrackerAnnounce;
         CombatTracker.OnAnnounce += combatTrackerAnnounce;
 
-        CombatTracker.TryInit();      // 战斗追踪定时器（开关在设置菜单 → 战斗辅助，2026-10-08 用户需求：战斗中每 3 秒报 Boss 方位距离）
+        CombatTracker.TryInit();      // 战斗中每 3 秒报 Boss 方位距离
         B1WidgetExtractors.RegisterAll(UIScreenTextProvider.Register);
 
         // 空间音效引擎（HRTF 数据在 mod 目录 hrtf/ 下）
@@ -166,15 +167,12 @@ public sealed class WkAccess : ICSharpMod
         KeyboardPoller.Start();  // 键盘所有"按一下"类键位（2026-10-10 §四.7·7.1 起订游戏按键事件，不再轮询，2026-10-06 用户要求）
         RightSideKeys.Start();   // 右Shift/右Ctrl = 左Shift/左Ctrl（2026-12-14：照 J/K 那套订事件注入，零轮询）
 
-        // 剧情导航数据（story.json 剧情表；进度记录已按用户要求移除，2026-08-10）
-        StoryData.TryLoad();
         // 原生坐标库（2026-08-13）：跨场景土地庙坐标，替代 areas.json 社区数据兜底
         RebirthPointLibrary.TryLoad();
-        // 内置固定路线（2026-08-16）：随 mod 打包，清理/重装不丢（白雾泽↔广谋、沙国王→地狼）
-        RouteFollower.LoadBundledPaths();
-        // 内置固定标记（2026-08-17）：墙缝跳点提醒等随 mod 发布，重装/换机不丢；同位置去重
-        RouteMarks.LoadBundled();
+#if !WKA_STABLE
+        // 独立开发诊断使用，运行时剧情站点由 Journey 管理。
         TeleportHelper.SetAlive();  // 传送延迟任务存活标志（热重载复位，2026-08-18）
+#endif
 
         // 统一播报入口试点（第三阶段第 2 项，2026-12-21）：引导弹窗只生成文本并发布
         // GuidePopboxSpeaker.OnAnnounce，这里接线到 A11y 层的 SpeechRouter；路由和通道由
@@ -250,12 +248,7 @@ public sealed class WkAccess : ICSharpMod
         // 主路是页 85 的后置补丁（2026-11-04 起），事件订阅只是备路；这里只置存活标志，
         // 备路订阅由 SceneMonitor 的退避闸调 TryInit 完成（零轮询）。
         ChapterCardAnnouncer.Start();
-        // 加载小贴士播报（2026-11-07 夜，方案 A）：加载页上每摆出一张就念一张。
-        // 信号 = 游戏自己那份 GetLastUseTips 账本（每帧读一次，挂游戏每帧泵，零定时器、零线程）；
-        // 事件订阅由 SceneMonitor 的退避闸调 TryInit 完成（订上即停表）。
-        LoadingTipsSpeaker.Start();
-        // 加载中／加载完成播报（2026-12-13 用户需求）：开屏念「加载中」，解除加载暂停念「加载完成」。
-        LoadingAnnouncer.Start();
+        // SceneMonitor 只监听加载开始和结束。加载期间不读取或播报贴士。
         // 成就播报（2026-11-04 改挂"完成"那一拍，同批完成的几条攒成一句）：复位记账和攒稿。
         AchievementAnnouncer.Start();
         PageHintDetector.OnPageEnter -= OnPageHintEnter;
@@ -361,6 +354,8 @@ public sealed class WkAccess : ICSharpMod
         _harmony.PatchAll();
         // 必须在热重载清理之后挂位置回调，先接好雷达再接收原生锁定初值。
         EnemyRadar.Start(modDir, _harmony);
+        CombatFeedbackSession.Start(modDir);
+        GameFrameTick.Register("战斗状态", 0, CombatFeedbackSession.Frame);
         NativeLockObserver.Start(new global::WkAccess.A11yMod.Features.Control.LockHealthPolicy()); // AD659-48/49：原生锁敌名字与当前敌人血量；只订事件，无轮询
         // 棍式切换闸门（左/上/右 十字键的切棍式）：2026-09-20 首版按用户要求**整体删除**，
         // 2026-10-04 照筋斗云闸门重做了一版（非战斗连按三下才切），**同日按用户要求再撤掉**——
@@ -380,6 +375,7 @@ public sealed class WkAccess : ICSharpMod
         // 大圣模式常驻（2026-10-01 用户需求）：只打一个补丁（开关开着时让游戏那个私有的
         // IsInHGSLevel() 恒回答「在花果山」）。同样按名字挂：挂不上只写日志、开关空转，游戏照旧。
         DaShengModeGate.Apply(_harmony);
+        CombatAssists.Start(_harmony);
 
         // 教学提示条（页面 ID=65 UIGuideNormal）朗读：控件树读不到文字，改走官方引导表
         // （组 ID → 节点 ID → GetGuideNodeDesc 的标题/正文）。目标类 internal，同样按名字挂。
@@ -399,7 +395,7 @@ public sealed class WkAccess : ICSharpMod
         // 战斗里"当前选中哪一格丹药"播报（2026-10-06 用户需求 J）：挂 HUD 挪选中框的那一下
         // （BI_ShortcutItemCS.UpdateGrid），滚轮换格即念，不轮询。同样按名字挂：
         // 挂不上只写一行警告，游戏照旧（见 QuickItemSelectPatch 类注释）。
-        QuickItemSelectPatch.Apply(_harmony);
+
         QuickItemResultPatch.Apply(_harmony);
         QuickSlotUsePatch.Apply(_harmony);
 
@@ -462,6 +458,7 @@ public sealed class WkAccess : ICSharpMod
         // 负责把漏登记的页面补进页面账（不补则输入守卫失效，例如修行页方向键误触发扫怪）。
         // 那支巡检已删，改挂基类私有的 GSUIPage.OnUIPageConstruct（每个页面构造必过）。
         GSUIPageConstructPatch.Apply(_harmony);
+        global::WkAccess.A11yMod.NativeUI.NativeEvents.Apply(_harmony);
 
         // 页面"在不在台上"改订 GSUIPage.IsShowing（2026-10-12 性能改造 §3.1/3.2/3.3）：
         // 用户协议页补播、学习天赋页详情、通关结算页三处的"页在不在台上"原来靠 2 秒档轮询，
@@ -599,6 +596,8 @@ public sealed class WkAccess : ICSharpMod
 
         // 谁来驱动那张表：钩子在 → 它驱动（零线程）；挂不上/10 秒不响 → 自动起一支
         // 33ms 兜底泵线程（功能一个不少，只是没省下线程）。放在全部补丁挂完之后。
+        global::WkAccess.Integration.Journey.Start(modDir);
+        SceneMonitor.ModInitialized();
         GameFrameTick.StartDriver();
 
         A11yLog.Info($"{ModNameFull} Init END.");
@@ -661,24 +660,11 @@ public sealed class WkAccess : ICSharpMod
             if (!IsLifecycleCurrent(lifecycleVersion)) return;
             // 延迟 500ms 播报：避开学习页打开瞬间的聚焦朗读（否则会被页面标题"气力"等立即打断）
             int pageVersion = LearnTalentAnnouncer.PageVersion;
-            Task.Run(async () =>
+            GameFrameTick.Once("天赋详情", 500, () =>
             {
-                await Task.Delay(500);
-                // 按键排队/删延时/换轮都可能发生在这 500ms 里；投递游戏线程前先核对。
+                // 换图会撤销临时任务，换页或重载后也不再播报旧详情。
                 if (!IsLifecycleCurrent(lifecycleVersion) || LearnTalentAnnouncer.PageVersion != pageVersion) return;
-                FThreading.RunOnGameThread(() =>
-                {
-                    try
-                    {
-                        // 真正执行前再核对一次：投递后仍可能经过卸载和重启。
-                        if (!IsLifecycleCurrent(lifecycleVersion) || LearnTalentAnnouncer.PageVersion != pageVersion) return;
-                        A11yTolk.Speak(detail, interrupt: true);
-                    }
-                    catch (Exception ex)
-                    {
-                        A11yLog.Error($"[OnLearnTalentDetail] 播报异常: {ex.Message}");
-                    }
-                });
+                A11yTolk.Speak(detail, interrupt: true);
             });
         }
         catch (Exception ex)
@@ -697,7 +683,7 @@ public sealed class WkAccess : ICSharpMod
                 var overview = TalentOverviewSpeaker.BuildOverview();
                 if (!string.IsNullOrEmpty(overview))
                 {
-                    A11yTolk.Speak(overview, interrupt: true);
+                    A11yTolk.Speak(overview!, interrupt: true);
                     return;
                 }
             }
@@ -745,6 +731,10 @@ public sealed class WkAccess : ICSharpMod
         BindingInput.Stop();
         QuickSlotUsePatch.Stop();
         PadTableRuntime.Stop();     // AD659-05 第27项：关表、释放页面屏蔽、撤三行入口和编辑器委托；随后才拆补丁
+        CombatAssists.Stop();
+        global::WkAccess.Integration.Journey.Stop();
+        CombatFeedbackSession.Stop();
+        global::WkAccess.A11yMod.NativeUI.NativeEvents.Stop();
         EnemyRadar.Stop();
         NativeLockObserver.Stop();   // AD659-48/49：先关轮次/活门，退目标属性、玩家目标通知与换角通知；无延时任务
         QuickItemResultPatch.Stop();
@@ -860,7 +850,7 @@ public sealed class WkAccess : ICSharpMod
         _harmony.UnpatchAll(HarmonyId);   // 只清理本模组注册的补丁，不能误删其他模组的补丁
         AgreementPolicyScroller.Stop();   // 用户协议页自动滚动（2026-11-28）：摘定时器
         LoginNoticeAnnouncer.Stop();      // 登录公告页「存档标记」播报（2026-11-28）：摘待判定的延时
-        FpsSpeaker.Stop();                // Ctrl+F1 实时帧率播报（2026-11-29）：关开关、清整秒网格计数
+        FpsSpeaker.Stop();                // 关闭实时帧率播报并清空计数
 #if !WKA_STABLE || WKA_DEV_PERF
         HardwareStats.Stop();             // F4 性能录制的硬件读数层（2026-12-09 起只服务录制）：关 PDH 与 NVML
         PerfRecorder.Stop();              // F4 性能录制（2026-11-29，调试版专有）：停录 + 落盘（不念）
@@ -892,20 +882,18 @@ public sealed class WkAccess : ICSharpMod
         BannerHold.Stop();   // 击败横幅占用闸（2026-10-17）：废止在飞的哨子/护栏回调 + 丢掉压着的播报
         CgSpeaker.Stop();   // 剧情 CG 状态（2026-09-18）：退订游戏电影事件 + 复位（防热重载后残留"CG 中"把导航静默死）
         ChapterCardAnnouncer.Stop();   // 章节开头播报（2026-11-03）：退订 Evt_UI_PlayLoadingAdaptor
-        LoadingTipsSpeaker.Stop();     // 加载小贴士播报（2026-11-07）：摘每帧泵登记项 + 退订加载屏事件
-        LoadingAnnouncer.Stop();       // 加载中/加载完成播报（2026-12-13）：退订加载屏事件
         AchievementAnnouncer.Stop();   // 成就播报（2026-11-04）：作废在途攒稿，旧程序集不再开口
 #if !WKA_STABLE
         InvisibleMonitor.Stop();   // 无限隐身轮询（2026-08-16）：停轮询并移除隐身状态
                                    // 正式版 v1.0.0 起不编译（整份 InvisibleMonitor.cs 进同一道闸）
 #endif
-        SkillCdMonitor.Stop();     // 技能无冷却轮询（设置菜单 → 战斗辅助，2026-09-24）：停轮询并摘掉 33 号状态
+        SkillCdMonitor.Stop();     // 技能无冷却轮询（设置菜单 → 无敌模式）：停轮询并摘掉 33 号状态
 #if !WKA_STABLE
-        SummonKeeper.Stop();       // 群殴模式轮询（设置菜单 → 战斗辅助，2026-09-24）：只停轮询，不放开已按住的毛猴寿命
+        SummonKeeper.Stop();       // 群殴模式轮询（设置菜单 → 无敌模式）：只停轮询，不放开已按住的毛猴寿命
                                    // （热重载后新实例会立刻重新接管；放开反而会让毛猴当场消失）
                                    // 正式版 v1.0.0 起不编译（整份 SummonKeeper.cs 进同一道闸）
 #endif
-        CombatTracker.Stop();      // 战斗追踪定时器（设置菜单 → 战斗辅助，2026-10-08）：停定时器，旧程序集不再开口
+        CombatTracker.Stop();      // 撤销战斗追踪帧任务
         FollowLock.Stop();         // 跟随锁定怪物（设置菜单 → 战斗辅助，2026-10-27）：退订玩家/目标/换 pawn 三条订阅，
                                    // 清跟。热重载后新实例照 WkConfig.json 把开关贴回来（开关本身也归假）
         CombatGate.Stop();         // 战斗判定的事件订阅退订（2026-10-12 §1.1/1.5：Boss 血条增删 + 进出战斗边沿）
@@ -937,8 +925,10 @@ public sealed class WkAccess : ICSharpMod
         RouteFollower.Stop();   // 关键：mod 重载时必须停路线跟随线程，否则残留线程继续播报偏离循环
         NavigationBeacon.Stop();   // 声呐信标停（2026-09-03）
         WaypointSonar.Stop();   // 路标声呐停（2026-10-09）：复位运行时状态 + 停第三路声道，旧程序集不再出声
+#if !WKA_STABLE
         TeleportHelper.Stop();  // 传送延迟任务存活标志关闭（2026-08-18）
         TeleportPreloader.Abort("mod 卸载");   // 预加载挂着的流送源撤掉（2026-10-03）
+#endif
         RebirthPointLibrary.Save(force: true);   // 原生坐标库落盘（2026-08-13）
         // 2026-10-12 性能改造第 2 批：第 2 批四处订阅 + 各自的 GameFrameTick 兜底表的退订
         // （NavMenu 那条锁事件、交互清单增量订阅、土地庙/Boss 两支兜底表）

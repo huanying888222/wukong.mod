@@ -19,14 +19,14 @@ internal static partial class BindingScene
 {
     static int _inputDevice = -1; // -1：尚无本模组事件，向游戏自己的最近输入设备查询；0 键盘；1 手柄。
     /// <summary>
-    /// 此刻的页面。优先级：失焦/非游戏 → 改键/文本录入（None）→ 确认弹框 → 只读表 → 帮助 → 复查 →
+    /// 此刻的页面。优先级：失焦 → 改键/文本录入（None）→ 确认弹框 → 只读表 → 帮助 → 复查 →
     /// F3/属性菜单/剧情菜单 → 原生页面（先校验显示、焦点、文本录入，再按页 ID 细分）→ 世界 HUD。
-    /// 未知原生页、隐藏页、焦点缺失页和过场一律 None，绝不猜成行囊。
+    /// 没有焦点或处于标题时只允许白名单上的原生页详情。未知页和隐藏页不开放详情。
     /// </summary>
     internal static BindingContext Current()
     {
-        if (!GameWindow.IsForeground() || !GameState.IsInGame) return BindingContext.None;
-        if (ModBindingCore.IsCapturing || KeyCapture.IsActive || NativeKeySettings.Capturing || PadTableRuntime.IsEditorActive)
+        if (BindingInput.Loading || !GameWindow.IsForeground()) return BindingContext.None;
+        if (ModBindingCore.IsCapturing || NativeKeySettings.Capturing || PadTableRuntime.IsEditorActive)
             return BindingContext.None;
 
         if (ConfirmSpeaker.IsHandling || AnyVisible(EnPageID.Confirm, EnPageID.ConfirmThree,
@@ -36,10 +36,12 @@ internal static partial class BindingScene
         if (PageHelpAction.IsOpen) return WithRoute(BindingContext.Help);
         if (ReviewMode.IsOpen) return WithRoute(RV);
         if (SettingsMenu.IsOpen)
-            return WithRoute(BindingContext.ModSettings | (SettingsMenu.CanPreviewSound ? SP : BindingContext.None));
+            return WithRoute(BindingContext.ModSettings);
         if (PlayerAttrMenu.IsOpen) return WithRoute(PA);
         if (NavMenu.CurrentMode == NavMenu.Mode.TeleportConfirm) return WithRoute(BindingContext.ConfirmPage);
         if (NavMenu.CurrentMode == NavMenu.Mode.Selecting) return WithRoute(ST);
+
+        if (!GameState.IsInGame) return NativeDetails(false);
 
         var page = GSG.UIMgr?.GetStackTopUIPage();
         if (page == null) return GameState.IsBattleMainShowing ? WithRoute(W) : BindingContext.None;
@@ -57,14 +59,29 @@ internal static partial class BindingScene
         object? focus;
         try { focus = page.GetFocusWidgetBtn(); }
         catch { focus = null; }
-        if (focus == null) return BindingContext.None;
-
         var kind = PageKind(page.PageID);
-        return kind == BindingContext.None ? kind : WithRoute(kind);
+        return focus != null && kind != BindingContext.None ? WithRoute(kind) : NativeDetails(true);
     }
 
     static BindingContext WithRoute(BindingContext context)
-        => context != BindingContext.None && RouteFollower.IsFollowing ? context | BindingContext.Navigating : context;
+    {
+        if (!GameState.IsInGame) return BindingContext.None;
+        return RouteFollower.IsFollowing ? context | BindingContext.Navigating : context;
+    }
+
+    static BindingContext NativeDetails(bool inGame)
+    {
+        try
+        {
+            // 与详情读取共用顶层、可见、活动窗口及游戏线程校验。录入框仍优先。
+            var page = NativeUI.NativePages.Current();
+            if (page == null || HasEditableText(page)) return BindingContext.None;
+            var focus = page.GetFocusWidgetBtn();
+            bool focused = NativeUI.StartupWidgets.Visible(focus) && focus.GSButtonStat != ButtonStat.Hide;
+            return DetailContext((EnPageID)page.PageID, inGame, focused);
+        }
+        catch { return BindingContext.None; }
+    }
 
     static bool AnyVisible(params EnPageID[] pages)
     {

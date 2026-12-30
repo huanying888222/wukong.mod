@@ -7,31 +7,10 @@ using WkAccess.BM.Battle;
 
 namespace WkAccess.BM.Navigation;
 
-/// <summary>
-/// 导航锁定与剧情路线菜单（2026-08-10 定稿）：
-/// 长按上键 → 弹出剧情路线菜单：当前章节全部站点按主线顺序列出（念「序号、站名、距离」，见 StationText），
-/// 十字键上下翻站，A 键锁定并自动导航，再长按上键退出。
-/// 不做任何进度记录/死亡判定（血条"死"信号不可靠，玩家自己掌握进度，乱跳站自行承担路线断裂）。
-/// 四个独立锁定槽（左键建筑/下键怪物/右键交互/上键剧情），互不读写：
-/// 长按哪个键锁定，就只有长按同一个键才能解锁；解锁只停自己发起的导航（RouteFollower.StopIfOwner）。
-/// 剧情菜单（Selecting）打开期间有效按键：十字键上/下=翻站、右=传送询问、左=重播当前项、
-/// A 键确认、上键长按退出（2026-09-19 恢复十字键；当日早些时候因第六章十字键"下"会召唤筋斗云
-/// 曾临时改到左摇杆，后由 CloudMoveGate 接管招云——菜单/确认框开着时闸门一律不放行招云，
-/// 误触风险消失，摇杆那套菜单操作已按用户要求清理）。
-/// 传送确认（TeleportConfirm）两来源（2026-08-23；08.22.5 入口改双击）：剧情菜单选定站（菜单传送）
-/// + 锁定点双击对应键（左=建筑锁/右=交互锁/下=怪物锁，_teleportPending 非空=锁定点来源）；
-/// 十字键左右选确认/取消，A 键定，长按上键退出，
-/// 传送完成解除发起时的导航与锁定槽，保留途中新建的目标。
-/// </summary>
-// 本文件保留 Mode、CurrentMode、四个锁、最近锁、静态事件、锁定巡检、Stop、StealNavigation、CurrentLock、UnlockAll 和共用播报入口。
-// 剧情线路表、站点表、选站导航和退格层级在 NavMenu.StoryMenu.cs；传送确认、锁定点询问、直传与成功后清理在 NavMenu.Teleport.cs。
+/// <summary>扫描的建筑、敌人、交互物各有一个锁定槽。剧情和收集由 F2 的 StationMenu 独立持有。</summary>
 public static partial class NavMenu
 {
-    /// <summary>
-    /// 模式机：Selecting = 剧情路线菜单（长按上键打开）；
-    /// TeleportConfirm = 传送确认（两来源，2026-08-23；08.22.5 入口改双击：剧情菜单选定某站后单击右键进入；
-    /// 或锁定点双击对应键进入——左=建筑锁/右=交互锁/下=怪物锁，_teleportPending 非空即锁定点来源，左右切确认/取消，A键定）。
-    /// </summary>
+    /// <summary>Selecting 为剧情与收集菜单。TeleportConfirm 只用于扫描锁的传送确认。</summary>
     public enum Mode { Idle, Selecting, TeleportConfirm }
 
     // 同一个模式也可能是途中重新打开的菜单，不能只比较模式值。
@@ -46,22 +25,18 @@ public static partial class NavMenu
 
     static NavMenu()
     {
-        // 到达目标 → 自动解锁对应锁定槽。
-        // 按导航发起者（owner）引用解锁，不按名字比对（重名目标不会误清别的槽）。
-        // 2026-08-11：Arrived 由跟随线程触发，切回游戏线程再改锁槽（锁槽平时由游戏线程
-        // 按键处理读写，跨线程直写是竞态隐患——引用赋值原子≠状态一致）。
-        // 系统导航（无 owner）已移除：所有导航都由锁槽发起，必有 owner。
-        RouteFollower.Arrived += _ => QueueFollowEnd(keepInteract: true);
+        // 导航结束时只处理原发起者，避免清掉同名的新锁。
+        RouteFollower.Arrived += _ => QueueFollowEnd(arrived: true);
 
         // Boss 被击败 → 若正是当前锁定目标，就地收工（2026-09-19 王灵官：详见 OnBossDefeated）
         Battle.DefeatSpeaker.Defeated += OnBossDefeated;
 
         // 剧情把玩家挪走了（CG 里被演出送到下一站）→ 导航侧已自行停止，这里把锁槽也解开，
         // 免得锁槽一直挂着"已锁定"、下次短按上键还提示在导航（2026-09-19）
-        RouteFollower.AutoStopped += _ => QueueFollowEnd(keepInteract: false);
+        RouteFollower.AutoStopped += _ => QueueFollowEnd(arrived: false);
     }
 
-    static void QueueFollowEnd(bool keepInteract)
+    static void QueueFollowEnd(bool arrived)
     {
         // FinishFollow 在通知返回后清空发起人。只在通知发生时取一次，不能等排队结束再读新导航。
         // 每次锁定都新建 NavPoint，即便同名、同坐标、同槽也不会复用旧引用。
@@ -71,32 +46,21 @@ public static partial class NavMenu
         {
             try
             {
-                // 普通到达保留交互锁，等待开箱/采集巡检或手动解锁。剧情自动停止则解除。
-                if (keepInteract && ReferenceEquals(owner, _interactLock)) return;
+                // 进入可锁定范围后，Y、部位选择和传送仍需要同一只敌人。
+                if (arrived && (ReferenceEquals(owner, _interactLock) || ReferenceEquals(owner, _enemyLock))) return;
                 UnlockSlot(owner);
             }
             catch { }
         });
     }
 
-    /// <summary>Boss 被击败 → 若它正是当前锁定的导航目标，就地收工（2026-09-19 第六章王灵官实测）。
-    /// 由来：剧情站多为"静态坐标兜底"（锁槽 Actor=空），巡检的自动解锁对静态坐标目标直接跳过；
-    /// "已击败"又只播报不通导航 → 打完 Boss、剧情 CG 把玩家挪到下一站后，锁还指着旧竞技场坐标，
-    /// CG 结束的"自动重询"接力出一个落脚点、声呐朝反方向响，要把玩家带回空场地。
-    /// 现在击败谁就只收谁那一趟（按名字比对，收工按 owner 引用停，不误停别的锁）。</summary>
+    /// <summary>原生击败事件只解除对应敌人锁，保留其他锁定槽。</summary>
     static void OnBossDefeated(string defeatedName)
     {
         FThreading.RunOnGameThread(() =>
         {
             try
             {
-                if (NameHits(_storyLock, defeatedName))
-                {
-                    A11yLog.Info($"[NavMenu] {defeatedName} 已击败：剧情锁收工");
-                    // 名字不重复念：交给 DefeatSpeaker.Defeated 的那句只是"目标已击败，导航结束"，
-                    // 击败横幅那句由 DefeatBannerSpeaker 按游戏横幅播（2026-10-13 起）
-                    AutoUnlock(_storyLock, "目标已击败，导航结束");
-                }
                 if (NameHits(_enemyLock, defeatedName))
                 {
                     A11yLog.Info($"[NavMenu] {defeatedName} 已击败：怪物锁收工");
@@ -127,7 +91,6 @@ public static partial class NavMenu
         public string Name = "";
         public float X, Y, Z;
         public AActor? Actor;   // 动态目标（怪物/Boss）实时跟踪用
-        public StoryData.StoryStation? Station;   // 剧情站（2026-09-19）：短按上键实时播报时重新解析，Boss 出生后能拿到真身
         public int InteractCounterAtLock = -1;   // 交互物锁定时的交互计数（-1=非交互物锁定）
         public EBGUInteractUnitState? InteractStateAtLock;   // 锁定时的持久状态（null=未记录；2026-08-31 门解锁修复）
         /// <summary>重捕次数（2026-09-19 锁定自愈）：目标销毁后自动找同名的重捕了几次。
@@ -137,7 +100,7 @@ public static partial class NavMenu
         public int LastReacquireMs;
         /// <summary>丢了多少次（含"这次又丢了"）。到上限就不再重捕，免得永久卡着一个死目标。</summary>
         public int LostCount;
-        /// <summary>AD659-61：只有本次主动扫描装槽时才建立；概览/剧情等任何其他入口保持 null。</summary>
+        /// <summary>AD659-61：只有本次主动扫描装槽时才建立；原生锁定不设置此字段。</summary>
         internal ScanLockIdentity? ScanOrigin;
     }
 
@@ -149,7 +112,7 @@ public static partial class NavMenu
     /// "锁定的目标"与"声呐钉着的目标"这两根<b>同级</b>的钩子之间挑一个——用户口径"看谁后挂"。
     /// 声呐那边的时刻是 <c>WaypointSonar.MarkerAttachedAtMs</c>，<b>两边必须用同一个时钟</b>
     /// （Environment.TickCount 会绕圈，跨圈比较会翻车，所以都用 UTC 毫秒）。</para>
-    /// <para>什么时候记：四个锁槽挂上／改挂那一下（<see cref="NoteLockAttached"/> 的四个调用点），
+    /// <para>什么时候记：三个锁槽挂上／改挂那一下（<see cref="NoteLockAttached"/> 的三个调用点），
     /// 以及游戏原生锁定成功时，保证即使补槽失败也能比较声呐和锁定的先后顺序。</para></summary>
     public static long LastLockAttachedMs { get; private set; }
 
@@ -167,7 +130,6 @@ public static partial class NavMenu
         EnemyLockChanged?.Invoke(value?.Actor);
     }
     static NavPoint? _interactLock;   // 右键：交互物（原 LT，2026-08-21 迁移）
-    static NavPoint? _storyLock;      // 上键：剧情菜单 A 确认的剧情站（2026-08-10 独立槽，不再复用建筑槽）
 
     // 2026-10-08 清理：IsEnemyLocked（只问"锁了没有"）全仓无人调，判定一律走 IsEnemyLockedOn；已删。
 
@@ -202,7 +164,7 @@ public static partial class NavMenu
 
     // ── 游戏原生锁的读口（2026-10-05）──────────────────────────
     // 直接用游戏自己的锁定键或跟随回锁时，可能只有原生锁。
-    // 改法：这些只读入口改成"锁槽优先，四个槽都空就认游戏此刻锁着的那只"（NativeLockPoint）。
+    // 改法：这些只读入口改成"锁槽优先，三个槽都空就认游戏此刻锁着的那只"（NativeLockPoint）。
     // 只读、不装槽、不起导航：原生锁自己解了或目标没了，下一拍现读就是 null，不用记账。
 
     /// <summary>游戏自己（原生锁定）此刻锁着谁（null = 没锁）。UE 接口，只能在游戏线程调。</summary>
@@ -283,42 +245,7 @@ public static partial class NavMenu
         LockBuilding();
     }
 
-    // ── 面板路径：交互物（宝箱）导航/传送（2026-09-25 章节宝箱概览）────────────
-
-    /// <summary>面板路径（设置菜单 →「章节宝箱概览」→ 导航）：锁定该交互物并立即开始导航。
-    /// 与右键扫描那套**共用同一个 _interactLock 槽、同一段跟随代码和同一套开箱自动解锁巡检**，
-    /// 所以"面板锁的箱子，长按右键能解开"，两套入口看到的是同一个状态，不会分叉。
-    /// actor=null（这张图里暂时枚举不到它）也允许锁定：按静态坐标导航，只是没有自动解锁。</summary>
-    public static bool TryLockInteractPoint(string name, float x, float y, float z, AActor? actor)
-    {
-        if (actor != null && actor.IsDestroyed) actor = null;
-        var t = new NavPoint { Name = name, X = x, Y = y, Z = z, Actor = actor };
-        ApplyInteractLock(t, actor);
-        long distM = -1; double az = 0;
-        var playerPos = WkUtils.GetControlledPawn()?.GetActorLocation();
-        if (playerPos != null)
-        {
-            double dx = x - playerPos.Value.X, dy = y - playerPos.Value.Y;
-            double dist = System.Math.Sqrt(dx * dx + dy * dy) / 100.0;
-            distM = (long)System.Math.Round(dist);
-            az = CalcAzimuth(playerPos.Value, x, y);
-        }
-        A11yLog.Info($"[NavMenu] 面板锁定交互物: {name} ({(actor != null ? "实时目标" : "静态坐标兜底")}"
-                     + $" InteractCounter={t.InteractCounterAtLock} 状态={t.InteractStateAtLock?.ToString() ?? "null"})");
-        // 面板路径要说清"锁的是哪个、多远"：右键那套刚扫过所以只念"已锁定"，这里没有上下文
-        if (distM >= 0)
-            Speak($"已锁定，{name}，{EnvironmentScanner.AzimuthToWord(az)}，{distM}米");
-        else
-            Speak($"已锁定，{name}");
-        if (playerPos != null && SpatialBeep.IsReady && distM >= 0 && distM < 100)
-            PlayNearBeep(new FVector(x, y, z), az, distM);
-
-        StealNavigation(t);
-        RouteFollower.StartFollowTo(name, x, y, z, t);
-        return true;
-    }
-
-    /// <summary>把一个交互物装进交互锁槽（右键锁定 与 面板宝箱导航 共用）：
+    /// <summary>将当前扫描目标装入交互锁槽。
     /// 记录交互计数 + 持久状态快照（开箱/拾取后计数或状态变化 → PollLockedTarget 自动解锁，2026-08-31）。
     /// 已有旧锁先收自己那趟导航（StopIfOwner，不误停别人发起的）。</summary>
     static void ApplyInteractLock(NavPoint t, AActor? actor)
@@ -429,8 +356,9 @@ public static partial class NavMenu
         {
             // 留一行 Info：回车那条路的"锁上了哪座建筑"在日志里必须查得到
             // （共享的 LockBuilding 只留 Debug，文件里最低级别是 Info）
-            A11yLog.Info($"[NavMenu] 回车锁定建筑: {t.Name}（强行锁定：装槽 + 带路导航）");
-            Speak("强行锁定成功");
+            A11yLog.Info($"[NavMenu] 回车锁定建筑: {t.Name}");
+            Speak(ReferenceEquals(RouteFollower.CurrentOwner, _landmarkLock) && _landmarkLock != null
+                ? "强行锁定成功" : "已锁定，导航未启动");
         }
     }
 
@@ -460,8 +388,9 @@ public static partial class NavMenu
         }
         if (LockInteract(speak: false))
         {
-            A11yLog.Info($"[NavMenu] 回车锁定交互物: {t.Name}（强行锁定：装槽 + 带路导航）");
-            Speak("强行锁定成功");
+            A11yLog.Info($"[NavMenu] 回车锁定交互物: {t.Name}");
+            Speak(ReferenceEquals(RouteFollower.CurrentOwner, _interactLock) && _interactLock != null
+                ? "强行锁定成功" : "已锁定，导航未启动");
         }
         else
         {
@@ -511,7 +440,8 @@ public static partial class NavMenu
         if (speak) Speak($"已锁定，{t.Name}");
         // 锁定即启动 AI 完整跟随（弯道/进度/偏离/到达，起步播全长），owner=建筑锁（只有左键长按能停）
         StealNavigation(_landmarkLock);   // 导航归别人 → 撕旧票（锁与导航一一对应）
-        RouteFollower.StartFollowTo(t.Name, t.Position.X, t.Position.Y, t.Position.Z, _landmarkLock);
+        RouteFollower.StartFollowTo(_landmarkLock);
+        if (speak && !ReferenceEquals(RouteFollower.CurrentOwner, _landmarkLock)) Speak("已锁定，导航未启动");
         return true;
     }
 
@@ -549,8 +479,7 @@ public static partial class NavMenu
     }
 
     /// <summary>锁定刚播报的怪物/Boss（长按下键 + 回车兜底都走这里），2026-08-17 起锁定即导航：
-    /// 怪物是动态目标，导航到锁定时刻的位置（同剧情 Boss 行为——Boss 拉怪后会冲向玩家，
-    /// 3m 到达判定在接敌时自然触发）；怪移动/死亡导致的偏差由巡检自动解锁兜底。
+    /// 敌人进入游戏允许的镜头锁定距离并通过视线复核后结束引导，保留追踪。
     /// <paramref name="speak"/> = false 时由调用方负责出声（回车兜底只要一句结果"强行锁定成功"，
     /// 过程不啰嗦，见 <see cref="ForceLockEnemy"/>）。
     /// 返回 true = 锁装上了。</summary>
@@ -583,7 +512,8 @@ public static partial class NavMenu
         // 2026-08-17 用户要求：怪物锁改为锁定即导航（原仅追踪播报）。
         // 锁定即启动 AI 完整跟随（弯道/进度/偏离/到达，起步播全长），owner=怪物锁（只有下键长按能停）
         StealNavigation(point);   // 导航归别人 → 撕旧票（锁与导航一一对应）
-        RouteFollower.StartFollowTo(t.Name, t.Position.X, t.Position.Y, t.Position.Z, point);
+        RouteFollower.StartFollowTo(point);
+        if (speak && !ReferenceEquals(RouteFollower.CurrentOwner, point)) Speak("已锁定，导航未启动");
         return true;
     }
 
@@ -637,13 +567,13 @@ public static partial class NavMenu
         };
         // 记录锁定时的交互计数 + 持久状态快照：打开/拾取后计数或状态变化 → 自动解锁
         // （状态快照 2026-08-31：门/机关等"计数不变、本体不动"的交互物靠状态变化识别）
-        // 2026-09-25：装槽这段与「章节宝箱概览」面板路径共用 ApplyInteractLock，两套入口行为必须一字不差。
         ApplyInteractLock(lockPoint, actor);
         A11yLog.Debug($"[NavMenu] 锁定交互物: {lockPoint.Name} (InteractCounter={lockPoint.InteractCounterAtLock} 状态={lockPoint.InteractStateAtLock?.ToString() ?? "null"})");
         if (speak) Speak("已锁定");
         // 锁定即启动 AI 完整跟随（弯道/进度/偏离/到达，起步播全长），owner=交互锁（只有右键长按能停）
         StealNavigation(lockPoint);   // 导航归别人 → 撕旧票（锁与导航一一对应）
-        RouteFollower.StartFollowTo(t.Name, t.Position.X, t.Position.Y, t.Position.Z, lockPoint);
+        RouteFollower.StartFollowTo(lockPoint);
+        if (speak && !ReferenceEquals(RouteFollower.CurrentOwner, lockPoint)) Speak("已锁定，导航未启动");
         return true;
     }
 
@@ -739,7 +669,6 @@ public static partial class NavMenu
         PollSlot(_landmarkLock, kind: "坐标");
         PollSlot(_enemyLock, kind: "怪物");
         PollSlot(_interactLock, kind: "交互物");
-        PollSlot(_storyLock, kind: "剧情");
     }
 
     /// <summary>补订事件（幂等；订不上就整支走老路径）。订上那一刻立刻按老办法跑一趟全量巡检
@@ -948,10 +877,36 @@ public static partial class NavMenu
         SlowCheckDestroyed(_landmarkLock, isEnemySlot: false);
         SlowCheckDestroyed(_enemyLock, isEnemySlot: true);
         SlowCheckDestroyed(_interactLock, isEnemySlot: false);
-        SlowCheckDestroyed(_storyLock, isEnemySlot: false);
 
         // 采集物/宝箱：被采集/打开后 actor 移到远处（偏离锁定点 >50 米），其余信号不变——老口径照搬
         SlowCheckInteractMoved(_interactLock);
+    }
+
+    // Streaming recovery is owned by the active route. A missing actor cannot
+    // cancel it through a second, slower slot check in the same scene.
+    static bool RouteOwnsRecovery(NavPoint point) =>
+        ReferenceEquals(RouteFollower.CurrentOwner, point) && point.ScanOrigin is { ActorGuid.Length: > 0 } token &&
+        global::WkAccess.Integration.Journey.TrackingGuid(token.ActorGuid);
+
+    internal static bool RestoreRouteOwner(AActor actor, string guid)
+    {
+        var owner = RouteFollower.CurrentOwner;
+        if (owner == null) return true;
+        if (owner.ScanOrigin is not { } old || old.ActorGuid != guid ||
+            !ReferenceEquals(old.Pawn, WkUtils.GetControlledPawn()) || !ReferenceEquals(old.World, actor.World) ||
+            old.LevelId != GameState.CurrentLevelId || old.MapName != GameState.CurrentMapName) return false;
+        var next = ScanLockIdentity.Capture(old.Origin, owner.Name, actor);
+        if (next.ActorGuid != guid || old.HasInteractiveUnitId &&
+            (!next.HasInteractiveUnitId || old.InteractiveUnitId != next.InteractiveUnitId) ||
+            old.Origin == ScanLockOrigin.Enemy && (old.EnemyResource <= 0 || old.EnemyResource != next.EnemyResource))
+            return false;
+        var position = actor.GetActorLocation();
+        if (position.ContainsNaN()) return false;
+        owner.Actor = actor;
+        owner.ScanOrigin = next;
+        owner.X = position.X; owner.Y = position.Y; owner.Z = position.Z;
+        if (ReferenceEquals(owner, _enemyLock)) EnemyLockChanged?.Invoke(actor);
+        return true;
     }
 
     static void SlowCheckDestroyed(NavPoint? t, bool isEnemySlot)
@@ -961,7 +916,7 @@ public static partial class NavMenu
         try
         {
             if (!actor.IsDestroyed) return;
-            if (isEnemySlot && TryReacquireEnemy(t)) return;
+            if (RouteOwnsRecovery(t) || isEnemySlot && TryReacquireEnemy(t)) return;
             AutoUnlock(t, $"{t.Name}已消失");
         }
         catch { }
@@ -1038,15 +993,14 @@ public static partial class NavMenu
         AutoUnlock(t, "已解锁");
     }
 
-    /// <summary>交互物走出可交互区（发点 BUS_InteractCompImpl.cs:475-476），或交互组件 OnEndPlay 销毁
-    /// （发点 :300-301）。<b>这是本次新增的解锁时机</b>：改造前右键锁只有"被交互/被挪走"会解锁，
-    /// 走远不解锁（用户 2026-10-12 口径：怪死、箱子被开、走远三种都要即时解锁）。</summary>
+    /// <summary>离开交互区和卸载组件都会触发。可恢复的导航由同一目标的身份核实接管。</summary>
     static void OnPlayerLeaveActiveArea(AActor unit, EInteractType type)
     {
         NoteFirstLockEvent("Evt_LeaveActiveArea");
         var t = _interactLock;
         if (t?.Actor == null || unit == null) return;
         if (!ReferenceEquals(t.Actor, unit)) return;
+        if (RouteOwnsRecovery(t)) return;
         A11yLog.Info($"[NavMenu] 交互物自动解锁: {t.Name}（离开可交互区/交互组件销毁，类型={type}）");
         AutoUnlock(t, "已解锁");
     }
@@ -1110,7 +1064,7 @@ public static partial class NavMenu
                 // 锁定自愈（2026-09-19）：目标销毁 ≠ 它走了。凤翅将军（巨型蟋蟀）飞到第三个点会
                 // 销毁重建，一重建锁定就断——而它一圈要 45 秒，锁不住就没法"长按锁定跟一圈"。
                 // 先试着重捕同名活体，捕到就悄悄换壳继续锁，不播报不打断。
-                if (kind == "怪物" && TryReacquireEnemy(t)) return;
+                if (RouteOwnsRecovery(t) || kind == "怪物" && TryReacquireEnemy(t)) return;
                 AutoUnlock(t, $"{t.Name}已消失");
                 return;
             }
@@ -1193,28 +1147,20 @@ public static partial class NavMenu
             if (t.LastReacquireMs != 0 && now - t.LastReacquireMs < ReacquireIntervalMs) return true;   // 节流中：先不解锁，等下一轮
             t.LastReacquireMs = (int)now;
 
-            var want = AreasData.NormalizeName(t.Name);
-            if (string.IsNullOrEmpty(want)) return false;
+            // 只恢复同一游戏实体。名称相同不能证明是之前锁定的那一个。
+            if (t.ScanOrigin is not { Origin: ScanLockOrigin.Enemy, ActorGuid.Length: > 0,
+                EnemyResource: > 0, Pawn: APawn pawn } token || pawn.IsDestroyed ||
+                !ReferenceEquals(pawn, WkUtils.GetControlledPawn()) || !ReferenceEquals(token.World, pawn.World) ||
+                !ReferenceEquals(token.World, WkUtils.GetWorld()) || token.LevelId != GameState.CurrentLevelId ||
+                token.MapName != GameState.CurrentMapName ||
+                BGU_DataUtil.GetActorByGuid(pawn, token.ActorGuid) is not BGUCharacterCS found || found.IsDestroyed ||
+                found.Hidden || !ReferenceEquals(token.World, found.World) ||
+                BGU_DataUtil.GetActorGuid(found) != token.ActorGuid || found.GetResID() != token.EnemyResource ||
+                !WorldEntityScanner.IsHostileAlive(pawn, found)) return false;
 
-            AActor? found = null;
-            var world = WkUtils.GetWorld();
-            if (world == null) return false;
-            foreach (var u in world.GetAllActorsOfClassList<AActor>())
-            {
-                try
-                {
-                    if (u == null || u.IsDestroyed) continue;
-                    // 判据和怪物扫描一致（有血条数据才算"单位"），省掉全图无关 actor 的名字解析
-                    if (BGU_DataUtil.GetReadOnlyData<BUC_UnitBarInfoData>(u) == null) continue;
-                    var n = AreasData.NormalizeName(EnvironmentScanner.ResolveUnitName(u, out _));
-                    if (n == want) { found = u; break; }
-                }
-                catch { }
-            }
-            if (found == null) return false;
-
-            // 换壳：锁还是那把锁（导航 owner 引用不变，RouteFollower 不用重启），只换 Actor 和坐标
             var p = found.GetActorLocation();
+            if (p.ContainsNaN()) return false;
+            t.ScanOrigin = ScanLockIdentity.Capture(ScanLockOrigin.Enemy, t.Name, found);
             t.Actor = found;
             if (ReferenceEquals(t, _enemyLock)) EnemyLockChanged?.Invoke(found);
             t.X = p.X; t.Y = p.Y; t.Z = p.Z;
@@ -1232,26 +1178,25 @@ public static partial class NavMenu
         }
     }
 
-    /// <summary>按引用解锁对应锁定槽（四个槽互不干扰）。</summary>
+    /// <summary>按引用解锁对应锁定槽（三个槽互不干扰）。</summary>
     static void UnlockSlot(NavPoint? t)
     {
         if (t == null) return;
         if (_landmarkLock == t) _landmarkLock = null;
         if (_enemyLock == t) SetEnemyLock(null);
         if (_interactLock == t) _interactLock = null;
-        if (_storyLock == t) _storyLock = null;
         if (ReferenceEquals(_lastLockSlot, t)) _lastLockSlot = null;
     }
 
-    /// <summary>键盘 Alt+Enter：把四个锁定槽 + 游戏的原生锁定一次性全解开
+    /// <summary>键盘 Alt+Enter：把三个锁定槽 + 游戏的原生锁定一次性全解开
     /// （2026-10-03 用户键位表；2026-10-05 追加后半——用户实测"用游戏原生锁定锁上的怪，
     /// 按 Alt+回车 却报没有锁定目标"，要求"Alt+回车能解除所有的锁定目标，包括游戏的原生锁定"）。
     /// <para>与单键解锁同一套规矩：先 <see cref="RouteFollower.StopIfOwner"/>——只停"这个锁自己发起的导航"，
     /// 不误伤别人（这条规则是 2026-08-17 定的，Alt+Enter 不该破例）。最后兜一道
     /// "导航还在跑但已经没有任何锁持有它" → 也停掉，免得留下一个谁都关不掉的导航。</para>
     /// <para>游戏那把原生锁交给 <see cref="GameTargetLock.ReleaseNativeManualLock"/>（为什么不是顺手再调
-    /// 一次玩家那个锁定开关，见那边的注释）：解掉了就算一个名额，和四个锁槽一起数进"共N个"。</para>
-    /// <para>播报：mod 四个槽一个都没锁、游戏那边也没锁着 → 直说"没有锁定的目标"——按了键必须有回音；
+    /// 一次玩家那个锁定开关，见那边的注释）：解掉了就算一个名额，和三个锁槽一起数进"共N个"。</para>
+    /// <para>播报：mod 三个槽一个都没锁、游戏那边也没锁着 → 直说"没有锁定的目标"——按了键必须有回音；
     /// 游戏那把锁解不掉的两种情况（自动锁/技能锁、信号没生效）单独补一句实情
     /// ——不补的话"已全部解锁"就是句假话，跟这次要修的病一个性质。</para>
     /// <para>传送确认框开着时顺手把框关掉（锁都没了，确认下去会往一个已经解锁的目标跳）。</para></summary>
@@ -1264,14 +1209,13 @@ public static partial class NavMenu
             // ——不收的话镜头还往那只怪转，转完还会把原生锁重新挂回去（刚说完"已全部解锁"又自己锁上）。
             CameraTurnKeys.CancelSeek("Alt+回车 解锁全部");
             int n = 0;
-            var slots = new[] { _storyLock, _enemyLock, _landmarkLock, _interactLock };
+            var slots = new[] { _enemyLock, _landmarkLock, _interactLock };
             foreach (var t in slots)
             {
                 if (t == null) continue;
                 RouteFollower.StopIfOwner(t);
                 n++;
             }
-            _storyLock = null;
             SetEnemyLock(null);
             _landmarkLock = null;
             _interactLock = null;
@@ -1284,7 +1228,7 @@ public static partial class NavMenu
             if (CurrentMode == Mode.TeleportConfirm) ExitTeleportConfirm();
 
             // 直接使用游戏锁定键时可能只有原生锁。
-            // 以前这里只数四个槽、数出 0 就报"没有锁定的目标"——锁明明还在，用户听到的是句假话。
+            // 以前这里只数三个槽、数出 0 就报"没有锁定的目标"——锁明明还在，用户听到的是句假话。
             var native = GameTargetLock.ReleaseNativeManualLock("Alt+Enter 解锁全部");
             if (native == GameTargetLock.NativeUnlock.Released)
                 NativeManualLockPresent = false;   // 手柄下键短按的分流标志，不用等下一拍巡检
@@ -1305,7 +1249,7 @@ public static partial class NavMenu
 
     /// <summary>抢导航前撕旧票（2026-08-10）：当前导航归别人的锁 → 旧锁当场自动解除。
     /// 规则：导航归谁，锁就跟谁——锁与导航严格一一对应，导航被新锁抢走时旧锁不再挂空。
-    /// 四个锁定槽（建筑/交互/剧情/怪物）均可发起导航，均会被撕票/被撕（2026-08-17 怪物槽加入）。</summary>
+    /// 三个锁定槽（建筑/交互/剧情/怪物）均可发起导航，均会被撕票/被撕（2026-08-17 怪物槽加入）。</summary>
     static void StealNavigation(NavPoint? newOwner)
     {
         var old = RouteFollower.CurrentOwner as NavPoint;
@@ -1327,7 +1271,6 @@ public static partial class NavMenu
 
     /// <summary>锁定中短按下键（2026-08-17 怪物锁改导航后，与交互锁同款）：
     /// 导航由怪物锁发起 → 方向引导；否则（锁在但导航被切走/无导航）→ 播报锁定目标方位血量。
-    /// <para>2026-10-24：导航中的方向引导改走 <see cref="SpeakNavHeading"/>（先声呐点，声呐没信号才老那句）。</para>
     /// <para>2026-10-05：槽空但游戏原生锁着时也走播报（<see cref="NativeLockPoint"/>）——
     /// 以前那种情况直接掉到"扫怪"，用户按一下想听这只怪在哪、结果又扫了一遍。</para></summary>
     public static void SpeakEnemyLocked()
@@ -1341,18 +1284,18 @@ public static partial class NavMenu
             EnvironmentScanner.NoteEnemySpoken(t.Actor, t.Name);
         if (_enemyLock != null && RouteFollower.CurrentOwner == _enemyLock)
         {
-            SpeakNavHeading();
+            RouteFollower.SpeakHeadingGuide();
             return;
         }
         SpeakTarget(t);
     }
 
     /// <summary>锁定中短按右键（2026-08-30 方案二）：导航中→方向引导；到达/无导航→播报锁定交互物实时方位距离。
-    /// <para>2026-10-24：导航中的方向引导改走 <see cref="SpeakNavHeading"/>（先声呐点，声呐没信号才老那句）。</para></summary>
+    /// </summary>
     public static void SpeakInteractLocked()
     {
         if (_interactLock != null && RouteFollower.CurrentOwner == _interactLock)
-            SpeakNavHeading();
+            RouteFollower.SpeakHeadingGuide();
         else
             SpeakTarget(_interactLock);
     }
@@ -1363,10 +1306,10 @@ public static partial class NavMenu
     /// <summary>键盘 Y：只念锁定目标的血量（2026-10-03 用户键位表；**2026-10-15 由 `G` 挪到 `Y`**
     /// ——玩家反馈 `G` 撞游戏的"召唤筋斗云/上下坐骑"，见 `KeyBindings.RegisterAll` 那一段）。
     /// 血量口径与 <see cref="SpeakTarget"/> 那条实时播报路一字不差（血条被游戏点亮时用血条字段，
-    /// 第六章花果山那类没点亮的走属性 Hp/HpMax）；锁的是静态目标（土地庙/剧情站）没有活体就直说
+    /// 第六章花果山那类没点亮的走属性 Hp/HpMax）；锁的是静态目标（土地庙）没有活体就直说
     /// "没有血量"，读不到就直说"读不到"——按了键必须有回音，静默会被当成键坏了。
     /// 一个锁都没有时那句由 <see cref="Speak"/> 出声。
-    /// <para>2026-10-05 修：四个锁槽都空时改认**游戏原生锁**（<see cref="NativeLockPoint"/>）——
+    /// <para>2026-10-05 修：三个锁槽都空时改认**游戏原生锁**（<see cref="NativeLockPoint"/>）——
     /// 直接使用游戏锁定键也能查询血量。
     /// 口径上"你自己装的槽"优先于"游戏锁的那只"：两个都锁着且不是同一只时，报你要求装的那只。</para>
     /// <para>为什么和"\"（短按上键那套）分开：上键那套是方位+距离为主（导航中还是路线引导），
@@ -1375,66 +1318,31 @@ public static partial class NavMenu
     {
         try
         {
-            var t = CurrentLock() ?? NativeLockPoint("Y 键血量");
-            if (t == null) { Speak("没有锁定的目标", true); return; }
-            var actor = t.Actor;
-            if (actor == null || actor.IsDestroyed) { Speak($"{t.Name}，没有血量", true); return; }
-            var bar = BGU_DataUtil.GetReadOnlyData<BUC_UnitBarInfoData>(actor);
-            float hpPct = bar != null ? bar.BloodBarPercent * 100f : -1f;
-            if (bar == null || bar.BarType == BtlShare.EBGUBloodBarType.None)
-                hpPct = WorldEntityScanner.ReadHpPercent(actor);
-            if (hpPct < 0) Speak($"{t.Name}，血量读不到", true);
-            else Speak($"{t.Name}，血量{hpPct:F0}%", true);
+            var target = _enemyLock ?? NativeLockPoint("Y 键敌人信息");
+            if (target?.Actor is BGUCharacterCS enemy)
+                global::WkAccess.A11yMod.CombatFeedbackSession.SpeakEnemy(enemy, target.Name);
         }
         catch (Exception ex) { A11yLog.Warning($"[NavMenu] Y 键血量播报异常: {ex.Message}"); }
     }
 
-    /// <summary>短按上键（Idle）：导航中 → 报**声呐所指的那个点**；没在导航 → 播报当前锁定目标的实时方位/距离。
-    /// 2026-09-19 用户要求：问不到路（接力也没找到落脚点）时导航根本起不来，短按上键照样要知道
-    /// 目标此刻在哪、多远，好朝那儿走几步重新锁。
-    /// <para><b>2026-10-24 改（用户口径）</b>：以前导航中念的是"下一个路线节点"的方向与沿路线剩余里程
-    /// （「前，距离约86米」），可耳朵里"叮"指的却是十几米外那一点，两边方向常常对不上，玩家会懵。
-    /// 现在导航中先问 <see cref="RouteFollower.TrySpeakBeaconPoint"/>：念「右前，14米」，
-    /// **与"叮"同一个点、同一个数**；声呐没信号（在背包/土地庙页里、刚换图重锚定、路线挂起）才退回老口径
-    /// <see cref="RouteFollower.SpeakHeadingGuide"/>。原来那句挪到 `]` 键（<see cref="OnNextNodeKey"/>）。
-    /// 没在导航时行为**一字未改**（路标声呐 / 锁定目标 / 那句"未在导航中"）。</para>
-    /// <para>2026-10-09 那格（路标声呐钉着目标、且比锁定后挂 → 报声呐那个）现在只在**没在导航**时生效
-    /// ——导航中按键答复的唯一依据是导航的声呐（2026-10-24 用户口径）；两者真同时存在时，
-    /// 想听路标那个就先停下导航再按。</para></summary>
+    /// <summary>导航期间只报声呐当前使用的已核实引导点。导航外优先查询路标，再查锁定目标。</summary>
     public static void OnUpShortPress()
     {
         if (RouteFollower.IsFollowing)
         {
-            SpeakNavHeading();
+            RouteFollower.SpeakHeadingGuide();
             return;
         }
         if (TrySpeakSonarMarker()) return;
         SpeakCurrentLockLive();
     }
 
-    /// <summary>导航中"问方向"的**统一出口**（2026-10-24 用户口径：四个入口一个说法）：
-    /// 先报声呐指的那个点（<see cref="RouteFollower.TrySpeakBeaconPoint"/>，「右前，14米」），
-    /// 声呐没信号才退回老那句（<see cref="RouteFollower.SpeakHeadingGuide"/>，「前，距离约86米」）。
-    /// <para>四个入口：`\` 与手柄上十字（<see cref="OnUpShortPress"/>）、锁着怪按手柄下十字
-    /// （<see cref="SpeakEnemyLocked"/>）、锁着交互物按手柄右十字（<see cref="SpeakInteractLocked"/>）。
-    /// 用户原话「不要让玩家再懵逼了」——同一个导航里不能两套方向。</para></summary>
-    static void SpeakNavHeading()
-    {
-        if (RouteFollower.TrySpeakBeaconPoint()) return;
-        RouteFollower.SpeakHeadingGuide();
-    }
-
-    /// <summary>`]` 键（键盘，2026年10月24日用户定的新键位，"反斜杠左边那个键"）：
-    /// 报**下一个节点的方位 + 沿路线还要走多少**——就是原来 `\` 那句，用户原话
-    /// 「查看下一个节点的方位的这个播报也不要彻底删掉，而是移动到】键」。
-    /// <see cref="RouteFollower.SpeakHeadingGuide"/> 一字未改，照旧念「前，距离约86米」。</summary>
-    /// <para>没在导航时按用户口径：**有锁** → 报锁定目标的实时方位距离（<see cref="SpeakCurrentLockLive"/>）；
-    /// **没锁** → 那句「未在导航中」由同一个方法补上（两句话都在那一处，别在这里再写一遍）。</para>
+    /// <summary>查询路线节点、转弯和剩余路程。导航外只查询锁定目标。</summary>
     public static void OnNextNodeKey()
     {
         if (RouteFollower.IsFollowing)
         {
-            RouteFollower.SpeakHeadingGuide();
+            RouteFollower.SpeakProgress();
             return;
         }
         SpeakCurrentLockLive();
@@ -1463,8 +1371,6 @@ public static partial class NavMenu
     }
 
     /// <summary>播报当前锁定目标"此刻"的方位/距离（复用各锁定槽短按时的同款播报）。
-    /// 剧情站先重新解析一次：Boss 出生/挪窝后能拿到真身坐标，顺手把锁更新成实时目标，
-    /// 之后锁定巡检也能接管（消失即自动解锁）。没有锁定目标才说"未在导航中"。
     /// <para>2026-10-05：锁槽全空时认游戏原生锁（<see cref="NativeLockPoint"/>）——
     /// 键盘回车的原生锁以前在这里也会被念成"未在导航中"。</para></summary>
     public static void SpeakCurrentLockLive()
@@ -1474,26 +1380,6 @@ public static partial class NavMenu
         {
             Speak("未在导航中", true);
             return;
-        }
-        // 剧情站 + 目标不是活体（静态坐标兜底）：重新解析一次，尽量换成实时目标
-        if (t.Station != null && (t.Actor == null || t.Actor.IsDestroyed))
-        {
-            try
-            {
-                var ppos = WkUtils.GetControlledPawn()?.GetActorLocation();
-                if (ppos != null)
-                {
-                    var res = StoryData.ResolveStation(t.Station, ppos.Value.X, ppos.Value.Y, ppos.Value.Z);
-                    if (res != null)
-                    {
-                        t.X = res.Pos.X; t.Y = res.Pos.Y; t.Z = res.Pos.Z;
-                        if (res.Actor != null) t.Actor = res.Actor;
-                        A11yLog.Info($"[NavMenu] 上键实时播报：{t.Name} 重新解析 ({t.X:F0},{t.Y:F0},{t.Z:F0})，"
-                                     + $"活体={(res.Actor != null)}");
-                    }
-                }
-            }
-            catch (Exception ex) { A11yLog.Warning($"[NavMenu] 上键实时播报解析异常: {ex.Message}"); }
         }
         // 日志留坐标：排查"报的距离不对"时能直接对账（用户听不到坐标，纯给开发看）
         try
@@ -1510,18 +1396,18 @@ public static partial class NavMenu
         SpeakTarget(t);
     }
 
-    /// <summary>当前锁定槽：优先"最近锁定的那个"（还锁着才算），否则按剧情/怪物/建筑/交互顺序取第一个。</summary>
+    /// <summary>当前锁定槽：优先"最近锁定的那个"（还锁着才算），否则按怪物/建筑/交互顺序取第一个。</summary>
     static NavPoint? CurrentLock()
     {
         if (_lastLockSlot != null &&
-            (ReferenceEquals(_lastLockSlot, _storyLock) || ReferenceEquals(_lastLockSlot, _enemyLock) ||
+            (ReferenceEquals(_lastLockSlot, _enemyLock) ||
              ReferenceEquals(_lastLockSlot, _landmarkLock) || ReferenceEquals(_lastLockSlot, _interactLock)))
             return _lastLockSlot;
-        return _storyLock ?? _enemyLock ?? _landmarkLock ?? _interactLock;
+        return _enemyLock ?? _landmarkLock ?? _interactLock;
     }
 
     /// <summary>游戏原生锁那只怪，临时包成一个 NavPoint 给"只读播报"用（2026-10-05）。
-    /// <para><b>什么时候用</b>：四个锁槽全空、但游戏自己锁着人（例如直接使用游戏锁定键，
+    /// <para><b>什么时候用</b>：三个锁槽全空、但游戏自己锁着人（例如直接使用游戏锁定键，
     /// 见 <see cref="NativeLockedActor"/> 那段注释）。G（血量）、\（朝向）、手柄短按下键都走它。</para>
     /// <para><b>它不是什么</b>：不装槽、不起导航、不进巡检、不参与"再按一次=解锁"——
     /// 是个一次性的只读快照（名字 + Actor，坐标由 <see cref="SpeakTarget"/> 现取）。所以原生锁
@@ -1645,11 +1531,7 @@ public static partial class NavMenu
         });
     }
 
-    /// <summary>近距 HRTF 方位"叮"：900ms 内跟随目标方位刷新（<100m 听声辩位用）。
-    /// 2026-09-23 M2（计划 §5.4）：音色改用**尖嘀**（与"扫怪"同一个音），牵动下面四处一起变——
-    /// 锁定剧情站 / 按键播报锁定目标（\ / 手柄短按那两条路） / 接近目标 / 传送落点（用户已确认可接受）。
-    /// <para>2026-10-08：原来这里还兼着"锁怪雷达"那一声，雷达撤掉后这条注释跟着改口径
-    /// ——四个场景一个没变，只是"播报锁定目标"指的是按键那一路。</para></summary>
+    /// <summary>近距离提示音使用当前目标在镜头中的方位，最多跟随 900 毫秒。</summary>
     internal static void PlayNearBeep(FVector targetPos, double az, double dist)
     {
         int gen = EnvironmentScanSpeaker.SpeechGen;   // 捕获代际（2026-08-30：双击取消后旧循环不再盘方向）

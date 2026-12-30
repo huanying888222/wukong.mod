@@ -612,7 +612,7 @@ public static class ShopAnnouncer
     {
         try
         {
-            var s = GSB1UIUtil.GetUIWordDescFText((EUIWordID)(shopType == 1 ? 1296 : 1297)).ToString();
+            var s = OwnedGameText.UiWord((EUIWordID)(shopType == 1 ? 1296 : 1297));
             if (!string.IsNullOrEmpty(s)) return s;
         }
         catch { }
@@ -880,7 +880,7 @@ public static class ShopAnnouncer
             // PackageType 是 public 枚举属性，直接强转取值（反射读私有字段 packageType_ 会取不到）。
             if (item != null && (int)item.PackageType > 0)
             {
-                var typeText = GSB1UIUtil.GetUIWordDescFText((EUIWordID)(1159 + (int)item.PackageType)).ToString();
+                var typeText = OwnedGameText.UiWord((EUIWordID)(1159 + (int)item.PackageType));
                 if (!string.IsNullOrEmpty(typeText)) sb.Append('，').Append(typeText);
             }
 

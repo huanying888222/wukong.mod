@@ -1,6 +1,7 @@
 using WkAccess.A11y;
 using WkAccess.A11y.UI;
 using WkAccess.A11yMod;
+using NativeUI = WkAccess.A11yMod.NativeUI;
 using WkAccess.BM.Features.Page;
 
 namespace WkAccess.BM.UI;
@@ -188,7 +189,15 @@ internal static class SettingsRowSpeaker
             // 左右切换/下拉行一律走游戏那条通知，这里不再兜底。
             if (_kind != PageSettingsRowKind.Slider) return;
             var row = _row;
-            try { if (!row.IsValidLowLevel()) { _row = null; return; } } catch { _row = null; return; }
+            if (!FThreading.IsInGameThread() || !GameWindow.IsForeground()) return;
+            var page = GSG.UIMgr?.GetStackTopUIPage();
+            if (page == null || !page.IsShowing.Value || !page.IsActiveShowing()
+                || page.PageID is not ((int)EnPageID.Setting or (int)EnPageID.InitSetting)
+                || !ReferenceEquals(row, page.GetFocusWidgetBtn()) || !NativeUI.StartupWidgets.Visible(row))
+            {
+                _row = null;
+                return;
+            }
 
             string? value = ReadValue(row, _kind);
             if (!PageRules.Current.Settings.ShouldSpeakSliderRelease(_kind, value, _last)) return;
@@ -226,7 +235,7 @@ internal static class SettingsRowSpeaker
                 {
                     var slider = GSUIUtil.FindChildWidget(row, "BI_Slider") as UnrealEngine.UMG.UUserWidget;
                     if (slider == null) return null;
-                    var v = B1WidgetResolvers.FindTextByName(slider, "TxtNum");
+                    var v = NativeUI.StartupWidgets.Text(GSUIUtil.FindChildWidget(slider, "TxtNum"));
                     return string.IsNullOrEmpty(v) ? UIScreenTextProvider.FindAnyText(slider) : v;
                 }
                 case PageSettingsRowKind.Menu:

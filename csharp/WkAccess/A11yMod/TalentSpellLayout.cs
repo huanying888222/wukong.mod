@@ -1,5 +1,4 @@
 using System.Collections;
-using System.Threading.Tasks;
 using b1.Plugins.GSInput;      // EGSInputType
 using UnrealEngine.SlateCore;  // EUINavigation
 using WkAccess.A11y;
@@ -48,7 +47,7 @@ namespace WkAccess.A11yMod;
 /// 先用游戏自己的几何（<c>NavigationCS.GetCustomWidgetNav</c>，基准点换成键盘树上那一格）挑目标，
 /// 挑不到就落到"这一类已装备的那一格"，再不行"列表首格"。
 /// <b>延迟 30ms 再送</b>：这个入口是站在 Slate 的导航回调里被调用的，当场改焦点会被引擎的导航收尾覆盖，
-/// 挪到下一拍最稳（与 <c>B1WidgetExtractors.ScheduleSpellChildCorrection</c> 同一个套路）；</item>
+/// 挪到下一拍最稳（与法术补播共用游戏帧调度）；</item>
 /// <item><see cref="FillNavigationCs"/>＝把 <c>UpdateLayoutFoldState</c> 手柄那半段（<c>:883-909</c>）
 /// 照做一遍，只把 GP 字典换成 KB 字典，让**列表内部互跳**那本账有内容。</item>
 /// </list></para>
@@ -69,10 +68,30 @@ namespace WkAccess.A11yMod;
 /// </summary>
 static class TalentSpellLayout
 {
-    static int _lifecycleVersion;
+    static volatile int _lifecycleVersion;
 
-    /// <summary>卸载/热重载：作废 150ms 的延迟送焦点/预演任务。</summary>
+    /// <summary>卸载/热重载时作废待执行的修行页任务。</summary>
     public static void Stop() => _lifecycleVersion++;
+
+    static bool CanReadUi => !BindingInput.Loading && FThreading.IsInGameThread();
+
+    static bool CurrentPage(GSUIPage page)
+        => CanReadUi && ReferenceEquals(GSG.UIMgr?.GetStackTopUIPage(), page)
+            && page.IsShowing.Value && page.IsActiveShowing();
+
+    // 只在游戏帧内执行。换图可能复用同一页，换页也可能不触发加载，两项都要复核。
+    internal static void Defer(GSUIPage page, string name, int delayMs, Action callback)
+    {
+        if (!CanReadUi || !ReferenceEquals(GSG.UIMgr?.GetStackTopUIPage(), page)) return;
+        int version = _lifecycleVersion;
+        int generation = BindingInput.LoadingGeneration;
+        GameFrameTick.Once(name, delayMs, () =>
+        {
+            if (version != _lifecycleVersion || generation != BindingInput.LoadingGeneration
+                || !CurrentPage(page)) return;
+            callback();
+        });
+    }
 
     /// <summary>游戏找"焦点基准点"用的子控件名（<c>BI_NavigationCS.AddWidget</c> 里那句
     /// <c>GetWidgetFromName(Button, B1GlobalFNames.FocusWidget)</c>）。</summary>
@@ -97,7 +116,7 @@ static class TalentSpellLayout
     {
         try
         {
-            if (page == null) return false;
+            if (!CanReadUi || page == null) return false;
             if (page.GetType().Name != "UITalentMain") return false;
             var ds = ReflectCache.FieldValue(page, "DataStore");
             var showType = ReflectCache.FieldValue(ds, "ShowType");
@@ -109,7 +128,7 @@ static class TalentSpellLayout
     /// <summary>此刻的输入类型是不是键盘鼠标（手柄那条路游戏自己会走，我们一律不插手）。</summary>
     public static bool IsKeyboard()
     {
-        try { return BGW_EnhancedInputMgrV2.GetCurrentInputType() == EGSInputType.KeyboardMouse; }
+        try { return CanReadUi && BGW_EnhancedInputMgrV2.GetCurrentInputType() == EGSInputType.KeyboardMouse; }
         catch { return false; }
     }
 
@@ -153,7 +172,7 @@ static class TalentSpellLayout
             // 列表内部的键盘移动也要一起补（Slate 的落点进不去这些小格子，见 EnsureChildNav）。
             FillNavigationCs(page, spellType, why);
             EnsureChildNav(page, spellType, why);
-            FocusOnNow(child, why, $"{spellType} 的法术列表（{via}）");
+            FocusOnNow(page!, child, why, $"{spellType} 的法术列表（{via}）");
         }
         catch (Exception ex) { A11yLog.Debug($"[法术整备] 进列表异常: {ex.Message}"); }
     }
@@ -179,40 +198,20 @@ static class TalentSpellLayout
                 A11yLog.Info($"[法术整备] {why}：方向={nav} {spellType} 这一类没有可落的小格子，不送焦点");
                 return;
             }
-            ScheduleFocus(target, why, $"{spellType} 的法术列表（方向={nav}，{via}）");
+            ScheduleFocus(page!, spellType, target, why, $"{spellType} 的法术列表（方向={nav}，{via}）");
         }
         catch (Exception ex) { A11yLog.Debug($"[法术整备] 外侧方向进列表异常: {ex.Message}"); }
     }
 
     /// <summary>延迟一拍再送焦点：这个入口多半是站在 Slate 的导航回调里被调用的，
-    /// 当场改焦点会被引擎这次导航的收尾覆盖，挪到下一拍最稳
-    /// （与 <c>B1WidgetExtractors.ScheduleSpellChildCorrection</c> 同一个套路）。</summary>
-    static void ScheduleFocus(BUI_Button target, string why, string desc)
+    /// 当场改焦点会被引擎这次导航的收尾覆盖。</summary>
+    static void ScheduleFocus(GSUIPage page, object spellType, BUI_Button target, string why, string desc)
     {
-        int version = _lifecycleVersion;
-        var pageRef = GSG.UIMgr?.GetStackTopUIPage();
-        var targetRef = target;
-        A11yLog.Info($"[法术整备] {why}：准备送焦点到 {Name(target)}（{desc}）");
-
-        Task.Run(async () =>
+        Defer(page, "法术整备送焦点", DeferMs, () =>
         {
-            try
-            {
-                await Task.Delay(DeferMs);
-                if (version != _lifecycleVersion) return;
-                FThreading.RunOnGameThread(() =>
-                {
-                    try
-                    {
-                        if (version != _lifecycleVersion) return;
-                        if (targetRef == null || !targetRef.IsValidLowLevel()) return;   // 页面关了/控件重建了
-                        if (!Ready(pageRef)) return;                                     // 已经切走/手柄接手了
-                        FocusOnNow(targetRef, why, desc);
-                    }
-                    catch (Exception ex) { A11yLog.Debug($"[法术整备] 延迟送焦点异常: {ex.Message}"); }
-                });
-            }
-            catch (Exception ex) { A11yLog.Debug($"[法术整备] 延迟任务异常: {ex.Message}"); }
+            // 页面没换也可能已重建列表。先核对当前列表成员，再调用目标控件的原生方法。
+            if (!Ready(page) || !ShowChildren(page, spellType).Exists(b => ReferenceEquals(b, target))) return;
+            FocusOnNow(page, target, why, desc);
         });
     }
 
@@ -243,7 +242,7 @@ static class TalentSpellLayout
     {
         try
         {
-            if (from == null) return null;
+            if (from == null || from.IsDestroyed) return null;
             var cs = ReflectCache.FieldValue(page, "NavigationCS");
             if (cs == null) { Warn("读不到 UITalentMain.NavigationCS，法术列表的键盘导航补不上（其余照旧）"); return null; }
 
@@ -251,7 +250,7 @@ static class TalentSpellLayout
             if (m == null) { Warn("找不到 BI_NavigationCS.GetCustomWidgetNav，外侧方向进不了法术列表（其余照旧）"); return null; }
 
             var target = m.Invoke(cs, new object[] { FocusWidgetOf(from), nav }) as BUI_Button;
-            return ReferenceEquals(target, from) ? null : target;
+            return target == null || target.IsDestroyed || ReferenceEquals(target, from) ? null : target;
         }
         catch (Exception ex) { A11yLog.Debug($"[法术整备] 问键盘侧落点异常: {ex.Message}"); return null; }
     }
@@ -380,6 +379,7 @@ static class TalentSpellLayout
         {
             try
             {
+                if (!CurrentPage(_page) || _self.IsDestroyed) return null;
                 if (!IsKeyboard()) return _prev.DynamicInvoke(navigation, repeated) as UWidget;   // 手柄：照旧
                 if (!Ready(_page)) return null;
 
@@ -391,7 +391,7 @@ static class TalentSpellLayout
                     via = "列表里相邻的一格（几何没算出来）";
                 }
                 if (target == null) return null;
-                ScheduleFocus(target, "列表内移动", $"方向={navigation}（{via}）");
+                ScheduleFocus(_page, _spellType, target, "列表内移动", $"方向={navigation}（{via}）");
                 return null;
             }
             catch (Exception ex)
@@ -453,7 +453,7 @@ static class TalentSpellLayout
     {
         try
         {
-            if (btn == null) return;
+            if (!CanReadUi || btn == null || btn.IsDestroyed) return;
             var page = GSG.UIMgr?.GetStackTopUIPage();
             if (!IsSpellConfigPage(page)) return;
             var cn = WkUtils.GetClassName(btn);
@@ -491,7 +491,7 @@ static class TalentSpellLayout
         catch (Exception ex) { A11yLog.Debug($"[法术整备] ShowDetail 调用异常: {ex.Message}"); return; }
 
         A11yLog.Info($"[法术整备] 已照手柄那一下把详情面板切到这一格（spellId={spellId}）");
-        ScheduleSpeechPreview(spellId);
+        ScheduleSpeechPreview(page, spellId);
     }
 
     /// <summary>这一格控件对应的游戏包装对象（<c>VISpellChild</c>）：在页面键盘字典的四个布局里按控件找。
@@ -511,7 +511,7 @@ static class TalentSpellLayout
                 var m = ReflectCache.Method(layout.GetType(), "GetShowSpellChild", flatten: true);
                 if (!(m?.Invoke(layout, null) is IEnumerable children)) continue;
                 foreach (var item in children)
-                    if (item != null && Gsid(KeyFocusReclaim.ButtonOf(item)) == want) return item;
+                    if (item != null && Gsid(LiveButton(item)) == want) return item;
             }
         }
         catch { }
@@ -528,30 +528,15 @@ static class TalentSpellLayout
     /// <summary>延迟 <see cref="PreviewMs"/> 把这句"等下会被念出来的话"预演一遍写进日志
     /// （比朗读链那 150ms 稍晚，读到的就是它读到的那句）。只写日志、不出声：
     /// 作用是把"用户到底听到了什么"直接落到日志里，下一轮实机不必再靠猜。</summary>
-    static void ScheduleSpeechPreview(int spellId)
+    static void ScheduleSpeechPreview(GSUIPage page, int spellId)
     {
-        int version = _lifecycleVersion;
-        Task.Run(async () =>
+        Defer(page, "法术整备播报预演", PreviewMs, () =>
         {
-            try
-            {
-                await Task.Delay(PreviewMs);
-                if (version != _lifecycleVersion) return;
-                FThreading.RunOnGameThread(() =>
-                {
-                    try
-                    {
-                        if (version != _lifecycleVersion) return;
-                        if (!SpellBuildAnnouncer.IsSpellConfigView()) return;
-                        var said = SpellBuildAnnouncer.GetChildText();
-                        var byId = SpellBuildAnnouncer.ResolveSpellName(spellId);
-                        A11yLog.Info($"[法术整备] 播报预演：这句话={said ?? "（空）"}"
-                                     + $"｜这一格自己的数据表名字={byId ?? "（空）"}");
-                    }
-                    catch (Exception ex) { A11yLog.Debug($"[法术整备] 播报预演异常: {ex.Message}"); }
-                });
-            }
-            catch { }
+            if (!SpellBuildAnnouncer.IsSpellConfigView()) return;
+            var said = SpellBuildAnnouncer.GetChildText();
+            var byId = SpellBuildAnnouncer.ResolveSpellName(spellId);
+            A11yLog.Info($"[法术整备] 播报预演：这句话={said ?? "（空）"}"
+                         + $"｜这一格自己的数据表名字={byId ?? "（空）"}");
         });
     }
 
@@ -560,15 +545,20 @@ static class TalentSpellLayout
     /// <summary>把焦点送到某一格：先走游戏自己的 <c>SetFocusOn()</c>（手柄分支同一句，会把游戏那本账、
     /// 详情面板、焦点外观都带上），框架不认（焦点账已经记着它、<c>SetFocusOn</c> 会早退）时再用引擎的
     /// <c>SetFocus()</c> 兜底 —— 与 <c>KeyFocusReclaim.FocusTwin</c> 同款。</summary>
-    static void FocusOnNow(BUI_Button target, string why, string desc)
+    static void FocusOnNow(GSUIPage page, BUI_Button target, string why, string desc)
     {
         try
         {
+            if (!CurrentPage(page) || target.IsDestroyed || !target.IsValidLowLevel()
+                || !KeyFocusReclaim.Landable(target, out _)) return;
             target.SetFocusOn();
+            // 送焦点可能同步触发页面切换。
+            if (!CurrentPage(page) || target.IsDestroyed) return;
             if (!KeyFocusReclaim.EngineFocused(target))
             {
                 try { target.SetFocus(); }
                 catch (Exception ex) { A11yLog.Debug($"[法术整备] 小格子 SetFocus 异常: {ex.Message}"); }
+                if (!CurrentPage(page) || target.IsDestroyed) return;
             }
             A11yLog.Info($"[法术整备] {why}：焦点送进 {desc} → {Name(target)}"
                          + $"（游戏账={LedgerIs(target)}，引擎焦点={KeyFocusReclaim.EngineFocused(target)}）");
@@ -589,11 +579,18 @@ static class TalentSpellLayout
 
     // ── 读数 ────────────────────────────────────────────────────────────────────
 
+    static BUI_Button? LiveButton(object? item)
+    {
+        if (item is UObject { IsDestroyed: true }) return null;
+        var button = KeyFocusReclaim.ButtonOf(item);
+        return button == null || button.IsDestroyed ? null : button;
+    }
+
     /// <summary>这一类在页面键盘字典里的那一格（<c>KBItemDic[type]</c> 包着的按钮）。</summary>
     public static BUI_Button? KbIcon(GSUIPage? page, object? spellType)
     {
-        if (page == null || spellType == null) return null;
-        try { return KeyFocusReclaim.ButtonOf(Slot(page, "KBItemDic", spellType)); }
+        if (!CanReadUi || page == null || spellType == null) return null;
+        try { return LiveButton(Slot(page, "KBItemDic", spellType)); }
         catch { return null; }
     }
 
@@ -605,7 +602,7 @@ static class TalentSpellLayout
         try
         {
             var m = ReflectCache.Method(layout.GetType(), "GetSettingSpellChild", flatten: true);
-            return KeyFocusReclaim.ButtonOf(m?.Invoke(layout, null));
+            return LiveButton(m?.Invoke(layout, null));
         }
         catch { return null; }
     }
@@ -623,7 +620,7 @@ static class TalentSpellLayout
                 string firstDetail = "";
                 foreach (var item in children)
                 {
-                    var btn = KeyFocusReclaim.ButtonOf(item);
+                    var btn = LiveButton(item);
                     if (btn == null) continue;
                     n++;
                     if (KeyFocusReclaim.Landable(btn, out var d)) return btn;
@@ -647,7 +644,7 @@ static class TalentSpellLayout
             if (layout == null) return list;
             var m = ReflectCache.Method(layout.GetType(), "GetShowSpellChild", flatten: true);
             if (m?.Invoke(layout, null) is IEnumerable children)
-                foreach (var item in children) list.Add(KeyFocusReclaim.ButtonOf(item));
+                foreach (var item in children) list.Add(LiveButton(item));
         }
         catch { }
         return list;
@@ -664,7 +661,7 @@ static class TalentSpellLayout
         try
         {
             var w = WidgetTreeDumper.FindChildByName(btn, FocusWidgetName);
-            if (w != null && w.IsValidLowLevel()) return w;
+            if (w != null && !w.IsDestroyed && w.IsValidLowLevel()) return w;
         }
         catch { }
         return btn;
@@ -672,12 +669,12 @@ static class TalentSpellLayout
 
     static int Gsid(BUI_Button? b)
     {
-        if (b == null) return -1;
+        if (b == null || b.IsDestroyed) return -1;
         try { return b.GetGSID(); } catch { return -1; }
     }
 
     static string Name(BUI_Button? b)
-        => b == null ? "无" : $"{WkUtils.GetClassName(b)}#{Gsid(b)}";
+        => b == null || b.IsDestroyed ? "无" : $"{WkUtils.GetClassName(b)}#{Gsid(b)}";
 
     static void Warn(string text)
     {

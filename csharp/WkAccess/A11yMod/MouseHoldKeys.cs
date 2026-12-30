@@ -56,9 +56,6 @@ namespace WkAccess.A11yMod;
 /// ④mod 自己的门（设置菜单/复查门/剧情菜单/传送确认框）开着时不注入；
 /// ⑤按住期间闸关了 → 立刻补一个"松开"，绝不把左键卡在按下状态（卡住 = 角色一直蓄力/视角乱转）。</para>
 ///
-/// <para><b><c>PageUp</c> / <c>PageDown</c> = 鼠标滚轮上 / 下</b>（2026-10-06 用户要求：战斗中换丹药格）。
-/// 滚轮是"按一下滚一格"，没有按住/松开，走 <see cref="KeyTable"/> 的普通键位（事件驱动），
-/// 入口还是 <see cref="WheelUp"/> / <see cref="WheelDown"/>。</para>
 /// </summary>
 internal static class MouseHoldKeys
 {
@@ -66,10 +63,6 @@ internal static class MouseHoldKeys
     const uint MOUSEEVENTF_LEFTUP = 0x0004;
     const uint MOUSEEVENTF_RIGHTDOWN = 0x0008;
     const uint MOUSEEVENTF_RIGHTUP = 0x0010;
-    /// <summary>滚轮事件标志（<c>mouse_event</c> 的 dwFlags）。</summary>
-    const uint MOUSEEVENTF_WHEEL = 0x0800;
-    /// <summary>一格滚轮的增量（Windows 固定 120）：正=向上滚（远离用户），负=向下滚。</summary>
-    const int WHEEL_DELTA = 120;
 
     static volatile bool _running;
     static bool _jKey;      // 事件说 J 还按着（= 旧轮询里"上一拍读到的物理状态"）
@@ -110,7 +103,6 @@ internal static class MouseHoldKeys
         }
         A11yLog.Info("[鼠标键] ✅ 启动（J=鼠标左键、K=鼠标右键，按住/松开由本类自己订的按键事件驱动；"
                      + "这两条键写死在这里，不进键位表、不可改）");
-        try { FThreading.RunOnGameThread(() => TryInit(WkUtils.GetWorld())); } catch { }
     }
 
     public static void Stop()
@@ -185,7 +177,7 @@ internal static class MouseHoldKeys
     {
         try
         {
-            if (!_running) return;
+            if (!_running || BindingInput.Loading) return;
             if (BindingHold.IsStarted) return;   // 改键模式：旧直接订阅已经让位，不能和持续核心双发
             if (!IsSlotOwner())
             {
@@ -193,6 +185,7 @@ internal static class MouseHoldKeys
                 return;
             }
             var key = UGSE_EngineFuncLib.GetInputKey(e);
+            if (KeyboardPoller.WaitingForRelease(key)) return;
             if (key.Equals(EKeys.J))
             {
                 // 系统长按自动重复会送来一串 KeyDown：这一按已经处理过就直接丢
@@ -259,59 +252,12 @@ internal static class MouseHoldKeys
         catch { }
     }
 
-    // ── PageUp / PageDown = 鼠标滚轮上 / 下（战斗中换丹药格，2026-10-06）──────────
-
-    /// <summary>PageUp：替玩家向上滚一格 = 丹药栏往前换一格
-    /// （游戏侧 <c>axis1D &gt; 0</c> → 格号 -1，见 <c>VIMShortcutItem.OnInputMouseScroll</c>）。</summary>
-    public static void WheelUp() => InjectWheel(WHEEL_DELTA, "滚轮上（PageUp）");
-
-    /// <summary>PageDown：替玩家向下滚一格 = 丹药栏往后换一格（<c>axis1D &lt; 0</c> → 格号 +1）。</summary>
-    public static void WheelDown() => InjectWheel(-WHEEL_DELTA, "滚轮下（PageDown）");
-
-    /// <summary>注入一格滚轮（键盘事件回调里调）。闸里那句"战斗主界面在不在台上"要碰游戏对象，
-    /// 按仓库规矩一律排队到游戏线程上做（与 <c>CameraTurnKeys</c> 每一拍同一套做法）；
-    /// 滚轮本身不挑线程，但跟闸放一起更省事，也不差这一帧。</summary>
-    static void InjectWheel(int delta, string what)
-    {
-        try { FThreading.RunOnGameThread(() => InjectWheelOnGameThread(delta, what)); }
-        catch (Exception ex) { A11yLog.Warning($"[鼠标键] {what} 排队失败: {ex.Message}"); }
-    }
-
-    /// <summary>游戏线程上真正干活：过闸 → 注入一格滚轮。
-    /// 闸比 J/K 多一条"战斗主界面在台上"（滚轮在战斗里只用来换丹药格，过场或异常界面里滚出一下没人认）；
-    /// 过不了闸只写一行日志、不注入。</summary>
-    static void InjectWheelOnGameThread(int delta, string what)
-    {
-        try
-        {
-            if (!Allowed())
-            {
-                A11yLog.Info($"[鼠标键] {what} 未注入：此刻不该注入"
-                             + "（非游戏内／输入型页面／mod 的门开着／窗口不在前台）");
-                return;
-            }
-            if (!GameState.IsBattleMainShowing)
-            {
-                A11yLog.Info($"[鼠标键] {what} 未注入：不在战斗主界面");
-                return;
-            }
-            mouse_event(MOUSEEVENTF_WHEEL, 0, 0, (uint)delta, UIntPtr.Zero);
-            // Info 级（不是 Debug）：用户报"PageUp 按了没反应"时，有这一行 = 滚轮发出去了、
-            // 没有 = 被上面的闸挡了（挡的原因也在日志里）。
-            A11yLog.Info($"[鼠标键] {what} 已注入（换丹药格）");
-        }
-        catch (Exception ex)
-        {
-            A11yLog.Warning($"[鼠标键] {what} 注入失败: {ex.Message}");
-        }
-    }
-
     /// <summary>此刻能不能注入（见类注释里那五条闸）。
     /// 2026-12-14 起 <see cref="RightSideKeys"/> 也调这一个（用户要求"右侧键和 J/K 同等待遇"），
     /// 闸改了这一处两边一起变，不会各写一份走偏。</summary>
     internal static bool Allowed()
     {
-        if (!GameState.IsInGame) return false;
+        if (BindingInput.Loading || !GameState.IsInGame) return false;
         if (EnvironmentScanSpeaker.IsInputPageBlocked()) return false;
         if (SettingsMenu.IsOpen || ReviewMode.IsOpen) return false;
         if (NavMenu.CurrentMode != NavMenu.Mode.Idle) return false;

@@ -6,7 +6,7 @@ namespace WkAccess.A11y;
 internal enum AudioLane
 {
     Dodge, Kill, Radar, Scan, TargetSonar, RouteSonar,
-    StoryStart, StoryEnd, Description, EnemyHealth, Preview
+    StoryStart, StoryEnd, Description, EnemyHealth, AttackRange, NavigationCue, Preview
 }
 
 // 常驻的只有本轮通道表。每路按需打开 WaveOut，播完释放，互不抢占。
@@ -61,6 +61,7 @@ internal sealed class ResidentOutput : IDisposable
 
     internal ISampleProvider? Source(AudioLane lane)
     {
+        if (BM.SceneMonitor.LoadingLocked) return null;
         var item = Volatile.Read(ref channels[(int)lane].Current);
         return item != null && !item.Ended && item.Device.PlaybackState == PlaybackState.Playing
             ? item.Input : null;
@@ -68,10 +69,11 @@ internal sealed class ResidentOutput : IDisposable
 
     internal bool Submit(AudioLane lane, ISampleProvider source)
     {
+        int generation = A11yTolk.OutputGeneration;
         var channel = channels[(int)lane];
         lock (channel)
         {
-            if (disposed || MonotonicClock.Now < channel.RetryAfter) return false;
+            if (disposed || !A11yTolk.CanDeliver(generation) || MonotonicClock.Now < channel.RetryAfter) return false;
             // 换声先清驱动里尚未放完的队列。旧回调始终只持有它自己那次的录音。
             Interlocked.Exchange(ref channel.Current, null)?.Close();
             try
@@ -106,6 +108,11 @@ internal sealed class ResidentOutput : IDisposable
     public void Dispose()
     {
         disposed = true;
+        ClearAll();
+    }
+
+    internal void ClearAll()
+    {
         for (int i = 0; i < channels.Length; i++) Clear((AudioLane)i);
     }
 
@@ -162,6 +169,7 @@ internal sealed class ResidentOutput : IDisposable
         public int Read(byte[] buffer, int offset, int count)
         {
             Array.Clear(buffer, offset, count);
+            if (BM.SceneMonitor.LoadingLocked) return 0;
             int written = 0;
             while (!Ended && count - written >= 8)
             {
@@ -184,7 +192,7 @@ internal sealed class ResidentOutput : IDisposable
                 written += n * sizeof(float);
             }
             // 读取期间可能恰好发生跳过、换目标或卸载，丢弃本轮已经渲染的整块。
-            if (written != 0 && !ReferenceEquals(Volatile.Read(ref channel.Current), this))
+            if (written != 0 && (BM.SceneMonitor.LoadingLocked || !ReferenceEquals(Volatile.Read(ref channel.Current), this)))
             {
                 Array.Clear(buffer, offset, count);
                 return 0;

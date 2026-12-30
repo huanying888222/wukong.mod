@@ -35,7 +35,7 @@ public static class BagSubTabAnnouncer
     {
         try
         {
-            if (page == null) return;
+            if (SceneMonitor.LoadingLocked || page == null) return;
             var ds = ReflectCache.FieldValue(page, "DataStore");
             var tabProp = ReflectCache.FieldValue(ds, "WorkingTab") as GSUIBiProp<EBagTab>;
             if (tabProp == null)
@@ -61,6 +61,7 @@ public static class BagSubTabAnnouncer
     /// <summary>退订并复位基线（页面关闭 / 卸载 / 换实例前；幂等）。</summary>
     public static void Unbind()
     {
+        if (_tabProp == null && _page == null) return;
         try { if (_tabProp != null && _hTab != null) _tabProp.OnValueChanged -= _hTab; } catch { }
         _tabProp = null;
         _page = null;
@@ -70,11 +71,14 @@ public static class BagSubTabAnnouncer
 
     /// <summary>页面开/关通知（SceneMonitor.OnEvtUIActived 调用，放在 SetPageActive 之后）：
     /// 行囊页关了 → 退订（原来靠 33ms 轮询每拍判"行囊页没开"来复位，那趟投递已删）。</summary>
-    public static void OnAnyPageActivityChanged()
+    public static void OnAnyPageActivityChanged(bool bagActivated)
     {
         try
         {
             if (!GameState.IsPageOpen((int)EnPageID.BagMain)) Unbind();
+            // Prebuilt while locked. The activation can be the first live
+            // event for this instance even when WorkingTab never changed.
+            else if (bagActivated) RebindOnBagTabEnter();
         }
         catch { }
     }
@@ -91,6 +95,7 @@ public static class BagSubTabAnnouncer
     {
         try
         {
+            if (SceneMonitor.LoadingLocked) return;
             var page = PageRules.Current.FindPage((int)EnPageID.BagMain);
             if (page == null) return;   // 页面还没建出来，构造钩子那条路会兜住
             if (ReferenceEquals(page, _page) && IsSameTabProp(page)) return;   // 同一个页面、同一个订阅对象：不用管
@@ -121,6 +126,8 @@ public static class BagSubTabAnnouncer
     {
         try
         {
+            if (SceneMonitor.LoadingLocked || _page == null || !GameState.IsPageOpen((int)EnPageID.BagMain) ||
+                !ReferenceEquals(_page, PageRules.Current.FindPage((int)EnPageID.BagMain)) || !IsSameTabProp(_page)) return;
             // 关键：枚举是装箱值，不能用 (int) 直转，必须 Convert
             int tab = Convert.ToInt32(newValue);
             if (PageRules.Current.Tabs.OnTabChanged(tab) != PageBagTabDecision.Announce) return;

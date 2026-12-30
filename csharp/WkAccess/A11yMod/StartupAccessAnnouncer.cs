@@ -41,6 +41,7 @@ internal static class StartupAccessAnnouncer
     static UIShaderCompiling? _shader;
     static bool _shaderProgressStarted;
     static long _nextProgressAt;
+    static string? _lastShaderPercent;
 
     static readonly HashSet<string> WarnedKeys = new(StringComparer.Ordinal);
 
@@ -148,9 +149,14 @@ internal static class StartupAccessAnnouncer
         catch (Exception ex) { WarnOnce("title-attach", "挂标题显示事实", ex); }
     }
 
+    internal static void ResumeTitle()
+    {
+        if (_title is { } page) OnTitleStateSignal(page);
+    }
+
     static void OnTitleStateSignal(GSUIPage page)
     {
-        if (!_active || page == null || !ReferenceEquals(_title, page) || _titleSpoken) return;
+        if (!_active || BM.SceneMonitor.LoadingLocked || page == null || !ReferenceEquals(_title, page) || _titleSpoken) return;
         try
         {
             string? state = StartupAccess.ReadTitleState(page);
@@ -191,6 +197,7 @@ internal static class StartupAccessAnnouncer
         _shader = page;
         _shaderProgressStarted = false;
         _nextProgressAt = 0;
+        _lastShaderPercent = null;
     }
 
     static void OnShaderTicked(UIShaderCompiling page)
@@ -211,6 +218,8 @@ internal static class StartupAccessAnnouncer
         _shaderProgressStarted = true;
         _nextProgressAt = now + ProgressIntervalMs;
         string percent = (ratio * 100f).ToString("0.00", CultureInfo.InvariantCulture);
+        if (_lastShaderPercent == percent) return;
+        _lastShaderPercent = percent;
         Say(ProgressPrefix + percent + PercentSuffix);
     }
 
@@ -248,6 +257,7 @@ internal static class StartupAccessAnnouncer
         _shader = null;
         _shaderProgressStarted = false;
         _nextProgressAt = 0;
+        _lastShaderPercent = null;
     }
 
     // ── 共用输出与故障记录 ────────────────────────────────────────────────

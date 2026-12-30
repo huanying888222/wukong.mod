@@ -1,7 +1,6 @@
 using CommB1;
 using WkAccess.A11y;
 using WkAccess.A11y.UE;
-using b1.Localization;
 
 namespace WkAccess.BM.UI;
 
@@ -200,7 +199,7 @@ internal static class LanguageListReader
     {
         try
         {
-            var s = key.ToFText().ToString();
+            var s = OwnedGameText.Localize(key);
             return string.IsNullOrWhiteSpace(s) ? null : s.Trim();
         }
         catch { return null; }
@@ -223,7 +222,7 @@ internal static class LanguageListReader
     {
         try
         {
-            var s = GSB1UIUtil.GetUIWordDescFText((EUIWordID)wordId)?.ToString();
+            var s = OwnedGameText.UiWord((EUIWordID)wordId);
             return string.IsNullOrWhiteSpace(s) ? null : s!.Trim();
         }
         catch { return null; }

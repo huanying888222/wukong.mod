@@ -13,6 +13,8 @@ namespace WkAccess.A11yMod;
 internal static class NativeGamepadSettings
 {
     static VISettingInput? _view;
+    static GSUIPage? _owner;
+    internal static bool IsShown(VISettingInput view) => _pageActive && ReferenceEquals(_view, view);
     static DSSettingInput? _data;
     static FInputSettingTracker? _tracker;
     static DSConfigFixedItemData? _focused;
@@ -70,6 +72,7 @@ internal static class NativeGamepadSettings
     {
         var previous = _focused;
         bool samePage = ReferenceEquals(_view, view);
+        _owner = view.GetOwnerPage();
         _view = view;
         _pageActive = true;
         _data = FieldValue<DSSettingInput>(view, "DataStore");
@@ -219,8 +222,9 @@ internal static class NativeGamepadSettings
         "None" or "Invalid" or "" => "未绑定", _ => "按键名称暂不可读取"
     };
 
-    public static void Boundary(bool destroy)
+    public static void Boundary(bool destroy, object? page = null)
     {
+        if (page != null && !ReferenceEquals(_owner, page)) return;
         _pageActive = false;
         _focused = null;
         _last = "";
@@ -230,6 +234,7 @@ internal static class NativeGamepadSettings
         Rows.Clear();
         Items.Clear();
         _view = null;
+        _owner = null;
         _data = null;
         _tracker = null;
     }

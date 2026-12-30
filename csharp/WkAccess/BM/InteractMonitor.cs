@@ -16,7 +16,6 @@ public static class InteractMonitor
     public static event Action<string>? OnInteractTextChanged;
 
     static EntitySharedRef? _lastBestRef;
-    static int _lastUnitId = -1;
 
     // ── 交互提示补报状态（2026-09-24 加）──────────────────────────────────
     // 只在"最佳目标变了"那一帧解析 actor/文本，不新增每帧开销（本类原有的性能约束）。
@@ -35,7 +34,6 @@ public static class InteractMonitor
         if (!_running) return;
         _reannouncePending = true;
         _lastBestRef = null;
-        _lastUnitId = -1;
     }
 
     // 2026-12-24（模块化重构·Control 第一步）：类型类别名与 EnvironmentScanner 共用
@@ -45,7 +43,6 @@ public static class InteractMonitor
     {
         _running = true;
         _lastBestRef = null;
-        _lastUnitId = -1;
         _reannouncePending = false;
     }
 
@@ -53,7 +50,6 @@ public static class InteractMonitor
     {
         _running = false;
         _lastBestRef = null;
-        _lastUnitId = -1;
         _reannouncePending = false;
     }
 
@@ -64,13 +60,11 @@ public static class InteractMonitor
         if (newRef == null || !GameState.IsInGame)
         {
             _lastBestRef = null;
-            _lastUnitId = -1;
             _reannouncePending = false;
             return;
         }
         if (newRef == _lastBestRef) return;
         // 仅补报等待时允许同一包装在数据补齐后重试，普通交互仍只在换目标时解析。
-        if (!_reannouncePending) _lastBestRef = newRef;
 
         AActor? actor = null;
         try { actor = newRef.Actor(); } catch { }
@@ -79,12 +73,18 @@ public static class InteractMonitor
         var data = BGU_DataUtil.GetReadOnlyData<BUC_InteractData>(actor);
         if (data == null) return;
 
-        if (data.InteractiveUnitID == _lastUnitId) return;
         var text = BuildSpeakText(data, actor);
+        // The best-interaction event owns the first announcement. Identical
+        // unit types may represent different actors standing next to each other.
+        var labels = Integration.Catalog.Labels;
+        if (data.InteractinputTime > 0)
+            text += "；" + string.Format(labels["interaction.hold"], data.InteractinputTime);
+        var items = Exploration.WorldTargetReaderData.Requirements(data);
+        if (items.Length > 0) text += "；" + string.Format(labels["interaction.needs"], items);
         if (!string.IsNullOrEmpty(text))
         {
             _lastBestRef = newRef;
-            _lastUnitId = data.InteractiveUnitID;
+            Integration.Journey.InteractionSelected(actor);
             A11yLog.Info($"[Interact] {text} (UnitID={data.InteractiveUnitID})");
             if (_reannouncePending)
             {
@@ -141,7 +141,7 @@ public static class InteractMonitor
         }
 
         // 占位名（开发遗留"采集物测试"等）→ 采集物真名兜底：优先掉落物品名（"紫芝"），回退采集组名（"普通灵芝"）
-        if (string.IsNullOrEmpty(resolved) || resolved.Contains("测试"))
+        if (string.IsNullOrEmpty(resolved) || resolved!.Contains("测试"))
         {
             var itemName = EnvironmentScanner.ResolveCollectionDropItemName(actor);
             if (!string.IsNullOrEmpty(itemName)) resolved = itemName;

@@ -12,12 +12,20 @@ namespace WkAccess.BM.UI;
 /// </summary>
 public static class B1WidgetExtractors
 {
-    static int _lifecycleVersion;
+    static volatile int _lifecycleVersion;
 
     /// <summary>卸载/热重载：作废 150ms 的延迟补播任务。</summary>
     public static void Stop() => _lifecycleVersion++;
 
+    // IsValidLowLevel 自身要进入引擎，先排除非游戏线程和已销毁的托管包装。
+    static bool Live(UWidget widget)
+        => FThreading.IsInGameThread() && !widget.IsDestroyed && widget.IsValidLowLevel();
+
     public static void RegisterAll(Action<string, Func<UUserWidget, string?>> register)
+        => RegisterExtractors((name, extract) => register(name,
+            widget => widget != null && Live(widget) ? extract(widget) : null));
+
+    static void RegisterExtractors(Action<string, Func<UUserWidget, string?>> register)
     {
         register("BI_StartGame_C",            Extract_StartGame);
         register("BI_StartGameBtn_",          Extract_StartGameBtn);
@@ -425,12 +433,12 @@ public static class B1WidgetExtractors
         {
             UWidget? root = null;
             try { root = page.GetRootBUIWidget() as UWidget; } catch { }
-            if (!(root is UPanelWidget panel)) return null;
+            if (!(root is UPanelWidget panel) || !Live(panel)) return null;
             var n = panel.GetChildrenCount();
             for (int i = 0; i < n; i++)
             {
                 var c = panel.GetChildAt(i);
-                if (c == null || !c.IsValidLowLevel()) continue;
+                if (c == null || !Live(c)) continue;
                 if (c.GetFName().ToString() != childName) continue;
                 var s = c.GetType().GetMethod("GetText", Type.EmptyTypes)?.Invoke(c, null)?.ToString();
                 if (string.IsNullOrEmpty(s)) return null;
@@ -465,7 +473,8 @@ public static class B1WidgetExtractors
 
             // 变身/rank 天赋：CurSelectedTalent 是延迟写入（ActiveDelayEvent），此刻读是旧的。
             // 延迟补读补播正确名；此刻返回占位，避免读错名。
-            ScheduleTalentCorrection();
+            if (GSG.UIMgr?.GetStackTopUIPage() is GSUIPage page)
+                ScheduleCorrection(page, w, spell: false);
             return "天赋";
         }
         catch { }
@@ -522,31 +531,27 @@ public static class B1WidgetExtractors
         catch { return ""; }
     }
 
-    /// <summary>变身/rank 天赋延迟补播：150ms 后 CurSelectedTalent 已更新，再读正确名播报。</summary>
-    static void ScheduleTalentCorrection()
+    /// <summary>等游戏更新当前天赋或法术后，在原页面仍显示时补播真实名称。</summary>
+    static void ScheduleCorrection(GSUIPage page, UUserWidget widget, bool spell)
     {
         int version = _lifecycleVersion;
-        System.Threading.Tasks.Task.Run(async () =>
+        TalentSpellLayout.Defer(page, spell ? "法术补播" : "天赋补播", 150, () =>
         {
-            try
+            if (version != _lifecycleVersion || !IsShown(widget)) return;
+            string? text;
+            if (spell)
             {
-                await System.Threading.Tasks.Task.Delay(150);
-                if (version != _lifecycleVersion) return;
-                FThreading.RunOnGameThread(() =>
-                {
-                    try
-                    {
-                        if (version != _lifecycleVersion) return;
-                        var id = SpellBuildAnnouncer.GetCurSelectedTalentId();
-                        if (id <= 0) return;
-                        var text = BuildTalentText(id);
-                        if (!string.IsNullOrEmpty(text))
-                            A11yTolk.Speak(text!, interrupt: true);
-                    }
-                    catch { }
-                });
+                if (!SpellBuildAnnouncer.IsSpellConfigView()) return;
+                text = SpellBuildAnnouncer.GetChildText();
             }
-            catch { }
+            else
+            {
+                var id = SpellBuildAnnouncer.GetCurSelectedTalentId();
+                if (id <= 0) return;
+                text = BuildTalentText(id);
+            }
+            if (!string.IsNullOrEmpty(text))
+                A11yTolk.Speak(text!, interrupt: true);
         });
     }
 
@@ -603,7 +608,7 @@ public static class B1WidgetExtractors
         {
             // 从 w 自身开始（w 可能就是 VITalentItem，别再漏掉），沿父链逐级查找
             UWidget? node = w;
-            while (node != null && node.IsValidLowLevel())
+            while (node != null && Live(node))
             {
                 // 方法1：VITalentItem.DataStore(DSTalent).TalentId（常规+变身天赋通用）
                 try
@@ -658,7 +663,7 @@ public static class B1WidgetExtractors
                 // "焦点过去了、音效也有，就是不朗读"。两棵树用的是同一个槽位号
                 // （UITalentMain 里同一个循环、同一个 ShortcutSpellList），所以 GetSlotText(slot) 通用。
                 UWidget? parent = w.GetParent();
-                while (parent != null && parent.IsValidLowLevel())
+                while (parent != null && Live(parent))
                 {
                     var fname = parent.GetFName().ToString();
                     if (fname.StartsWith("SkillIconCon")
@@ -695,7 +700,7 @@ public static class B1WidgetExtractors
     /// 子条目纯图无文本，名字依赖 DSSpellDetail.CurSelectedSpell / 详情面板 TxtName，
     /// 但游戏用 ActiveDelayEvent 延迟写入（VISpellTypePanel/VISpellChild 聚焦链），
     /// 焦点回调里同步读会拿到上一格的旧名 → 播报反了。
-    /// 改为：焦点时先返回占位"法术"，150ms 后延迟补读补播正确名（同 ScheduleTalentCorrection）。
+    /// 改为：焦点时先返回占位"法术"，150ms 后延迟补读补播正确名。
     /// </summary>
     static string? Extract_SpellChild(UUserWidget w)
     {
@@ -704,39 +709,12 @@ public static class B1WidgetExtractors
             var top = GSG.UIMgr?.GetStackTopUIPage();
             if (top != null && top.GetType().Name == "UITalentMain")
             {
-                ScheduleSpellChildCorrection();
+                ScheduleCorrection(top, w, spell: true);
                 return "法术";
             }
         }
         catch { }
         return null;
-    }
-
-    /// <summary>法术子条目延迟补播：150ms 后 CurSelectedSpell/TxtName 已更新，再读正确名播报。</summary>
-    static void ScheduleSpellChildCorrection()
-    {
-        int version = _lifecycleVersion;
-        System.Threading.Tasks.Task.Run(async () =>
-        {
-            try
-            {
-                await System.Threading.Tasks.Task.Delay(150);
-                if (version != _lifecycleVersion) return;
-                FThreading.RunOnGameThread(() =>
-                {
-                    try
-                    {
-                        if (version != _lifecycleVersion) return;
-                        if (!SpellBuildAnnouncer.IsSpellConfigView()) return;   // 页面已切走/切视图则放弃
-                        var text = SpellBuildAnnouncer.GetChildText();
-                        if (!string.IsNullOrEmpty(text))
-                            A11yTolk.Speak(text!, interrupt: true);
-                    }
-                    catch { }
-                });
-            }
-            catch { }
-        });
     }
 
     /// <summary>
@@ -1117,7 +1095,7 @@ public static class B1WidgetExtractors
     /// <summary>递归收集树内全部文本（富文本取 txt 属性/剥标记，深度与条数受限防刷屏）。</summary>
     static void CollectAllTexts(UWidget? node, List<string> parts, int depth)
     {
-        if (node == null || !node.IsValidLowLevel() || depth > 8 || parts.Count >= 8) return;
+        if (depth > 8 || parts.Count >= 8 || node == null || !Live(node)) return;
         try
         {
             var s = node.GetType().GetMethod("GetText", Type.EmptyTypes)?.Invoke(node, null)?.ToString();
@@ -1327,6 +1305,7 @@ public static class B1WidgetExtractors
     /// 只认 GetStackTopUIPage 会读不到（2026-09-20 连战静默的排查点之一）。</summary>
     static GSUIPage? FindPageByType(string typeName)
     {
+        if (!FThreading.IsInGameThread()) return null;
         try
         {
             var mgr = GSG.UIMgr;
@@ -1353,20 +1332,17 @@ public static class B1WidgetExtractors
     /// <summary>控件/值 → 文本（UTextBlock / GetText / Text 属性 / 裸字符串）。</summary>
     static string? WidgetText(object? v)
     {
-        if (v == null) return null;
+        if (v is string str) return CleanWs(str);
         try
         {
-            if (v is UTextBlock tb) return CleanWs(tb.GetText()?.ToString());
-            if (v is UWidget uw && uw.IsValidLowLevel())
-            {
-                var m = ReflectCache.Method(uw.GetType(), "GetText");
-                var s = m?.Invoke(uw, null)?.ToString();
-                if (!string.IsNullOrEmpty(s)) return CleanWs(s);
-                var p = ReflectCache.Prop(uw.GetType(), "Text");
-                s = p?.GetValue(uw)?.ToString();
-                if (!string.IsNullOrEmpty(s)) return CleanWs(s);
-            }
-            if (v is string str) return CleanWs(str);
+            if (v is not UWidget uw || !Live(uw)) return null;
+            if (uw is UTextBlock tb) return CleanWs(tb.GetText()?.ToString());
+            var m = ReflectCache.Method(uw.GetType(), "GetText");
+            var s = m?.Invoke(uw, null)?.ToString();
+            if (!string.IsNullOrEmpty(s)) return CleanWs(s);
+            var p = ReflectCache.Prop(uw.GetType(), "Text");
+            s = p?.GetValue(uw)?.ToString();
+            if (!string.IsNullOrEmpty(s)) return CleanWs(s);
         }
         catch { }
         return null;
@@ -1394,7 +1370,7 @@ public static class B1WidgetExtractors
     /// <summary>取控件实例名（诊断用）。</summary>
     static string FNameOf(UWidget? w)
     {
-        try { return w == null ? "null" : w.GetFName().ToString(); } catch { return "?"; }
+        try { return w == null || !Live(w) ? "null" : w.GetFName().ToString(); } catch { return "?"; }
     }
 
     /// <summary>数字文本 → int（"3" / "3点" / 富文本都吃）。</summary>
@@ -1431,7 +1407,7 @@ public static class B1WidgetExtractors
         try
         {
             var node = w;
-            while (node != null && node.IsValidLowLevel())
+            while (node != null && Live(node))
             {
                 var n = node.GetFName().ToString();
                 if (n.StartsWith(prefix, StringComparison.Ordinal)
@@ -1476,7 +1452,7 @@ public static class B1WidgetExtractors
     {
         try
         {
-            var s = GSB1UIUtil.GetUIWordDescFText((EUIWordID)wordId)?.ToString();
+            var s = OwnedGameText.UiWord((EUIWordID)wordId);
             if (string.IsNullOrEmpty(s)) return null;
             s = System.Text.RegularExpressions.Regex.Replace(s!, @"\s+", "");
             return string.IsNullOrEmpty(s) ? null : s;
@@ -1489,7 +1465,7 @@ public static class B1WidgetExtractors
     {
         try
         {
-            if (w == null || !w.IsValidLowLevel()) return false;
+            if (w == null || !Live(w)) return false;
             var v = w.GetVisibility();
             return v != ESlateVisibility.Collapsed && v != ESlateVisibility.Hidden;
         }

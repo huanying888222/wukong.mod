@@ -6,52 +6,8 @@ using WkAccess.BM.UI;
 namespace WkAccess.A11yMod;
 
 /// <summary>
-/// 设置菜单（M1 能听版）：**F3** 呼出/关闭（2026-10-02 由 Ctrl+Z 改；同日 Mod 的其余键盘绑定已全部撤掉，
-/// 键盘上只剩这一套：F3 + ↑↓←→ + 回车 + 退格）；菜单门内 ↑↓ 选、←→ 调数值或选「导航／传送」、
-/// 回车开关/进入/执行、退格返回。四层：
-///   第 0 层 分组（战斗辅助 / 导航辅助 / 剧情站点 / 复查记录 / 章节宝箱概览 / 打坐点概览 /
-///             本章稀罕材料概览 / 界面显示 / 键位设置，共 9 组）
-///   → 第 1 层 条目（或线路/宝箱分类/打坐点）→ 第 2 层 明细列表（站点/箱子/打坐点）→ 第 3 层 该条的动作（导航／传送）。
-/// 「键位设置」这一组是 2026-10-11 加的（计划见 <c>docs/键位自定义-实施计划.md</c>）：它的条目
-/// 按回车不是执行一次动作，而是**进改键态**（<see cref="SettingDef.EditAction"/>，收键在 <c>KeyCapture</c>）——
-/// 这是菜单里第一种"按回车进入一个状态"的条目，所以 <see cref="OnEnter"/> 里要单独判一支。
-/// **它是第 9 组、也是最后一组**（同一天先插在最前面，用户随后要求「那个键位设置放到最后」）：
-/// 改键是低频操作，放最后换来的是前八组编号一个不动、老肌肉记忆全保住（原委见 <c>SettingsRegistry.Build</c>）。
-/// 开门静音其他播报（<see cref="A11yTolk.Suppressed"/>），关门恢复；与复查记录互斥（谁开门谁拥有 ↑↓）；
-/// 开门期间长按上键那套剧情菜单不开门（NavMenu.OnUpLongPress 里挡掉），免两个菜单抢按键。
-///
-/// 剧情站点这棵子树与长按上键那套**共用 NavMenu 的同一段代码和同一个剧情锁槽**（计划 §2.3①），
-/// 搬进面板的只是操作方式：站 → 回车 →「导航／传送」→ 回车直接执行（传送不再二次确认，§2.3②）。
-/// 所以"面板锁的站，长按上键那套看得到"，不会出现状态分叉。
-///
-/// 2026-09-22 用户实机 bug 修复：本文件原来把"拼文本"和"发声"分成了两个函数，但导航各处
-/// 只调了拼文本的那个（`SpeakCurrent();` 返回值直接丢掉）→ 菜单能开、条目能选、值能改，
-/// **就是一个字都不念**。现在统一成：CurrentText() 只拼、AnnounceCurrent() 拼+念，
-/// 所有导航路径一律走 AnnounceCurrent()。教训：读屏软件里"改了状态但没播报" = 功能不存在。
-///
-/// 2026-09-25 通用化：第 2/3 层原来硬编码成"剧情站点列表"，加「章节宝箱概览」时会变成两套
-/// 翻项/进入/返回的按键代码（= 早晚分叉）。现在统一由 <see cref="SettingDef.DetailProvider"/>
-/// 提供 <see cref="MenuList"/>：剧情站点、宝箱列表、打坐点列表走同一段按键逻辑，行为天然一致。
-///
-/// 2026-10-04 晚间用户要求：**序号一律挪到最后一声**（"战斗辅助 1/8"，不再念"1/8，战斗辅助"），
-/// 名字与序号之间用空格连读。理由 = 浏览效率：翻条目时头一声必须是名字，位置压尾当附注。
-/// 覆盖第 0/1/3 层（组名、条目、动作）；**第 2 层明细不动**——那里的数字是条目自己的编号/计数
-/// （"6、浮屠界-下层"、"已开 46/49"），由各列表的 Text() 定稿，不是"第几/共几"的位置提示。
-///
-/// 2026-10-04 深夜用户追加：**三个"概览"组连序号都不要**（稀罕材料／章节宝箱／打坐点）。
-/// 那些条目自带的值就是"分子/分母"（稀罕材料"三冬虫，0/2"= 本章拿到 0 处/共 2 处；
-/// 宝箱"已开 46/49，还差 3 个"；打坐点只有一条、位置恒为"1/1"），后面再跟一个"1/4"
-/// 就是两个分数连读，听不出谁是谁（用户原话：「三冬虫，0/2 1/4 这个听着太奇怪了」）。
-/// 现在由 <see cref="SettingGroup.HideItemIndex"/> 按组声明，那种组翻条目只念「名字 + 值」。
-///
-/// 2026-10-04 同夜用户追加：**F3 只在战斗页面能呼出**（"和 F2 的主线菜单一样"）——
-/// 刚进游戏的主菜单、背包、各种非战斗主页面一律不响应，判据集中在 <see cref="MenuGate.CanOpenInBattle"/>；
-/// 门已经开着时 F3 仍然是退出键。<b>副作用</b>：首页那条「复查记录」入口也一起变成"只在战斗主界面能进"
-/// （复查门本身没动，正开着时 F3 照样关得掉）。
-///
-/// 2026-10-05 用户追加：F2 与手柄长按上键的剧情站点菜单**也**收进同一道闸（"其他页面一律不允许"）。
-/// 判据随即从本类搬到 <see cref="MenuGate"/>——两扇门共用一份，不许各写一套（原来 F2 那条只有
-/// "输入型页面"一道弱闸，大地图/拍照/炼丹那类没收录的页面仍能开门）。
+/// 模组设置负责分组、条目、明细和操作。剧情与收集由 NavMenu 管理，改键走游戏设置中的 WK Access。
+/// 打开时暂停普通播报，关闭时释放本菜单持有的预览和输入状态。
 /// </summary>
 public static class SettingsMenu
 {
@@ -96,8 +52,8 @@ public static class SettingsMenu
     public static bool CanPreviewSound => _open && _level == 1
         && SoundMenuRuntime.IsSoundGroup(CurrentGroup) && CurrentItem?.PreviewAction != null;
 
-    /// <summary>V / 手柄 LT 的唯一试听入口。只在提示音子菜单的第1层生效，不切开关、不播放另一份样本。</summary>
-    public static void PreviewCurrentSound()
+    /// <summary>浏览到音效条目时播放一次当前声音。</summary>
+    static void PreviewCurrentSound()
     {
         if (!CanPreviewSound) return;
         try { CurrentItem!.PreviewAction!(); }
@@ -110,15 +66,26 @@ public static class SettingsMenu
         else Open();
     }
 
-    public static void Open()
+    internal static void OpenReview()
     {
-        if (_open) return;
+        if (!_open || _level != 0 || !ReferenceEquals(CurrentGroup, SettingsRegistry.ReviewGroup)) return;
+        var parent = CurrentGroup;
+        HandOff();
+        bool ReturnToReviewGroup() => OpenGroup(parent);
+        if (!ReviewMode.FromSettings(ReturnToReviewGroup)) ReturnToReviewGroup();
+    }
+
+    public static void Open() => OpenGroup(null);
+
+    static bool OpenGroup(SettingGroup? restore)
+    {
+        if (_open || (restore != null && !FThreading.IsInGameThread())) return false;
         // 复查记录开着就不开菜单（2026-09-23 用户明确要求**不要动复查**：原来这里调
         // ReviewMode.Close() 替用户关复查，属于越权改别人的状态。现在改成"你先把复查关了"。
         if (ReviewMode.IsOpen)
         {
             Speak(BindingPrompts.SettingsWhileReviewOpen());
-            return;
+            return false;
         }
         // 2026-10-04 深夜用户要求：**F3 只在战斗页面能呼出**（与 F2 剧情菜单同口径），判据见 MenuGate。
         // 静默不开口（只留日志）——与 F2 那条、以及 KeyboardHotkeys.WorldKeyOk 那一路完全一致：
@@ -126,13 +93,21 @@ public static class SettingsMenu
         if (!MenuGate.CanOpenInBattle(out string why))
         {
             A11yLog.Info($"[SettingsMenu] 忽略 F3：{why}（设置菜单只在战斗主界面能开）");
-            return;
+            return false;
+        }
+        int index = 0;
+        if (restore != null)
+        {
+            if (NavMenu.CurrentMode != NavMenu.Mode.Idle) return false;
+            var groups = SettingsRegistry.Groups;
+            while (index < groups.Count && !ReferenceEquals(groups[index], restore)) ++index;
+            if (index == groups.Count) return false;
         }
         NavMenu.HandOffToSettings();
         MenuGate.CancelPendingExit();
         _open = true;
         _level = 0;
-        _groupIdx = 0;
+        _groupIdx = index;
         _itemIdx = 0;
         _items = null;
         _itemsGroup = null;
@@ -147,7 +122,8 @@ public static class SettingsMenu
         A11yTolk.Suppressed = true;                  // 静音其他播报
         // 2026-09-23 留痕：以前开/关菜单不写日志，事后没法判断"某句没声"是不是被静音闸挡的
         A11yLog.Info("[SettingsMenu] 打开（静音闸 ON：除菜单自身外的播报全部静音；A11yTolk 会逐条留痕）");
-        Speak("设置菜单，" + CurrentText());
+        Speak((restore == null ? "设置菜单，" : "") + CurrentText());
+        return true;
     }
 
     public static void Close()
@@ -155,7 +131,6 @@ public static class SettingsMenu
         if (!_open) return;
         StopSoundPreview();
         _open = false;
-        KeyCapture.Cancel();   // 关菜单顺手退出改键态（改键态不属于任何一扇门，别让它悬着）
         _entries = null;
         _entryIdx = 0;
         _groupTrail.Clear();
@@ -198,38 +173,6 @@ public static class SettingsMenu
 
     /// <summary>进入某条线路的站点列表（面板里的「主线／支线X」回车）：包成通用明细列表，
     /// 每站两个动作「导航／传送」（与长按上键那套共用 NavMenu 里的同一段代码）。</summary>
-    public static void EnterStations(StoryData.StoryLine line)
-    {
-        if (!_open) return;
-        if (line.Route.Count == 0)
-        {
-            A11yLog.Warning($"[SettingsMenu] 线路无站点: {line.Name}");
-            Speak("该线路没有站点");
-            return;
-        }
-        var list = new MenuList { Title = line.Name };
-        for (int i = 0; i < line.Route.Count; i++)
-        {
-            var st = line.Route[i];
-            int idx = i;
-            int total = line.Route.Count;
-            list.Items.Add(new MenuListItem
-            {
-                // 与长按上键那套同一个拼法（NavMenu.StationText）：念「序号、站名，距离」（2026-10-03 定稿）。
-                // 仍用 Func：距离要现算（解析站点坐标），进列表时不能冻结（所以非 Func 不可）。
-                Text = () => NavMenu.StationText(st, idx, total),
-                Actions =
-                {
-                    new MenuAction { Name = "导航", Run = () => RunStationAction(st, teleport: false) },
-                    new MenuAction { Name = "传送", Run = () => RunStationAction(st, teleport: true) },
-                },
-            });
-        }
-        EnterList(list);
-    }
-
-    /// <summary>通用：进入一个明细列表（第 2 层）。空列表不进，只播报它的 <see cref="MenuList.Header"/>
-    /// ——那里写着"为什么没有"（如"这一回没有特殊宝箱"）。</summary>
     public static void EnterList(MenuList list)
     {
         if (!_open) return;
@@ -384,14 +327,6 @@ public static class SettingsMenu
             {
                 var d = CurrentItem;
                 if (d == null) return;
-                // 键位条目：回车 = 进改键态（等下一个键），不是"执行一次动作"（2026-10-11）
-                if (d.EditAction != null)
-                {
-                    A11yLog.Info($"[SettingsMenu] 进入改键: {d.KeyId} ({d.Name})");
-                    try { d.EditAction(); }
-                    catch (Exception ex) { A11yLog.Error($"[SettingsMenu] 进改键态异常 {d.Key}: {ex.Message}"); }
-                    return;
-                }
                 // 「明细列表型」条目（剧情线路 / 宝箱分类）：回车往下钻一层，不执行动作
                 if (d.DetailProvider != null)
                 {
@@ -426,8 +361,6 @@ public static class SettingsMenu
                         // 循环型（2026-10-27，「声呐音色」）：切下一种，**只念新值 + 同时响一声**（见 CycleNext）
                         case SettingKind.Cycle: SettingsRegistry.CycleNext(d); break;
                         case SettingKind.Action: d.RunAction?.Invoke(); break;
-                        // 键位条目在上面的 EditAction 分支就返回了，走不到这里；列出来只为"加了新类型别忘了"
-                        case SettingKind.Key: SettingsRegistry.SpeakValue(d); break;
                     }
                 }
                 catch (Exception ex) { A11yLog.Error($"[SettingsMenu] 条目动作异常 {d.Key}: {ex.Message}"); }
@@ -559,24 +492,6 @@ public static class SettingsMenu
 
     /// <summary>剧情站点的「导航／传送」（明细列表的动作体，与长按上键那套共用 NavMenu 里的代码）。
     /// 菜单已在 RunCurrentAction 里静默关掉，这里只管执行。</summary>
-    static void RunStationAction(StoryData.StoryStation st, bool teleport)
-    {
-        A11yLog.Info($"[SettingsMenu] 剧情站点{(teleport ? "传送" : "导航")}: {st.Name}");
-        try
-        {
-            if (teleport) NavMenu.TryTeleportStation(st);
-            else NavMenu.TryLockStation(st);
-        }
-        catch (Exception ex)
-        {
-            A11yLog.Error($"[SettingsMenu] 剧情站点执行异常: {ex.Message}");
-            Speak("执行失败");
-        }
-    }
-
-    // ── 当前选中项 ──────────────────────────────────────────────
-
-    /// <summary>当前实际可见的组表：根为全部顶层组；进入带 Children 的栏目后为它的子组，键位/序号只算这一层。</summary>
     static IReadOnlyList<SettingGroup> VisibleGroups => _groupTrail.Count == 0
         ? SettingsRegistry.Groups
         : _groupTrail[_groupTrail.Count - 1].Children;
@@ -632,6 +547,7 @@ public static class SettingsMenu
                  : _level == LEVEL_ENTRY ? "条" : "动作";
         A11yLog.Info($"[SettingsMenu] {what} → {text}");
         Speak(text);
+        PreviewCurrentSound();
 
         // 条目自带的"选中即执行"（2026-09-24：查询毛猴数量）。
         // **必须排在 Speak(text) 之后** —— 它负责的是"接在这句后面补一句"，

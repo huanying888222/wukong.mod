@@ -238,6 +238,7 @@ internal static class StanceGestureGate
 
     static bool Prefix(object __instance, int __0, ETriggerEvent __1, ref FInputActionValue __2, ref bool __result)
     {
+        if (BindingInput.Loading) return true;
         try
         {
             if (_replayDepth > 0) return true;

@@ -162,14 +162,14 @@ internal static partial class NativeKeySettings
             if (!UnboundVisuals.ContainsKey(view))
                 UnboundVisuals[view] = new() { Icon = icon.GetVisibility(), Text = text.GetVisibility(), Caption = text.GetText().ToString() ?? "" };
             icon.SetVisibility(ESlateVisibility.Collapsed);
-            text.SetText(FText.FromString("未绑定"));
+            OwnedGameText.SetCaption(text, "未绑定");
             text.SetVisibility(ESlateVisibility.HitTestInvisible);
         }
         else if (UnboundVisuals.TryGetValue(view, out var old))
         {
             UnboundVisuals.Remove(view);
             icon.SetVisibility(old.Icon);
-            text.SetText(FText.FromString(old.Caption));
+            OwnedGameText.SetCaption(text, old.Caption);
             text.SetVisibility(old.Text);
         }
     }

@@ -180,7 +180,7 @@ public static class NvdaDirect
     /// 没直连时返回 false，调用方走 Tolk 老路（老路的 interrupt 自己会清队）。</summary>
     public static bool CancelSpeech()
     {
-        if (!DirectOn) return false;
+        if (!DirectOn || BM.SceneMonitor.LoadingLocked) return false;
         try { return nvdaController_cancelSpeech() == 0; }
         catch { return false; }
     }
@@ -274,7 +274,8 @@ public static class NvdaDirect
         errorCode = 0;
         attempts = 0;
         var session = PassiveSpeech.Current;
-        bool Active() => session.Alive && (current == null || current());
+        int generation = A11yTolk.OutputGeneration;
+        bool Active() => session.CanDeliver(generation) && (current == null || current());
 
         SpeakResult r;
         while (true)

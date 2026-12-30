@@ -311,7 +311,7 @@ internal static class WaypointSonar
     /// （本方法现在只是那一句的门面，行为一字未变）。</para>
     /// <para>与 <see cref="CanOperate"/> 的区别：那边决定"按键算不算数"（只认战斗主页面）；
     /// 这边决定"已经挂着的那一声还响不响"。</para></summary>
-    static bool Paused() => MenuGate.OffBattleMain(out _);
+    static bool Paused() => RouteFollower.IsFollowing || MenuGate.OffBattleMain(out _);
 
     /// <summary>换图了吗（比对挂上时记的图号）。当时判不出（0）或现在判不出（0）→ 不算换图，别拿读不到当证据。</summary>
     static bool MapChanged()

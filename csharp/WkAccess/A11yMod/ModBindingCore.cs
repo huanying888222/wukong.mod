@@ -43,6 +43,7 @@ internal static partial class ModBindingCore
     static readonly Dictionary<string, BindingValueState> _kbState = new(StringComparer.Ordinal);
     static readonly Dictionary<string, BindingValueState> _padState = new(StringComparer.Ordinal);
     static readonly Dictionary<string, ModKeyChord> _kbExplicit = new(StringComparer.Ordinal);
+    static readonly HashSet<string> _occupiedDefaults = new(StringComparer.Ordinal);
     static readonly Dictionary<string, ModPadBinding> _padExplicit = new(StringComparer.Ordinal);
     static readonly Dictionary<string, string> _kbDiagnostic = new(StringComparer.Ordinal);
     static readonly Dictionary<string, string> _padDiagnostic = new(StringComparer.Ordinal);
@@ -211,6 +212,7 @@ internal static partial class ModBindingCore
                 if (state == BindingValueState.Explicit) changedPad++;
             }
         }
+        RefreshOccupiedDefaultsUnsafe();
         _loaded = true;
         A11yLog.Info($"[绑定核心] WkConfig 读取完成：键盘显式改键 {changedKb} 条，手柄显式改键 {changedPad} 条；损坏项不改盘");
     }
@@ -274,12 +276,31 @@ internal static partial class ModBindingCore
         }
     }
 
+    // An older profile could already have assigned a newly introduced default.
+    // Keep its explicit owner. Re-evaluate only when bindings change, never per key event.
+    static void RefreshOccupiedDefaultsUnsafe()
+    {
+        _occupiedDefaults.Clear();
+        if (_kbExplicit.Count == 0) return;
+        foreach (var action in _actions)
+        {
+            if (action.DefaultKeyboard is not { } chord || _kbExplicit.ContainsKey(action.Id)) continue;
+            foreach (var other in _kbExplicit)
+            {
+                if (!chord.Overlaps(other.Value) || !BindingScene.Overlaps(action.Id, other.Key, false)) continue;
+                _occupiedDefaults.Add(action.Id);
+                break;
+            }
+        }
+    }
+
     static ModKeyChord? EffectiveKeyboardUnsafe(ModAction a)
     {
         if (!a.SupportsKeyboard) return null;
         _kbState.TryGetValue(a.Id, out var state);
         if (state == BindingValueState.Explicit) return _kbExplicit.TryGetValue(a.Id, out var c) ? c : null;
-        if (state == BindingValueState.Unset || state == BindingValueState.Corrupt) return a.DefaultKeyboard;
+        if (state == BindingValueState.Unset || state == BindingValueState.Corrupt)
+            return _occupiedDefaults.Contains(a.Id) ? null : a.DefaultKeyboard;
         return null;   // 明确清空
     }
 
@@ -323,7 +344,7 @@ internal static partial class ModBindingCore
         return s + KeyLabel(chord.Key);
     }
 
-    static string KeyLabel(string name)
+    internal static string KeyLabel(string name)
     {
         if (name.Length == 1 && char.IsLetter(name[0])) return name + "键";
         if (name.Length == 2 && name[0] == 'F' && char.IsDigit(name[1])) return name + "键";
@@ -332,6 +353,9 @@ internal static partial class ModBindingCore
             case "Backslash": return "反斜杠键";
             case "RightBracket": return "右中括号键";
             case "Semicolon": return "分号键";
+            case "Comma": return "逗号键";
+            case "Period": return "句号键";
+            case "Slash": return "正斜杠键";
             case "BackSpace": return "退格键";
             case "Enter": return "回车键";
             case "Escape": return "Esc键";
@@ -450,14 +474,9 @@ internal static partial class ModBindingCore
         return null;
     }
 
-    static readonly ModAction FixedSoundPad = new ModAction { Id = "fixed.sound.gamepad", Name = "提示音菜单操作" };
-    static bool IsFixedSoundControl(string key) => key is "Up" or "Down" or "Left" or "Right" or "A" or "B";
 
     static ModAction? FindConflictGamepadUnsafe(ModAction target, ModPadBinding candidate)
     {
-        if (target.Id == "kb.sound.preview"
-            && (IsFixedSoundControl(candidate.Control) || candidate.Modifiers.Any(IsFixedSoundControl)))
-            return FixedSoundPad;
         foreach (var other in _actions)
         {
             if (other.Id == target.Id || !other.SupportsGamepad) continue;
@@ -504,6 +523,7 @@ internal static partial class ModBindingCore
             };
             if (!_store.Commit(changes)) return BindingResult.Fail(BindingResultCode.SaveFailed, "保存失败，原绑定保留");
             _kbState[a.Id] = BindingValueState.Explicit; _kbExplicit[a.Id] = chord; _kbDiagnostic.Remove(a.Id);
+            RefreshOccupiedDefaultsUnsafe();
             A11yLog.Info($"[绑定核心] 键盘 {a.Name} → {DescribeChord(chord)}");
             result = BindingResult.Success($"{a.Name}，{DescribeChord(chord)}");
         }
@@ -524,6 +544,7 @@ internal static partial class ModBindingCore
             var changes = new Dictionary<string, object?> { [prefix] = "", [prefix + ".shift"] = false, [prefix + ".ctrl"] = false, [prefix + ".alt"] = false };
             if (!_store.Commit(changes)) return BindingResult.Fail(BindingResultCode.SaveFailed, "保存失败，原绑定保留");
             _kbState[a.Id] = BindingValueState.Cleared; _kbExplicit.Remove(a.Id); _kbDiagnostic.Remove(a.Id);
+            RefreshOccupiedDefaultsUnsafe();
             A11yLog.Info($"[绑定核心] 已清空 {a.Name} 的键盘绑定；重载仍为未绑定");
             result = BindingResult.Success($"{a.Name}，已清空");
         }

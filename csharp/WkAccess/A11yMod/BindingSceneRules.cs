@@ -7,7 +7,6 @@ internal static partial class BindingScene
 {
     internal const string ReservedExitId = "fixed.escape";
     internal const string ReservedBackId = "fixed.backspace";
-    static readonly ModAction ReservedSound = new ModAction { Id = "fixed.sound.navigation", Name = "提示音菜单操作" };
     static readonly ModAction ReservedExit = new ModAction { Id = ReservedExitId, Name = "固定退出键" };
     static readonly ModAction ReservedBack = new ModAction { Id = ReservedBackId, Name = "固定返回键" };
 
@@ -23,7 +22,6 @@ internal static partial class BindingScene
     const BindingContext ST = BindingContext.StoryMenu;
     const BindingContext PA = BindingContext.PlayerAttrMenu;
     const BindingContext EQ = BindingContext.EquipMain;
-    const BindingContext SP = BindingContext.SoundPreviewReady;
 
     sealed class Rule
     {
@@ -53,19 +51,22 @@ internal static partial class BindingScene
         WorldBoth("kb.speak.staminaEnergy");
         WorldBoth("kb.speak.vigorFabao");
         WorldBoth("kb.speak.vitals");
-        WorldBoth("kb.fps.realtime");
+        WorldBoth("kb.lock.partNext");
+        WorldBoth("kb.route.walk");
+        WorldBoth("kb.route.ground");
+        WorldBoth("kb.route.nearby");
+        WorldBoth("kb.route.face");
+        WorldBoth("kb.route.details");
+
         WorldBoth("kb.beacon.toggle");
         R("kb.speak.coords", W | UI, W | UI);
-        R("kb.speak.itemDesc", UI, UI);
-        R("kb.speak.fps", E, E);
+        R("kb.speak.itemDesc", UI | ST | BindingContext.NativeDetail, UI | ST | BindingContext.NativeDetail);
         R("kb.ui.playerAttr", EQ | PA, EQ | PA);
         // 手柄旧路允许原生界面里刷新；键盘只在世界且非输入页。导航进行中的可执行前提由动作层再核。
         R("kb.route.repath", W, W | UI);
         R("kb.menu.story", W | ST, W | ST);
         R("kb.menu.settings", W | MS | RV, W | MS | RV);
         R("kb.menu.descriptionExport", W, W);
-        R("kb.item.wheelUp", W, W);
-        R("kb.item.wheelDown", W, W);
         R("kb.camera.recenter", W, W);
         R("kb.world.lock", W, W);
         R("kb.lock.teleport", W, W);
@@ -88,7 +89,6 @@ internal static partial class BindingScene
 
         // 第六批补查项：路标声呐同一个 ID 键盘只在世界退格生效，菜单退格仍是固定返回。
         WorldBoth("kb.sonar.waypoint");
-        R("kb.sound.preview", SP, SP);
         foreach (string id in new[]
                  {
                      "kb.camera.left", "kb.camera.right", "kb.camera.up", "kb.camera.down",
@@ -132,9 +132,6 @@ internal static partial class BindingScene
     internal static ModAction? ReservedConflict(ModAction target, ModKeyChord candidate)
     {
         if (candidate == null || target == null) return null;
-        if (target.Id == "kb.sound.preview" && candidate.Key is
-            "Up" or "Down" or "Left" or "Right" or "Enter" or "E" or "Home" or "End" or "PageUp" or "PageDown")
-            return ReservedSound;
         if (candidate.Key == "Escape") return ReservedExit;
         if (candidate.Key == "BackSpace" && target.Id != "kb.sonar.waypoint") return ReservedBack;
         return null;

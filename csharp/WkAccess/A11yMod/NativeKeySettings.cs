@@ -23,7 +23,8 @@ internal static partial class NativeKeySettings
     static long _lastSpeechAt;
     static string _lastSpeech = "";
     static long _browseGeneration;
-    [ThreadStatic] static bool _captureAttempt;
+    [ThreadStatic] static Row? _attemptRow;
+    [ThreadStatic] static FKey _attemptKey;
     static long _lastHeldActivity;
     const long HeldStaleMs = 2000;
 
@@ -70,7 +71,7 @@ internal static partial class NativeKeySettings
         _suppressFocusUntil = 0;
         _lastSpeech = "";
         _lastSpeechAt = 0;
-        _captureAttempt = false;
+        _attemptRow = null;
         _lastHeldActivity = 0;
     }
 
@@ -289,9 +290,11 @@ internal static partial class NativeKeySettings
     /// <summary>原生 TryChangeKey 入口只记录这一下是否属于正在进行的原生录入。</summary>
     public static void BeforeTryKey(VISettingKeyConfigItem view)
     {
-        _captureAttempt = false;
-        if (!Live || !Rows.TryGetValue(view, out var row)) return;
-        _captureAttempt = ReferenceEquals(row, _capture) && row.Store.StartChange.Value;
+        _attemptRow = null;
+        if (!Live || !_pageActive || _dialogPending || !Rows.TryGetValue(view, out var row) ||
+            !ReferenceEquals(row, _capture) || !row.Store.StartChange.Value) return;
+        _attemptKey = row.Key;
+        _attemptRow = row;
     }
 
     /// <summary>
@@ -300,12 +303,19 @@ internal static partial class NativeKeySettings
     /// </summary>
     public static void AfterTryKey(VISettingKeyConfigItem view, FKey attempted)
     {
-        bool wasCapturing = _captureAttempt;
-        _captureAttempt = false;
-        if (!wasCapturing || !Live || !Rows.TryGetValue(view, out var row)) return;
-        if (row.Key.Equals(attempted)) return;
+        var row = _attemptRow;
+        _attemptRow = null;
+        if (row == null || !Live || !_pageActive || _dialogPending || !Rows.TryGetValue(view, out var current)
+            || !ReferenceEquals(current, row) || (_capture != null && !ReferenceEquals(_capture, row))) return;
         try
         {
+            // A recycled view or a conflict dialog may now represent another action.
+            if (!ReferenceEquals(row.Store, Field<DSSettingKeyConfigItem>(view, "DataStore"))
+                || !ReferenceEquals(row.Config, Field<DSConfigReplaceKeyData>(view, "ConfigDStore"))
+                || !ReferenceEquals(row.Tracker, Field<FInputSettingTracker>(view, "InputSettingTracker"))
+                || row.Config.MappableName.ToString() != row.Id) return;
+            var key = row.Key;
+            if (key.Equals(attempted) || !key.Equals(_attemptKey)) return;
             _capture = row;
             if (!Model.Capturing) _ = Model.Begin(row.Id, row.Name, KeyName(row.Key));
             if (!row.Store.StartChange.Value) row.Store.SetStartChange(true);
@@ -316,8 +326,8 @@ internal static partial class NativeKeySettings
     public static Exception? TryKeyFinally(Exception? error)
     {
         if (error == null) return null;
-        bool wasCapturing = _captureAttempt;
-        _captureAttempt = false;
+        bool wasCapturing = _attemptRow != null && ReferenceEquals(_capture, _attemptRow);
+        _attemptRow = null;
         if (wasCapturing && Live)
         {
             CancelCapture(false);
@@ -326,7 +336,14 @@ internal static partial class NativeKeySettings
         return error;
     }
 
-    public static bool SuppressModKey(FKey key) => BrowseKey(key);
+    internal static void BeginLoading()
+    {
+        ResetBrowsing();
+        Model.ReleaseHeld();
+        _lastHeldActivity = 0;
+    }
+
+    public static bool SuppressModKey(FKey key) => BindingInput.Loading || BrowseKey(key);
     public static void ReleaseKey(FKey key)
     {
         _lastHeldActivity = MonotonicClock.Now;
@@ -370,7 +387,7 @@ internal static partial class NativeKeySettings
             FThreading.RunOnGameThread(() =>
             {
                 if (ReferenceEquals(_pendingClearRow, row)) _pendingClearRow = null;
-                if (generation != _browseGeneration || !ReferenceEquals(page, _page)
+                if (BindingInput.Loading || generation != _browseGeneration || !ReferenceEquals(page, _page)
                     || !ReferenceEquals(row, _focus) || !CanBrowse()) return;
                 try { ClearFocusedBinding(row); }
                 catch (Exception ex)

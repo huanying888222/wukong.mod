@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <Root>../../WkAccess</Root>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="$(Root)/A11yMod/NativeUI/FocusReader.cs;$(Root)/A11yMod/NativeUI/InventoryTotals.cs;$(Root)/A11yMod/NativeUI/*Text.cs;$(Root)/A11yMod/NativeUI/CharacterChanges.cs" />
+    <Compile Include="$(Root)/A11yMod/WkConfig.cs;$(Root)/A11yMod/ModBindingStore.cs;$(Root)/A11yMod/PageHelpAction.cs;$(Root)/BM/UI/PageHelpModels.cs" />
+    <Compile Include="$(Root)/Integration/Runtime/Catalog.cs" />
+    <Compile Include="$(Root)/BM/Navigation/AreasData.JsonParser.cs" Link="AreasData.JsonParser.cs" />
+    <Compile Include="$(Root)/Integration/Exploration/AtlasState.cs;$(Root)/Integration/Exploration/StationCommands.cs" />
+    <EmbeddedResource Include="$(Root)/Integration/Data/zh-CN.json" LogicalName="WkAccess.zh-CN.json" WithCulture="false" />
+  </ItemGroup>
+</Project>

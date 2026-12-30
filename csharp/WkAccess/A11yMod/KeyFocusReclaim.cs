@@ -111,6 +111,7 @@ public static class KeyFocusReclaim
     /// 便于分清是哪条触发点生效。</summary>
     public static void Try(GSUIPage page, string source)
     {
+        if (BindingInput.Loading || !FThreading.IsInGameThread()) return;
         try
         {
             if (!KeyFocusFrame.Enabled) return;                                      // 实验总开关
@@ -607,7 +608,7 @@ public static class KeyFocusReclaim
     {
         try
         {
-            if (w == null || !w.IsValidLowLevel()) return false;
+            if (w is not { IsDestroyed:false } || w.Address == IntPtr.Zero || !w.IsValidLowLevel()) return false;
             var v = w.GetVisibility();
             return v != ESlateVisibility.Collapsed && v != ESlateVisibility.Hidden;
         }
@@ -622,11 +623,11 @@ public static class KeyFocusReclaim
     {
         try
         {
-            if (w == null || !w.IsValidLowLevel()) return true;
+            if (w is not { IsDestroyed:false } || w.Address == IntPtr.Zero || !w.IsValidLowLevel()) return true;
             var parent = w.GetParent();
             for (int i = 0; i < MaxParentHops && parent != null; i++)
             {
-                if (!parent.IsValidLowLevel()) break;
+                if (parent.IsDestroyed || parent.Address == IntPtr.Zero || !parent.IsValidLowLevel()) return true;
                 var v = parent.GetVisibility();
                 if (v == ESlateVisibility.Collapsed || v == ESlateVisibility.Hidden) return true;
                 parent = parent.GetParent();
@@ -645,8 +646,8 @@ public static class KeyFocusReclaim
     /// 两个读数取或：<c>HasAnyUserFocus</c>（自己或子孙被聚焦）/ <c>HasKeyboardFocus</c>（自己就是键盘焦点）。
     /// 口径来源：<c>BM/UI/ConfirmSpeaker.cs</c> 的"确定/取消"探针注释（2026-09-30 实机：两个读数同步翻转，
     /// 只有一个是真；<c>HasFocusedDescendants</c> 恒否，所以不能用游戏那句 <c>HasRealFocus()</c>）。
-    /// 两个读数都取不到（游戏改了 API）→ 返回 true（当作"已经有焦点"）—— 宁可不插手，也不乱推。</summary>
-    internal static bool EngineFocused(BUI_Button btn)
+    /// 读数缺失时默认不干预焦点。加载后的首次补读要求有真实焦点，改传 false。</summary>
+    internal static bool EngineFocused(BUI_Button btn, bool unknown = true)
     {
         var t = btn.GetType();
         var mAny = ReflectCache.Method(t, "HasAnyUserFocus", flatten: true);
@@ -658,7 +659,7 @@ public static class KeyFocusReclaim
                 _noSignalWarned = true;
                 A11yLog.Warning("[焦点回推] 引擎焦点读数（HasAnyUserFocus/HasKeyboardFocus）都取不到，本实验不插手");
             }
-            return true;
+            return unknown;
         }
         return Read(mAny, btn) || Read(mKey, btn);
     }

@@ -124,7 +124,7 @@ internal sealed class LockHealthPolicy : ILockHealthRules
     /// <summary>48：主语音即时短句。</summary>
     public void AnnounceLocked(string? name)
     {
-        A11yTolk.Speak(DisplayName(name) + "已锁定。", interrupt: true);
+        A11yTolk.Speak(CombatText.Format("lock.start", DisplayName(name)), interrupt: true);
     }
 
     /// <summary>AD659-49 唯一出口：暂借现有即时读屏，将来换副语音只替换本方法，不动开关/订阅/基线。</summary>

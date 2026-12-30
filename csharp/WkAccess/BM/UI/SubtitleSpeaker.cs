@@ -246,13 +246,13 @@ internal static class SubtitleSpeaker
                 line.State = Delivery.Checked;
                 if (delivered.Contains(line.Receipt)) continue;
                 if (!pending && line.Receipt.Text == null) continue;
-                var text = ReadVisible(item);
+                var text = ReadVisible(item, out var spoken);
                 if (text == null) continue;
                 if (text == line.Receipt.Text) { overlap = true; continue; }
                 if (!pending) continue;
                 line.Receipt.Text = text;
                 delivered.Add(line.Receipt);
-                batch.Add(text);
+                batch.Add(spoken ?? text);
             }
             catch (Exception ex) { Warn("read", ex); }
         }
@@ -260,6 +260,7 @@ internal static class SubtitleSpeaker
         Trace(overlap ? "overlap" : batch.Count > 1 ? "batch" : "line");
         // Concurrent lines share one utterance. A later overlay must not cut off a
         // still-visible line. An ordinary replacement starts a new utterance.
+        foreach (var entry in batch) SpeechHistory.AddDialogue(entry);
         A11yTolk.Speak(string.Join("\n", batch), interrupt: !overlap, bypassBannerHold: true);
     }
 
@@ -284,8 +285,12 @@ internal static class SubtitleSpeaker
                                Regex.Replace(expected!, @"[\p{P}\s]", "");
     }
 
-    private static string? ReadVisible(VISubfixItem item, bool includeSpeaker = true)
+    private static string? ReadVisible(VISubfixItem item, bool includeSpeaker)
+        => ReadVisible(item, out _, includeSpeaker);
+
+    private static string? ReadVisible(VISubfixItem item, out string? spoken, bool includeSpeaker = true)
     {
+        spoken = null;
         var root = item.GetRootUserWidget();
         if (!Visible(root) || !Visible(_panel!.GetValue(item)) ||
             _body!.GetValue(item) is not URichTextBlock body || !Visible(body)) return null;
@@ -298,6 +303,20 @@ internal static class SubtitleSpeaker
         if (settings.GetCVBoolByType(UISettingConfigType.SubtitleRoleShow) && _extra!.GetValue(item) is object extra &&
             Visible(_namePanel!.GetValue(extra)) && _name!.GetValue(extra) is UTextBlock label && Visible(label))
             speaker = Clean(label.GetText()).TrimEnd(':', '：').TrimEnd();
+        var extras = _extra!.GetValue(item);
+        if (A11yMod.NativeUI.StartupWidgets.Field(extras, "IsSupportSoundDirection") is true &&
+            A11yMod.NativeUI.StartupWidgets.Visible(A11yMod.NativeUI.StartupWidgets.Field(extras, "ImgDirection")))
+        {
+            var ui = BGW_UIMgr.Get(GSG.Context);
+            if (ui != null && !ui.IsDestroyed && ui.GetSubtitleSpeakerDir() is float angle &&
+                angle is >= 0 and <= 360 &&
+                Integration.Catalog.Labels.TryGetValue("guidance.directions", out var names))
+            {
+                var sectors = names.Split('|');
+                if (sectors.Length == 8)
+                    spoken = Core.Interface.FocusReader.JoinFields("，", speaker, sectors[(int)Math.Floor((angle + 22.5) / 45) % 8], content);
+            }
+        }
         return speaker.Length == 0 ? content : speaker + "，" + content;
     }
 

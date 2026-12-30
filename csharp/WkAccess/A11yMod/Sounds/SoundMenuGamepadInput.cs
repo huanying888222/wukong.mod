@@ -3,13 +3,12 @@ using UnrealEngine.InputCore;
 namespace WkAccess.A11yMod;
 
 /// <summary>
-/// AD659 第 41 项的手柄窄入口：只在已经进入「无障碍提示音」子组时接管十字、A、B 与 LT 预览。
+/// AD659 第 41 项的手柄窄入口：只在已经进入「无障碍提示音」子组时接管十字、A、B。
 /// 其它菜单、菜单外的按键/扳机和两档手柄方案原有处理完全不动。仅事件沿，不注册轮询/定时器。
 /// </summary>
 internal static class SoundMenuGamepadInput
 {
     static readonly HashSet<string> Held = new HashSet<string>(StringComparer.Ordinal);
-    static bool _previewHeld;
 
     static string NameOf(FKey key)
     {
@@ -48,31 +47,5 @@ internal static class SoundMenuGamepadInput
         return name.Length != 0 && Held.Remove(name);
     }
 
-    /// <summary>
-    /// LT 只走已有的 XInput 直读拍：从松到按且在可试听行上才触发一次；
-    /// 若这一按被试听消费，则它的松开沿不再交给路标声呐；门外按下从不置位，仍走原路。
-    /// </summary>
-    internal static bool ObserveLeftTrigger(bool down, bool wasDown, bool previewAllowed)
-    {
-        if (down && !wasDown && previewAllowed)
-        {
-            _previewHeld = true;
-            SettingsMenu.PreviewCurrentSound();
-        }
-        if (!down)
-        {
-            bool consumed = _previewHeld;
-            _previewHeld = false;
-            return consumed;
-        }
-        return _previewHeld;
-    }
-
-    /// <summary>丢键沿时清掉按键账，不动扳机“这一次松开仍归试听”的账。</summary>
     internal static void ResetKeys() => Held.Clear();
-
-    /// <summary>丢手柄/卸载时连同扳机账一起作废，不留下待消费的松开。</summary>
-    internal static void ResetTrigger() => _previewHeld = false;
-
-    internal static void Reset() { ResetKeys(); ResetTrigger(); }
 }

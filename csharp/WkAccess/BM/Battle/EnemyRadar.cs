@@ -13,11 +13,13 @@ internal static class EnemyRadar
     // 加载器偶尔会跳过旧程序集的 DeInit。新实例接管时先让旧循环停声、退订。
     const string OwnerKey = "WkAccess.EnemyRadar.Stop";
     static readonly Action StopOwner = Stop;
-    static AActor? player, native, forced, current;
-    static bool preferForced, running;
+    static AActor? player, selected, current;
+    static bool running;
+    static int nextTrace;
+    static bool clear;
     static LockedEnemyHealthSubscription? forcedHealth;
     static FVector origin, position;
-    static double yaw, life = 100, nativeLife = 100;
+    static double yaw, life = 100;
 
     internal static void Start(string directory, Harmony harmony)
     {
@@ -31,8 +33,6 @@ internal static class EnemyRadar
             var update = AccessTools.Method(typeof(BUC_ABPCharacterData), "Update_GameThread");
             harmony.Patch(update, postfix: new HarmonyMethod(AccessTools.Method(typeof(EnemyRadar), nameof(AfterPose))));
             NativeLockObserver.LockChanged += OnNative;
-            NativeLockObserver.HealthChanged += OnHealth;
-            NavMenu.EnemyLockChanged += OnForced;
             EnemyRadarAudio.SettingsChanged += Refresh;
             running = true;
             A11yLog.Info("[敌人雷达] 已接入锁定通知与角色位置更新");
@@ -50,34 +50,27 @@ internal static class EnemyRadar
         var domain = AppDomain.CurrentDomain;
         if (ReferenceEquals(domain.GetData(OwnerKey), StopOwner)) domain.SetData(OwnerKey, null);
         NativeLockObserver.LockChanged -= OnNative;
-        NativeLockObserver.HealthChanged -= OnHealth;
-        NavMenu.EnemyLockChanged -= OnForced;
         EnemyRadarAudio.SettingsChanged -= Refresh;
         Detach();
-        player = native = forced = null;
-        preferForced = false;
-        nativeLife = 100;
+        player = selected = null;
         EnemyRadarAudio.Stop();
     }
 
     static void OnNative(AActor? pawn, AActor? target)
     {
-        if (!ReferenceEquals(player, pawn))
-        {
-            Detach();
-            player = pawn;
-            if (pawn == null) forced = null;
-        }
-        if (!ReferenceEquals(native, target)) nativeLife = 100;
-        native = target;
-        preferForced = target == null;
-        Refresh();
+        if (ReferenceEquals(player, pawn)) return;
+        Detach();
+        player = pawn;
+        selected = null;
     }
 
-    static void OnForced(AActor? target)
+    internal static void Select(AActor? target)
     {
-        forced = target;
-        preferForced = target != null;
+        if (!running || !FThreading.IsInGameThread()) return;
+        player = WkUtils.GetControlledPawn();
+        selected = target;
+        nextTrace = Environment.TickCount;
+        clear = false;
         Refresh();
     }
 
@@ -99,14 +92,8 @@ internal static class EnemyRadar
         {
             if (!running || !EnemyRadarAudio.Enabled || EnemyRadarAudio.Volume == 0 ||
                 player == null || player.IsDestroyed) { Detach(); return; }
-            var target = preferForced ? forced : native;
-            if (!Valid(target))
-            {
-                target = preferForced ? native : forced;
-                if (!Valid(target)) { Detach(); return; }
-            }
-            if (target == null) { Detach(); return; }
-            bool fromNative = ReferenceEquals(target, native);
+            var target = selected;
+            if (target == null || !Valid(target)) { Detach(); return; }
             if (!ReferenceEquals(current, target))
             {
                 Detach();
@@ -119,13 +106,7 @@ internal static class EnemyRadar
                 life = 100;
             }
             // 原生锁复用已有的血量通知。只有纯强锁时才单独挂这一只，原生锁接手即退。
-            if (fromNative)
-            {
-                forcedHealth?.Unbind();
-                forcedHealth = null;
-                life = nativeLife;
-            }
-            else if (forcedHealth == null)
+            if (forcedHealth == null)
             {
                 forcedHealth = LockedEnemyHealthSubscription.TryBind(target, OnForcedHealth);
                 if (forcedHealth != null && forcedHealth.TryRead(out float hp, out float max))
@@ -149,13 +130,11 @@ internal static class EnemyRadar
         if (!running || !(max > 0) || float.IsInfinity(max) || !(hp >= 0 && hp <= max)) return;
         if (hp == 0)
         {
-            if (ReferenceEquals(actor, forced)) forced = null;
-            if (ReferenceEquals(actor, native)) native = null;
-            if (ReferenceEquals(actor, current)) { Detach(); Refresh(); }
+            if (ReferenceEquals(actor, selected)) selected = null;
+            if (ReferenceEquals(actor, current)) Detach();
             return;
         }
         double percent = hp * 100.0 / max;
-        if (ReferenceEquals(actor, native)) nativeLife = percent;
         if (!ReferenceEquals(actor, current)) return;
         life = percent;
         Render();
@@ -193,6 +172,22 @@ internal static class EnemyRadar
             double x = position.X - origin.X, y = position.Y - origin.Y, z = position.Z - origin.Z;
             double meters = Math.Sqrt(x*x + y*y + z*z) / 100;
             double angle = Math.Atan2(y, x) * 180 / Math.PI - yaw;
+            if (!(meters <= 50) || player is not APawn pawn || current is not BGUCharacterCS enemy ||
+                !BGUFunctionLibraryCS.BGUIsUnitInBattle(pawn))
+            {
+                clear = false;
+                EnemyRadarAudio.Silence();
+                return;
+            }
+            // Pose events can fire for both actors. Limit ray tests to the selected target only.
+            int now = Environment.TickCount;
+            if (unchecked(now - nextTrace) >= 0)
+            {
+                nextTrace = unchecked(now + 300);
+                clear = WkUtils.GetPlayerController() is APlayerController { IsDestroyed: false } controller &&
+                    TargetVisibility.Clear(pawn, controller, enemy);
+            }
+            if (!clear) { EnemyRadarAudio.Silence(); return; }
             EnemyRadarAudio.Update(angle, meters, life);
         }
         catch (Exception ex) { Fail(ex); }

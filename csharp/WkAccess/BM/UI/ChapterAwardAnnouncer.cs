@@ -133,7 +133,7 @@ public static class ChapterAwardAnnouncer
         _subscribed = false;
     }
 
-    static void StopListening()
+    internal static void StopListening()
     {
         _active = false;
         _pendingEntry = false;
@@ -355,6 +355,7 @@ public static class ChapterAwardAnnouncer
                     {
                         A11yLog.Info($"[ChapterAward] 播报: {text}");
                         OnAnnounce?.Invoke(text!);
+                        if (A11yMod.NativeUI.ChallengeSummary.HasAward(top)) SpeechHistory.AddResults(text!);
                     }
                 }
                 catch { }

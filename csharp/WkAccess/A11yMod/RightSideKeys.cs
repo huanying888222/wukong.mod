@@ -96,7 +96,6 @@ internal static class RightSideKeys
         }
         A11yLog.Info("[右侧键] ✅ 启动（右Shift = 注入左Shift 疾奔、右Ctrl = 注入左Ctrl 跳跃；"
                      + "按住/松开由本类自己订的按键事件驱动，零轮询）");
-        try { FThreading.RunOnGameThread(() => TryInit(WkUtils.GetWorld())); } catch { }
     }
 
     public static void Stop()
@@ -172,7 +171,7 @@ internal static class RightSideKeys
     {
         try
         {
-            if (!_running) return;
+            if (!_running || BindingInput.Loading) return;
             if (!Enabled) return;   // 开关关着：什么都不做（也不留日志）
             if (BindingHold.IsStarted) return;   // 迁入持续核心后，旧直接订阅不能双发
             if (!IsSlotOwner())
@@ -181,6 +180,7 @@ internal static class RightSideKeys
                 return;
             }
             var key = UGSE_EngineFuncLib.GetInputKey(e);
+            if (KeyboardPoller.WaitingForRelease(key)) return;
             if (key.Equals(EKeys.RightShift))
             {
                 if (_rsKey) return;   // 系统长按自动重复：这一按已经处理过

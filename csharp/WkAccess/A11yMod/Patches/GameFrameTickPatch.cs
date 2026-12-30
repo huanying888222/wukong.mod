@@ -1,6 +1,7 @@
 using WkAccess.A11y;
 using WkAccess.A11yMod;
-using WkAccess.BM.UI;   // FpsSpeaker（2026-11-28：F1 帧率播报顺便用这一帧的 DeltaTime）
+using WkAccess.BM;
+using WkAccess.BM.UI;
 
 namespace WkAccess.A11yMod.Patches;
 
@@ -81,10 +82,21 @@ internal static class GameFrameTickPatch
 
     /// <summary>游戏泵完这一帧 → 把到点的登记项各跑一次（<paramref name="TickGroup"/> 我们不用）。
     /// <para>2026-11-28：<paramref name="DeltaTime"/> 顺手转给 <see cref="FpsSpeaker"/> 记一笔
-    /// （F1 报帧率用；以前这个参数是丢掉的。只是一个浮点加法，不新增任何定时器）。</para></summary>
+    /// （供 F3 查询和实时帧率共用）。</para></summary>
     static void H_Frame(float DeltaTime, int TickGroup)
     {
+        if (SceneMonitor.ShuttingDown) return;
         GameFrameTick.OnFrame();
         FpsSpeaker.OnFrame(DeltaTime);
+    }
+}
+
+[HarmonyPatch(typeof(BGWGameInstanceCS), "ReceiveShutdown_Implementation", new Type[] { })]
+static class GameInstanceShutdownPatch
+{
+    static void Prefix()
+    {
+        try { SceneMonitor.BeginShutdown(); }
+        catch (Exception ex) { A11yLog.Warning("[加载保护] 退出时停止任务失败 " + ex.Message); }
     }
 }

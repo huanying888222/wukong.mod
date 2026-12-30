@@ -319,7 +319,7 @@ public static class LearnTalentAnnouncer
         if (_announced) return;
 
         var text = BuildDetailText();
-        if (string.IsNullOrEmpty(text) || IsPlaceholder(text))
+        if (text is not { Length: > 0 } || IsPlaceholder(text))
         {
             if (announce)
                 A11yLog.Info("[LearnTalent] 详情面板还没写到可念的内容（占位/空），等下一次选中项变化");

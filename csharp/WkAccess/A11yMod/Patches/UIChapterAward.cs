@@ -24,7 +24,7 @@ namespace WkAccess.A11yMod.Patches;
 ///
 /// <para><b>为什么按名字挂、不用 <c>[HarmonyPatch]</c> 属性走 PatchAll</b>：属性式补丁全在
 /// <c>ModMain</c> 那一次 <c>PatchAll()</c> 里一起挂，任何一个目标找不到都会抛出去，连累后面所有
-/// 补丁。这里照 <c>QuickItemSelectPatch</c>/<c>CloudMoveGate</c> 那套：每条自己 try/catch，
+/// 补丁。这里照 <c>QuickItemResultPatch</c>/<c>CloudMoveGate</c> 那套：每条自己 try/catch，
 /// 挂不上只写一行警告、游戏里一切照旧。补丁按固定 owner id 挂，热重载时被现成的
 /// <c>UnpatchAll(HarmonyId)</c> 摘干净，不会念两遍。</para>
 /// </summary>
@@ -33,7 +33,7 @@ internal static class ChapterAwardPatch
     // 2026-10-11 清理：这里原来有一个 public static bool Mounted（"四条钩子是否都挂上了"），
     // 全仓没人读（挂没挂看下面那行日志），已删。
 
-    /// <summary>挂补丁（ModMain.Init 在 PatchAll 之后调用，与 QuickItemSelectPatch 同批）。</summary>
+    /// <summary>挂补丁（ModMain.Init 在 PatchAll 之后调用，与 QuickItemResultPatch 同批）。</summary>
     public static void Apply(Harmony harmony)
     {
         bool ok = true;

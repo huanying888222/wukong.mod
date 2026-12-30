@@ -1,47 +1,68 @@
+using WkAccess.Core.Review;
+
 namespace WkAccess.A11y;
 
-/// <summary>复查快照的一条。ID 由本次游戏进程内只增不减的序号给出，不随数组下标移动。</summary>
-internal sealed class HistoryEntry
+internal enum HistoryAction
 {
-    public long Id { get; }
-    public string Text { get; }
-    public HistoryEntry(long id, string text) { Id = id; Text = text; }
+    Read, Older, Newer, PageOlder, PageNewer, Oldest, Newest, PreviousCategory, NextCategory
 }
 
-/// <summary>
-/// 在“新到旧”的不可变快照上按稳定 ID 翻阅：上/左为旧，下/右为新。
-/// 不持有消息可变引用；每次动作都用最新快照重新定位 ID，所以新增记录不会让当前条漂移，
-/// 当前条被 200 条上限挤出时会明确提示并落到剩余最旧一条，不会用失效下标取值。
-/// </summary>
 internal sealed class HistoryCursor
 {
-    long? _id;
+    readonly Func<string, string> _label;
+    int _index = -1;
+    internal ReviewCategory Category { get; private set; }
 
-    public void Reset() => _id = null;
+    internal HistoryCursor(Func<string, string> label) => _label = label;
 
-    public void Latest(HistoryEntry[] entries) => _id = entries.Length == 0 ? (long?)null : entries[0].Id;
-
-    public string Read(HistoryEntry[] entries) => Select(entries, 0, null);
-
-    public string Older(HistoryEntry[] entries, int count = 1) => Select(entries, count, null);
-
-    public string Newer(HistoryEntry[] entries, int count = 1) => Select(entries, -count, null);
-
-    public string Oldest(HistoryEntry[] entries) => Select(entries, 0, entries.Length - 1);
-
-    public string Newest(HistoryEntry[] entries) => Select(entries, 0, 0);
-
-    string Select(HistoryEntry[] entries, int delta, int? edge)
+    internal void Reset()
     {
-        if (entries.Length == 0) { _id = null; return "暂无朗读历史。"; }
-        int index = _id.HasValue ? Array.FindIndex(entries, x => x.Id == _id.Value) : 0;
-        bool removed = _id.HasValue && index < 0;
-        if (removed) index = entries.Length - 1;
-        int target = edge ?? (removed ? index : Math.Max(0, Math.Min(entries.Length - 1, index + delta)));
-        _id = entries[target].Id;
-        if (removed) return "原消息已自动移除。" + entries[target].Text;
-        if (!edge.HasValue && delta != 0 && target == index)
-            return delta > 0 ? "已经是最旧一条。" : "已经是最新一条。";
-        return entries[target].Text;
+        Category = ReviewCategory.All;
+        _index = -1;
+    }
+
+    internal string? Move(ReviewLog history, HistoryAction action)
+    {
+        if (!history.Active) return null;
+        bool changing = action is HistoryAction.PreviousCategory or HistoryAction.NextCategory;
+        if (changing)
+        {
+            int step = action == HistoryAction.PreviousCategory ? -1 : 1;
+            Category = (ReviewCategory)(((int)Category + step + ReviewLog.CategoryCount) % ReviewLog.CategoryCount);
+            _index = -1;
+        }
+
+        int count = history.Count(Category);
+        string Name() => _label("review." + Category.ToString().ToLowerInvariant());
+        if (count == 0)
+            return Category == ReviewCategory.All && !changing ? "暂无朗读历史。" :
+                string.Format(_label("review.empty"), Name());
+        int last = count - 1;
+        int current = _index < 0 ? last : _index;
+        int delta = action switch
+        {
+            HistoryAction.Older => -1,
+            HistoryAction.Newer => 1,
+            HistoryAction.PageOlder => -20,
+            HistoryAction.PageNewer => 20,
+            _ => 0
+        };
+        _index = action switch
+        {
+            HistoryAction.Oldest => 0,
+            HistoryAction.Newest => last,
+            _ => (int)Math.Max(0, Math.Min(last, (long)current + delta))
+        };
+        if (delta != 0 && _index == current)
+            return delta < 0 ? "已经是最旧一条。" : "已经是最新一条。";
+        string? text = history.ReadAt(Category, _index);
+        if (text == null) return null;
+        if (Category is ReviewCategory.Obtained or ReviewCategory.Consumed)
+        {
+            string prefix = Name();
+            if (text.Length > prefix.Length && text.StartsWith(prefix, StringComparison.Ordinal))
+                text = text.Substring(prefix.Length).TrimStart(' ', '；', '，');
+        }
+        return changing ? string.Format(_label("review.category"), Name(), text) : text;
     }
 }

@@ -12,7 +12,8 @@ internal abstract class BindingMenuEntry : GSUIView
     internal readonly BUI_Button? Inner;
     internal readonly string Label;
     internal bool Attached { get; private set; }
-    internal bool Visible => Attached && Button.IsVisible();
+    internal bool HasButton => Attached && !Button.IsDestroyed && Button.Address != IntPtr.Zero;
+    internal bool Visible => HasButton && Button.IsVisible();
 
     protected BindingMenuEntry(GSUIView parent, string name, string label, UUserWidget template,
         BUI_Button original, UUserWidget placement, int offset, int? padFirstRow = null)
@@ -95,11 +96,11 @@ internal abstract class BindingMenuEntry : GSUIView
 
     void Activate(int _) { if (Visible) Open(); }
     protected abstract void Open();
-    internal void Caption(string text) => _text.SetText(FText.FromString(text));
+    internal void Caption(string text) => OwnedGameText.SetCaption(_text, text);
     string _current = "";
     internal void ShowRow(string row)
     {
-        if (!Attached || row == _current) return;
+        if (!HasButton || _text.IsDestroyed || _text.Address == IntPtr.Zero || row == _current || BindingInput.Loading) return;
         try
         {
             Caption(row.Length == 0 ? Label : Label + "：" + row);
@@ -118,10 +119,14 @@ internal abstract class BindingMenuEntry : GSUIView
 
     internal void Detach()
     {
+        bool remove = HasButton && !BindingInput.Loading;
         Attached = false;
-        try { Button.OnGSButtonActived -= Activate; } catch { }
-        try { if (Inner != null) Inner.OnGSButtonActived -= Activate; } catch { }
-        try { Button.RemoveFromParent(); } catch { }
+        if (remove)
+        {
+            try { Button.OnGSButtonActived -= Activate; } catch { }
+            try { if (Inner is { IsDestroyed: false } && Inner.Address != IntPtr.Zero) Inner.OnGSButtonActived -= Activate; } catch { }
+            try { Button.RemoveFromParent(); } catch { }
+        }
         ForgetView();
     }
 }

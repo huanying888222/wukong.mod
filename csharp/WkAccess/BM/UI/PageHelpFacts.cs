@@ -119,7 +119,9 @@ internal static class PageHelpFacts
             if (NavMenu.CurrentMode == NavMenu.Mode.Selecting) return Overlay(PageHelpOverlay.StorySelect, false);
 
             var page = GSG.UIMgr?.GetStackTopUIPage();
-            if (page == null) return PageHelpSnapshot.Unavailable;
+            if (page == null || !page.IsShowing.Value || !page.IsActiveShowing() ||
+                !A11yMod.NativeUI.StartupWidgets.Visible(page.GetRootBUIWidget()))
+                return PageHelpSnapshot.Unavailable;
             string type = page.GetType().Name;
             if (type is "UIBattleMain" or "UIBattleMainCon" or "UIBattle" or "UIHUD") return PageHelpSnapshot.Unavailable;
 
@@ -132,8 +134,8 @@ internal static class PageHelpFacts
             AppendIssued(hints, page, "RightInputTipsPool");
 
             var bindings = ReadBindings();
-            var kb = NativeOffers(hints, bindings, false, type);
-            var pad = NativeOffers(hints, bindings, true, type);
+            var kb = NativeOffers(hints, bindings, false, type, page);
+            var pad = NativeOffers(hints, bindings, true, type, page);
             return new PageHelpSnapshot
             {
                 Eligible = true,
@@ -263,7 +265,7 @@ internal static class PageHelpFacts
         return result;
     }
 
-    static PageHelpOffer[] NativeOffers(List<Tip> tips, Bindings bindings, bool gamepad, string pageType)
+    static PageHelpOffer[] NativeOffers(List<Tip> tips, Bindings bindings, bool gamepad, string pageType, GSUIPage page)
     {
         var table = gamepad ? bindings.Gamepad : bindings.Keyboard;
         var ordered = new List<Tip>();
@@ -274,6 +276,29 @@ internal static class PageHelpFacts
         }
         foreach (var tip in tips) if (!ordered.Contains(tip)) ordered.Add(tip);
         var result = new List<PageHelpOffer>();
+        void AddMod(string id, string action, int order) => result.Add(new PageHelpOffer
+        {
+            Id = id, Key = id, Kind = PageHelpKeyKind.ModAction, Action = action,
+            Priority = order, ShowUnbound = true
+        });
+        var id = (EnPageID)page.PageID;
+        if (id == EnPageID.EquipMain) AddMod("kb.ui.playerAttr", "查看人物属性", 10);
+        if (page is UIMap)
+        {
+            AddMod("kb.speak.itemDesc", "重听图幅、区域与标记", 10);
+            if (!gamepad) result.Add(new PageHelpOffer
+            {
+                Id = "atlas:navigate", Key = "回车", Action = "请求导航到选中的土地庙", Priority = 11
+            });
+        }
+        if (id is EnPageID.Setting or EnPageID.InitSetting or EnPageID.CollectionMain
+            or EnPageID.Archives or EnPageID.EquipMain or EnPageID.BagMain or EnPageID.TalentMain
+            or EnPageID.LearnTalent or EnPageID.LearnLegacyTalent or EnPageID.GuideMain
+            or EnPageID.RoleMeditationPointMain or EnPageID.ChapterAward or EnPageID.MusicExport
+            or EnPageID.ShrineMain or EnPageID.PastMemory or EnPageID.SoundtrackV2 or EnPageID.TakePhoto
+            || page is UIBossReChallengeMain or UIBossIterationsMain or UIBossRushSettlement
+            || A11yMod.NativeUI.ServicePages.Handles(page.PageID))
+            AddMod("kb.speak.itemDesc", "查看详情", 11);
         int priority = 10;
         foreach (var tip in ordered)
         {

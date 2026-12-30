@@ -101,6 +101,7 @@ internal static class StoryEvents
         curtain = null;
         StoryMediaSignals.NotifyReset();
         SubtitleSpeaker.Invalidate();
+        A11yMod.NativeUI.NativeEvents.ResetStory();
         StorySounds.Stop();
         CgSpeaker.RefreshCombatMute();
     }
@@ -166,6 +167,7 @@ internal static class StoryEvents
         if (GameWindow.IsForeground())
         {
             StorySounds.Play(StoryCue.Start);
+            A11yMod.NativeUI.NativeEvents.Story(true);
             started = true;
         }
         A11yLog.Info("[StoryAudio] takeover " + reason);
@@ -305,6 +307,7 @@ internal static class StoryEvents
         if (!started && GameWindow.IsForeground() && StoryStillOnScreen())
         {
             StorySounds.Play(StoryCue.Start);
+            A11yMod.NativeUI.NativeEvents.Story(true);
             started = true;
         }
         if (blocked || CgSpeaker.IsInCg) return;
@@ -340,7 +343,11 @@ internal static class StoryEvents
         if (processor == null || instances?.GetValue(processor) is not Dictionary<EInputMappingContextTagV2, List<FInputMappingContextInstance>> map ||
             !map.TryGetValue(EInputMappingContextTagV2.Move, out var move) || !move.Any(m => m.IsRegisterToSubsystem)) return;
         session = false;
-        if (started) StorySounds.Play(StoryCue.End);
+        if (started)
+        {
+            StorySounds.Play(StoryCue.End);
+            A11yMod.NativeUI.NativeEvents.Story(false);
+        }
         started = false;
         A11yLog.Info("[StoryAudio] gameplay input restored");
     }

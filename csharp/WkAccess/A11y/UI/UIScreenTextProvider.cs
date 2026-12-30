@@ -1,3 +1,4 @@
+using WkAccess.A11yMod.NativeUI;
 using CommB1;
 using WkAccess.A11y.UE;
 using WkAccess.BM.UI;
@@ -20,7 +21,8 @@ public static class UIScreenTextProvider
 
     public static string? Extract(UUserWidget? rootWidget)
     {
-        if (rootWidget == null || !rootWidget.IsValidLowLevel())
+        if (BM.SceneMonitor.LoadingLocked || rootWidget is not { IsDestroyed:false } ||
+            rootWidget.Address == IntPtr.Zero || !FThreading.IsInGameThread() || !rootWidget.IsValidLowLevel())
             return null;
 
         var cn = WkUtils.GetClassName(rootWidget);
@@ -87,37 +89,46 @@ public static class UIScreenTextProvider
         return 0;
     }
 
-    /// <summary>在 UUserWidget 中搜索常见文本控件，取第一个有内容的。</summary>
+    static readonly string[] CommonTextNames = { "TxtName", "TxtTab", "Content", "TxtDesc", "BI_TextLoop",
+        "TxtTips", "TxtNum", "TxtLevel", "TxtSpellType", "TxtSpellDesc",
+        "TxtAbilityTitle", "TxtAbilityDesc", "TxtAbilityTypeTitle" };
+
+    // Only inspect the focused subtree. Unknown templates sometimes nest their
+    // label several panels deep, or put it behind the active switcher branch.
     public static string? FindAnyText(UUserWidget root)
     {
-        foreach (var name in new[] { "TxtName", "TxtTab", "Content", "TxtDesc", "BI_TextLoop",
-            "TxtTips", "TxtNum", "TxtLevel", "TxtSpellType", "TxtSpellDesc",
-            "TxtAbilityTitle", "TxtAbilityDesc", "TxtAbilityTypeTitle" })
+        try
         {
-            try
+            if (BM.SceneMonitor.LoadingLocked || root is not { IsDestroyed:false } || root.Address == IntPtr.Zero ||
+                !FThreading.IsInGameThread() || !StartupWidgets.Visible(root)) return null;
+            int budget = 96;
+            string? Visit(UWidget? widget, int depth)
             {
-                var w = GSUIUtil.FindChildWidget(root, name);
-                if (w == null || !w.IsValidLowLevel()) continue;
-
-                if (w is UTextBlock tb)
+                if (widget is not { IsDestroyed:false } || widget.Address == IntPtr.Zero ||
+                    depth > 12 || budget-- <= 0 || !StartupWidgets.Visible(widget)) return null;
+                if (widget is UTextBlock or URichTextBlock)
                 {
-                    var t = tb.GetText().ToString();
-                    if (!string.IsNullOrEmpty(t)) return t;
+                    string text = StartupWidgets.Text(widget);
+                    return text.Length > 0 ? text : null;
                 }
-                if (w is UUserWidget uw)
+                if (widget is UWidgetSwitcher switcher) return Visit(switcher.GetActiveWidget(), depth + 1);
+                if (widget is UUserWidget user) return Visit(UGSE_UMGFuncLib.GetRootWidget(user), depth + 1);
+                if (widget is UPanelWidget panel)
                 {
-                    var p = uw.GetType().GetProperty("Content");
-                    if (p != null && p.GetValue(uw) is UTextBlock tb2)
-                    {
-                        var t = tb2.GetText().ToString();
-                        if (!string.IsNullOrEmpty(t)) return t;
-                    }
-                    var nested = FindAnyText(uw);
-                    if (nested != null) return nested;
+                    int count = panel.GetChildrenCount();
+                    for (int i = 0; i < count && budget > 0; i++)
+                        if (Visit(panel.GetChildAt(i), depth + 1) is { } line) return line;
                 }
+                return null;
             }
-            catch { }
+            foreach (var name in CommonTextNames)
+            {
+                var widget = GSUIUtil.FindChildWidget(root, name);
+                if (widget is UTextBlock or URichTextBlock or UUserWidget && Visit(widget, 1) is { } line)
+                    return line;
+            }
+            return Visit(root, 0);
         }
-        return null;
+        catch { return null; }
     }
 }

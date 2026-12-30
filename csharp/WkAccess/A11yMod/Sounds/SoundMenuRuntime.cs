@@ -8,7 +8,7 @@ namespace WkAccess.A11yMod;
 /// </summary>
 internal static class SoundMenuRuntime
 {
-    /// <summary>首次进入声音树时现查当前试听绑定；措辞在 BindingPrompts 同一份被测逻辑里。</summary>
+    /// <summary>首次进入声音菜单时说明浏览和调节音量会自动试听。</summary>
     internal static string EnterHint => BindingPrompts.SoundPreviewEnterHint();
     static readonly HashSet<SettingGroup> SoundGroups = new HashSet<SettingGroup>();
     static readonly HashSet<SettingGroup> SoundRoots = new HashSet<SettingGroup>();

@@ -70,6 +70,17 @@ public static class AchievementAnnouncer
         }
     }
 
+    internal static void DiscardPending()
+    {
+        lock (_lock)
+        {
+            // Invalidate callbacks already posted to the game thread, retaining seen IDs.
+            if (_session != null) _session = new object();
+            _pendingTicket = null;
+            _pending.Clear();
+        }
+    }
+
     static void Queue(int achievementId)
     {
         try
@@ -79,7 +90,7 @@ public static class AchievementAnnouncer
             var ticket = new object();
             lock (_lock)
             {
-                if (!ReferenceEquals(session, _session) || _announced.Contains(achievementId)) return;
+                if (SceneMonitor.LoadingLocked || !ReferenceEquals(session, _session) || _announced.Contains(achievementId)) return;
                 _pendingTicket = ticket;
                 if (_announced.Count >= RewardRules.Achievements.MaxRemembered) _announced.Clear();
                 _announced.Add(achievementId);
@@ -166,7 +177,7 @@ public static class AchievementAnnouncer
             A11yLog.Info($"[成就] 念「{text}」");
             if (!ReferenceEquals(session, _session)) return;
             // AD659 第 22 项：攒稿合并后的整句只记一条，内容与紧接着的唯一一次播报完全相同。
-            SpeechHistory.Add(text);
+            SpeechHistory.AddResults(text);
             A11yTolk.Speak(text, interrupt: false);
         }
         catch (Exception ex)

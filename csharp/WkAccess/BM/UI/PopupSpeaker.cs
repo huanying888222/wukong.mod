@@ -1,9 +1,22 @@
+using WkAccess.A11yMod;
 using WkAccess.A11y;
 using WkAccess.A11y.UE;
 using WkAccess.BM.Features.Reward;
 using b1.EventDelDefine;   // 2026-10-12：Del_Param_APawn（"操控 pawn 变了"）
 
 namespace WkAccess.BM.UI;
+
+// 先查托管包装的状态。IsValidLowLevel 会把 Address 直接交给引擎，不能用它探测已销毁的包装。
+internal static class PopupWidgetGuard
+{
+    internal static bool IsLive(UnrealEngine.UMG.UWidget? widget)
+    {
+        if (SceneMonitor.LoadingLocked || widget is not { IsDestroyed: false } || widget.Address == IntPtr.Zero)
+            return false;
+        try { return widget.IsValidLowLevel(); }
+        catch { return false; }
+    }
+}
 
 /// <summary>
 /// 教学/技能习得弹窗朗读器（2026-08-10 新增）：
@@ -109,8 +122,9 @@ public static partial class PopupSpeaker
     public static void NotifyPageActivated(EnPageID pageId)
     {
         var run = _popupRun;
-        if (run == null || !_running || !IsSlotOwner()) return;
+        if (SceneMonitor.LoadingLocked || run == null || !_running || !IsSlotOwner()) return;
         EnsureSubscriptions();
+        if (SceneMonitor.LoadingLocked) return;
         if (IsPopupFamilyAtPage(pageId)) OpenActivationWindow(run);
         if (!_popupPages.Contains(pageId)) return;
         if (_noTextPages.Contains(pageId)) return;   // 无文本动画容器：不占优先位（2026-08-12）
@@ -127,9 +141,10 @@ public static partial class PopupSpeaker
     /// 任何页面关闭都试着放行掉落。只有当前弹窗关闭才结束本次展示。</summary>
     public static void NotifyPageClosed(EnPageID pageId)
     {
-        if (!_running || !IsSlotOwner()) return;
+        if (SceneMonitor.LoadingLocked || !_running || !IsSlotOwner()) return;
         // 关闭通知可能早于显示列表更新。旧页面还在列表时不能再读，等再次激活或换实例。
         if (_seenPageId == (int)pageId) _seenPageClosed = true;
+        if (pageId == EnPageID.MDropMain) UnsubscribeDropPanel();
         try { FlushPendingDropSpeech(); } catch { }
     }
 
@@ -168,36 +183,8 @@ public static partial class PopupSpeaker
         catch { return true; }
     }
 
-    // ── (2) 喝葫芦：订玩家属性容器上那条属性通知 ──
-    // 判据与游戏自己一致（b1.UI\BI_GourdCS.cs:169 判 186 == AttrId 就是饮数）。
-    // ⚠ 2026-10-12 改订对象：原来订的是**葫芦控件里那个 DS 容器**
-    //（BI_GourdCS.cs:50 AttrContainer = B1GSUIActorMgr.Get(this).GetBattleData<DS_IBUC_AttrContainer>(…)
-    // → DS_IBUC_AttrContainer.cs:27 Data.FloatAttrs.BindOnSetIdxValue）。盘上留着的六个会话日志里
-    // 那条回调**一次都没来过**（既没有「播报: 回复生命X，剩余Y次」，也没有「跳过异常读数」——
-    // 判据挡掉会留痕，什么都没留＝回调压根没响）。而锁血那条路
-    //（BattleDamageMonitor.cs:195 取 BGU_DataUtil.GetReadOnlyData<BUC_AttrContainer>(玩家 pawn)
-    // → BUC_AttrContainer.cs:283 订阅的是**同一个** FloatAttrs.OnSetIdxValue 事件）实机是活的：
-    // 日志里有「钩子回调: attrId=…」（17 个不同 attrId）和 38 次「回满血量」。
-    // 两条路取的容器在 b1\BGU_DataUtil.cs:43-46 是**同一个调用**，差别只可能在 actor——
-    // 控件那次解析没拿到玩家本体。所以直接取玩家 pawn 的容器。
-    // 2026-10-12 第二轮实机：热加载后仍然没播报。日志给的原因不是"订错对象"，是"订得太晚"——
-    // 这一版的订阅只挂在"葫芦控件构造"一个时机上，而热加载时控件早就构造完了（本局 07:13:08 热加载，
-    // 第一次「已订」是 07:19:46，中间六分半钟压根没订上；那段时间喝的葫芦对播报来说等于没发生）。
-    // 修法：把"订一次"从独木桥改成挂在已有的对账点上——① Mod 启动/每次页面激活（EnsureSubscriptions）；
-    // ② 游戏自己的两条"换 pawn"事件（变身进出/换角色/过场换人，都用载荷里那只 pawn）；③ 控件构造照旧保留。
-    // 三处都只是"对一次账"，引用没变直接返回，没有定时器。
-    static BUC_AttrContainer? _gourdContainer;
-    static Action<int, float, float>? _gourdHandler;
-    static System.Threading.Timer? _gourdTimer;    // 一次性：变化后 200ms 读回复量（不是周期表）
-    static float _gourdPrevHp, _gourdPrevMp;       // "喝之前"的血/气力（变化那一拍抓）
-    static int _gourdDrinkLeft;                    // 喝完之后剩余饮数
-    static long _lastGourdSkipLogTick;             // 垃圾读数跳过日志节流（2026-09-09）
-    /// <summary>饮数那条属性的编号（186）。<c>BI_GourdCS.cs:169</c> 自己判的是同一个数。</summary>
-    const int GourdDrinkId = (int)EBGUAttrFloat.BloodBottomNum;
-    /// <summary>本次订阅是否已经留过"回调真的到达"那一行（每次订上新容器清零）。
-    /// 2026-10-12 加：这一版之前，回调入口一行日志都没有——"没订上"和"订上了但判据挡掉"
-    /// 在日志里长得一模一样（都是什么都没有）。加这一行之后一眼能分清。</summary>
-    static bool _gourdCallbackSeen;
+    // The current pawn owns all four notification types. Defer reads until frame commit.
+    static PlayerFeedback? _playerFeedback;
     // ── 订游戏自己的"操控 pawn 变了"（变身/换角色/过场换人，2026-10-12）──
     // 换 pawn 就是换属性容器；光靠"控件构造 / 页面激活"那几次对账，换 pawn 那一刻可能正好
     // 不在对账点上（本例：控件那次构造落在过场里）。模式照 SkillCdMonitor.SubscribePawnChange。
@@ -216,7 +203,6 @@ public static partial class PopupSpeaker
     static bool _gourdPawnSubscribed;
     static APawn? _gourdPawnSeen;                  // 同一只 pawn 只留一行"换 pawn 了"（只节流日志）
     /// <summary>变化后等这么久再读血量/气力：治疗还没落地，同一拍读会读成 0（只报剩余）。</summary>
-    const int GourdReplyDelayMs = 200;
 
     /// <summary>
     /// 掉落、开箱、采集整批文本已生成（第三阶段第 3 项第一批）。
@@ -290,13 +276,14 @@ public static partial class PopupSpeaker
         _running = true;
         A11yLog.Info("[Popup] ✅ 弹窗朗读改为事件驱动（白名单五页订 prop / 挂游戏回调 + 页面激活窗口表；"
                      + "原来的无条件 200ms 定时器已删）");
+        if (SceneMonitor.LoadingLocked) return; // 首次稳定后由 EndLoading 订阅。
         try
         {
             FThreading.RunOnGameThread(() =>
             {
                 try
                 {
-                    if (_running && ReferenceEquals(_popupRun, run) && IsSlotOwner())
+                    if (!SceneMonitor.LoadingLocked && _running && ReferenceEquals(_popupRun, run) && IsSlotOwner())
                         EnsureSubscriptions();
                 }
                 catch { }
@@ -309,10 +296,9 @@ public static partial class PopupSpeaker
     public static void Stop()
     {
         _running = false;
-        ResetActivationWindow();
+        _popupRun = null;
+        DiscardPendingSpeech();
         ResetPopupText();
-        ResetProgressState();   // 停止接收后立即作废旧凭证、释放旧表并清空进度暂存
-        CancelDropTimers();
         UnsubscribeProgress();
         UnsubscribeDropPanel();
         UnsubscribeCommTips();
@@ -321,6 +307,7 @@ public static partial class PopupSpeaker
         UnsubscribePageContentProps();
         UnhookGourdContainer();
         UnsubscribeGourdPawnChange();
+        _gourdPawnSeen = null;
         try
         {
             if (ReferenceEquals(AppDomain.CurrentDomain.GetData(SlotInstance), _token))
@@ -331,11 +318,11 @@ public static partial class PopupSpeaker
 
     // ─────────────── 页面激活窗口表（替掉原来的无条件 200ms 轮询）───────────────
 
-    static void ResetActivationWindow()
+    static void ResetActivationWindow(bool preserveRun = false)
     {
         lock (_windowLock)
         {
-            _popupRun = null;
+            if (!preserveRun) _popupRun = null;
             _windowTimer?.Dispose();
             _windowTimer = null;
             _windowUntil = 0;
@@ -386,10 +373,7 @@ public static partial class PopupSpeaker
         => _popupPages.Contains(pageId) || AnyPopupFamilyOpen();
 
     /// <summary>窗口内一拍（Timer 线程 → 游戏线程）：通用兜底 TryAnnounce + 掉落敲一下 +
-    /// 待念队列检查（横幅走了就开口）。
-    /// <para>2026-10-12：把上面的判据在窗口内也复用一次（第一道便宜闸，跑在投递之前）——
-    /// 窗口期内玩家可能早把弹窗关掉去开背包了，那一拍就不必再往游戏线程上投。
-    /// 这一道只挡"整支都没人看"的空转：<b>常驻页在台上就算有弹窗族</b>，所以掉落敲门声不受影响。</para></summary>
+    /// 待念队列检查（横幅走了就开口）。游戏页面只在游戏线程读取。</summary>
     static void OnWindowTick(object run, System.Threading.Timer timer)
     {
         try
@@ -412,13 +396,16 @@ public static partial class PopupSpeaker
                 A11yLog.Debug("[Popup] 页面激活窗口表已关（20s 无页面激活）");
                 return;
             }
-            if (!AnyPopupFamilyOpen() && !IsBannerShowing()) return;   // 没人看 → 这一拍不投递
+            if (SceneMonitor.LoadingLocked) return;
             FThreading.RunOnGameThread(() =>
             {
                 try
                 {
                     // 投递后可能已被其他实例接管，也可能在同一实例上停止又启动。
-                    if (!_running || !ReferenceEquals(_popupRun, run) || !IsSlotOwner()) return;
+                    if (SceneMonitor.LoadingLocked || !_running || !ReferenceEquals(_windowTimer, timer) ||
+                        !ReferenceEquals(_popupRun, run) || !IsSlotOwner()) return;
+                    // IsBannerShowing 访问游戏页面列表，必须等回到游戏线程再执行。
+                    if (!AnyPopupFamilyOpen() && !IsBannerShowing()) return;
                     TryAnnounce();            // 通用兜底路径（白名单外的新弹窗 + 晚绑定重试）
                     DropKnock();              // 掉落：窗口内也看一眼面板（槽位显示是瞬态，见 §四.6·6.1(3)）
                     FlushPendingDropSpeech();
@@ -443,7 +430,7 @@ public static partial class PopupSpeaker
     {
         try
         {
-            if (!_running || !IsSlotOwner() || page == null) return;
+            if (SceneMonitor.LoadingLocked || !_running || !IsSlotOwner() || page == null) return;
             var id = (EnPageID)page.PageID;
             if (!IsPopupFamilyAtPage(id)) return;
             SubscribePageContentProps(page);
@@ -557,6 +544,7 @@ public static partial class PopupSpeaker
     /// 于是热加载后要一直等到下一次 HUD 重建才订得上（本局实测差六分半钟）。</para></summary>
     static void EnsureSubscriptions()
     {
+        if (!GameState.IsInGame) return;
         SubscribeProgress();
         EnsureDropPanelSubscription();
         SubscribeGourdPawnChange();
@@ -715,10 +703,11 @@ public static partial class PopupSpeaker
     /// "事件没来"还是"来了但容器还没建好"）。</param></summary>
     public static void HookGourdContainer(APawn? pawn = null, string? by = null)
     {
+        if (!GameState.IsInGame || !_running || !IsSlotOwner()) return;
         try
         {
             var player = pawn ?? WkUtils.GetControlledPawn();
-            if (player == null || player.IsDestroyed)
+            if (player is not { IsDestroyed: false } || player.Address == IntPtr.Zero)
             {
                 if (by != null) A11yLog.Info($"[Gourd] 换 pawn 了（{by}）但取不到玩家本体：这一次不重订");
                 return;   // 还没就绪：等下一个时机
@@ -729,13 +718,11 @@ public static partial class PopupSpeaker
                 if (by != null) A11yLog.Info($"[Gourd] 换 pawn 了（{by}）但新 pawn 的属性容器还没建好：这一次不重订");
                 return;
             }
-            if (ReferenceEquals(container, _gourdContainer)) return;
+            var events = BUS_EventCollectionCS.Get(player);
+            if (_playerFeedback?.Matches(player, container, events) == true) return;
             UnhookGourdContainer();
-            _gourdHandler ??= OnGourdAttrChanged;
-            container.BindOneValueChanged(_gourdHandler);
-            _gourdContainer = container;
-            _gourdCallbackSeen = false;   // 新订阅：第一条回调到达时留一行，证明这条通道真的通
-            A11yLog.Info("[Gourd] ✅ 已订葫芦属性变化（饮数=BloodBottomNum，订在玩家属性容器上）");
+            if (events is { IsDestroyed: false })
+                _playerFeedback = PlayerFeedback.Attach(player, container, events);
         }
         catch (Exception ex) { A11yLog.Warning($"[Gourd] 订葫芦属性失败: {ex.Message}"); }
     }
@@ -780,7 +767,7 @@ public static partial class PopupSpeaker
     {
         try
         {
-            if (_gourdPawnSubscribed && _gourdPawnCol != null)
+            if (_gourdPawnSubscribed && _gourdPawnCol is not null)
             {
                 if (_gourdPawnHandler != null) _gourdPawnCol.Evt_BPS_OnControlledPawnChange -= _gourdPawnHandler;
                 if (_gourdPossessHandler != null) _gourdPawnCol.Evt_OnControlledPawnChange_Local -= _gourdPossessHandler;
@@ -802,7 +789,7 @@ public static partial class PopupSpeaker
         try
         {
             if (!_running || !IsSlotOwner()) return;
-            if (pawn == null || pawn.IsDestroyed) return;
+            if (SceneMonitor.LoadingLocked || pawn is not { IsDestroyed: false } || pawn.Address == IntPtr.Zero) return;
             const string by = "Evt_BPS_OnControlledPawnChange";
             NoteGourdPawnChange(by, pawn);
             HookGourdContainer(pawn, by);
@@ -817,10 +804,10 @@ public static partial class PopupSpeaker
         try
         {
             if (!_running || !IsSlotOwner()) return;
-            if (newPawn == null || newPawn.IsDestroyed) return;    // 退 possess：没有"新容器"这回事
+            if (SceneMonitor.LoadingLocked || newPawn is not { IsDestroyed: false } || newPawn.Address == IntPtr.Zero) return;
             if (ReferenceEquals(newPawn, oldPawn)) return;
             var pawn = newPawn as APawn;
-            if (pawn == null) return;
+            if (pawn is null) return;
             const string by = "Evt_OnControlledPawnChange_Local";
             NoteGourdPawnChange(by, pawn);
             HookGourdContainer(pawn, by);
@@ -840,123 +827,58 @@ public static partial class PopupSpeaker
     /// <summary>退订葫芦属性（卸载 / 换容器 / 换 pawn 时；幂等）。</summary>
     public static void UnhookGourdContainer()
     {
-        try
-        {
-            if (_gourdContainer != null && _gourdHandler != null)
-                _gourdContainer.UnBindOneValueChanged(_gourdHandler);
-        }
-        catch { }
-        _gourdContainer = null;
-        try { _gourdTimer?.Dispose(); } catch { }
-        _gourdTimer = null;
+        var previous = _playerFeedback;
+        _playerFeedback = null;
+        previous?.Dispose();
     }
 
-    /// <summary>场景切换/换玩家角色时作废葫芦订阅（SceneMonitor 调用，2026-09-09 建；
-    /// 2026-10-10 起属性变化改订游戏自己的属性通知，2026-10-12 起订的是**玩家 pawn 的容器**，
-    /// 这里只退订——容器挂在 pawn 上，换 pawn 就是换了容器）。
-    /// 换图/换 pawn 瞬间新角色的属性绑定未就绪，BloodBottomNum 会读到垃圾值——2026-09-05
-    /// 实测 -1、2026-09-09 实测 0（跨图传送土地庙时）→ 误判"喝了一口"播假"剩余X次"。
-    /// （原来还要清一份"饮数基线"快照，随轮询表一起删了：现在判据是 prop 回调里的"饮数下降"。）</summary>
+    internal static bool PlayerFeedbackPending => _playerFeedback?.Pending == true;
+    internal static void DiscardPendingSpeech()
+    {
+        ResetActivationWindow(preserveRun: true);
+        CancelProgressTimer();
+        FlushProgress(announce: false);
+        _playerFeedback?.DiscardPending();
+        DiscardPendingDrops();
+    }
+
+    // 切图期间只撤销托管任务和订阅，不查找页面或角色。重复清理不能重复写复查记录。
+    internal static void BeginLoading()
+    {
+        BossRushSettlementAnnouncer.Stop();
+        DiscardPendingSpeech();
+        if (_running) _popupRun = new object();
+        ResetPopupText();
+        _lastActivatedId = _lastRealPopupId = null;
+        _announcedDropKeys.Clear();
+        UnsubscribeDropPanel();
+        UnsubscribePageContentProps();
+        UnsubscribeProgress();
+        UnsubscribeGourdPawnChange();
+        _gourdPawnSeen = null;
+        UnhookGourdContainer();
+    }
+
+    // 首次进游戏也会从这里恢复。预建 HUD 的构造回调可能已在加载期间被跳过。
+    internal static void EndLoading()
+    {
+        if (SceneMonitor.LoadingLocked || !_running || !IsSlotOwner()) return;
+        EnsureSubscriptions();
+        BossRushSettlementAnnouncer.ResumeAfterLoading();
+        if (_popupRun is { } run && AnyPopupFamilyOpen())
+        {
+            OpenActivationWindow(run);
+            TryAnnounce();
+        }
+    }
+    internal static void DeliverPlayerFeedback(bool active) => _playerFeedback?.Deliver(active);
+    internal static bool IsPendingUse(int id) => _playerFeedback?.IsPendingUse(id) == true;
+
     public static void ResetGourdBaseline()
     {
         UnhookGourdContainer();
         A11yLog.Info("[Gourd] 场景切换/换角色：葫芦订阅作废，等新容器重建后重新订");
     }
-
-    /// <summary>葫芦属性变化（属性容器回调，游戏线程：跑在游戏自己的属性表里 → 整体 try/catch）。
-    /// 判据与原来轮询时逐字一致：<b>饮数下降</b>才算喝了一口（上升＝土地庙补充/葫芦升级，不算喝）；
-    /// 垃圾读数（饮数&lt;0、血≤0＝属性未就绪）跳过。
-    /// <b>回复量不能在变化这一拍读</b>（治疗还没落地会读成 0，只报剩余）→ 抓下"喝之前"的血/气力，
-    /// 挂一支<b>一次性</b> 200ms 延时，到点再读、差分。</summary>
-    static void OnGourdAttrChanged(int attrId, float oldValue, float newValue)
-    {
-        try
-        {
-            if (!_running || !IsSlotOwner()) return;
-
-            // 到达确认（每次订上新容器只留一行）：2026-10-12 之前回调入口一行日志都没有，
-            // "压根没订上"和"订上了但被判据挡掉"在日志里长得一样（都是什么都没有）→ 分不清。
-            if (!_gourdCallbackSeen)
-            {
-                _gourdCallbackSeen = true;
-                A11yLog.Info($"[Gourd] 📣 属性回调已到达（首条: attrId={attrId} {oldValue:F0}→{newValue:F0}，"
-                             + $"饮数={GourdDrinkId}）——订阅是通的");
-            }
-
-            if (attrId != GourdDrinkId) return;   // 186=饮数（BI_GourdCS.cs:169 同款判定）
-            if (!GameState.IsInGame) return;
-            if (newValue >= oldValue) return;   // 上升/持平：补充或没喝，不算喝
-
-            // ── 到这一行就是"真喝了一口"：下面每一条早退都留痕（原来这两条是静默返回）──
-            var player = WkUtils.GetControlledPawn();
-            if (player == null || player.IsDestroyed)
-            {
-                A11yLog.Warning("[Gourd] 饮数下降（喝了一口）但取不到玩家本体，这一次不播");
-                return;
-            }
-            float hp, mp;
-            try
-            {
-                hp = BGUFunctionLibraryCS.GetAttrValue(player, EBGUAttrFloat.Hp);
-                mp = BGUFunctionLibraryCS.GetAttrValue(player, EBGUAttrFloat.Mp);
-            }
-            catch (Exception ex)
-            {
-                A11yLog.Warning($"[Gourd] 饮数下降（喝了一口）但读不到血量/气力: {ex.GetType().Name}: {ex.Message}");
-                return;
-            }
-
-            int drink = (int)System.Math.Round(newValue);
-            // 饮数不可能为负：-1／0 是场景切换、玩家未就绪时的垃圾读数；血量 ≤ 0 同属未就绪。
-            if (drink < 0 || hp <= 0f)
-            {
-                if (Environment.TickCount - _lastGourdSkipLogTick >= 5000)
-                {
-                    _lastGourdSkipLogTick = Environment.TickCount;
-                    A11yLog.Info($"[Gourd] 跳过异常读数（属性未就绪）: drink={drink} hp={hp:F0} mp={mp:F0}");
-                }
-                return;
-            }
-
-            _gourdPrevHp = hp;
-            _gourdPrevMp = mp;
-            _gourdDrinkLeft = drink;
-            try { _gourdTimer?.Dispose(); } catch { }
-            _gourdTimer = new System.Threading.Timer(_ =>
-            {
-                try { FThreading.RunOnGameThread(() => { try { if (_running) FlushGourdDrink(); } catch { } }); } catch { }
-            }, null, GourdReplyDelayMs, System.Threading.Timeout.Infinite);
-        }
-        catch (Exception ex) { A11yLog.Warning($"[Gourd] 属性变化处理异常: {ex.Message}"); }
-    }
-
-    /// <summary>一次性延时到点：读回复量并播报。文本口径与今天逐字一致——
-    /// "回复生命X，回复气力Y，剩余Z次"（满血喝只报剩余；差值 ≤1 不算回复）。</summary>
-    static void FlushGourdDrink()
-    {
-        try
-        {
-            var player = WkUtils.GetControlledPawn();
-            if (player == null || player.IsDestroyed) return;
-            float hp, mp;
-            try
-            {
-                hp = BGUFunctionLibraryCS.GetAttrValue(player, EBGUAttrFloat.Hp);
-                mp = BGUFunctionLibraryCS.GetAttrValue(player, EBGUAttrFloat.Mp);
-            }
-            catch { return; }
-
-            float hpDiff = hp - _gourdPrevHp;
-            float mpDiff = mp - _gourdPrevMp;
-            var text = RewardRules.Gourd.Compose(hpDiff, mpDiff, _gourdDrinkLeft);
-            A11yLog.Info($"[Gourd] 播报: {text}");
-            A11yTolk.Speak(text, interrupt: true);
-        }
-        catch { }
-    }
-
-    /// <summary>单页面全量转储：常见文本字段/全字段枚举/掉落槽位/中件/精魄/Award 数据/控件树文本，
-    /// 逐行写日志（不打朗读，不干扰正常播报）。</summary>
 
     /// <summary>查找正在显示的教学弹窗页面实例。
     /// 2026-08-11 修复：DropSpecial 等弹窗不在页面栈（栈顶是战斗主界面），必须用 GetAllShowingPage
@@ -1052,6 +974,7 @@ public static partial class PopupSpeaker
     /// 真读到并念了就不用再等 200ms 那一拍；读到空/占位符（晚绑定）照旧返回 false，窗口表接着重试。</para></summary>
     static bool TryAnnounce()
     {
+        if (SceneMonitor.LoadingLocked) return false;
         var page = FindPopupPage();
         if (page == null)
         {
@@ -1102,7 +1025,7 @@ public static partial class PopupSpeaker
         // 页面名、按键触发的详情朗读、喝葫芦回复都不走这里，按用户要求一律不记。
         SpeechHistory.Add(text);
         // 第三阶段第 3 项第四批：只发布整段文本，由 ModMain 接到 SpeechRouter；不在本类选通道。
-        OnPopupAnnounce?.Invoke(text);
+        if (!SceneMonitor.LoadingLocked) OnPopupAnnounce?.Invoke(text);
         return true;
     }
 
@@ -1131,8 +1054,7 @@ public static partial class PopupSpeaker
     {
         for (var depth = 0; depth <= 32; depth++)
         {
-            try { if (!widget.IsValidLowLevel()) return false; }
-            catch { return false; }
+            if (!PopupWidgetGuard.IsLive(widget)) return false;
             try
             {
                 var vis = widget.GetVisibility();
@@ -1144,7 +1066,7 @@ public static partial class PopupSpeaker
             try
             {
                 var parent = widget.GetParent();
-                if (parent == null) break;
+                if (parent is null) break;
                 widget = parent;
             }
             catch { break; }
@@ -1171,8 +1093,7 @@ public static partial class PopupSpeaker
                 var f = ReflectCache.Field(t, name);
                 if (f == null) continue;
                 var v = f.GetValue(obj);
-                if (v is UnrealEngine.UMG.UTextBlock tb) return tb.GetText()?.ToString();
-                if (v is UnrealEngine.UMG.UWidget w && w.IsValidLowLevel()) return ReadWidgetText(w);
+                if (v is UnrealEngine.UMG.UWidget w) return PopupWidgetGuard.IsLive(w) ? ReadWidgetText(w) : null;
                 if (v is UObject) return null;
                 var s = v?.ToString();
                 if (!string.IsNullOrEmpty(s)) return s;
@@ -1349,7 +1270,7 @@ public static partial class PopupSpeaker
                     if (refV is UnrealEngine.UMG.UUserWidget item && CanReadPopupWidget(item))
                     {
                         var root = WidgetTreeDumper.GetWidgetTreeRoot(item);
-                        if (root != null && root.IsValidLowLevel())
+                        if (root is not null)
                             DumpTreeTexts(root, 0, 14, parts, seen);
                     }
                     var dicV = ReflectCache.FieldValue(topPage, "GuideItemDic");
@@ -1360,7 +1281,7 @@ public static partial class PopupSpeaker
                             if (v is UnrealEngine.UMG.UUserWidget uvw && CanReadPopupWidget(uvw))
                             {
                                 var r = WidgetTreeDumper.GetWidgetTreeRoot(uvw);
-                                if (r != null && r.IsValidLowLevel())
+                                if (r is not null)
                                     DumpTreeTexts(r, 0, 14, parts, seen);
                             }
                             else if (v is UnrealEngine.UMG.UWidget w && CanReadPopupWidget(w))
@@ -1383,7 +1304,7 @@ public static partial class PopupSpeaker
                                 if (ew is UnrealEngine.UMG.UUserWidget euvw)
                                 {
                                     var r = WidgetTreeDumper.GetWidgetTreeRoot(euvw);
-                                    if (r != null && r.IsValidLowLevel())
+                                    if (r is not null)
                                         DumpTreeTexts(r, 0, 14, parts, seen);
                                 }
                                 else
@@ -1442,7 +1363,7 @@ public static partial class PopupSpeaker
             try
             {
                 var root = topPage.GetRootBUIWidget();
-                if (root != null && root.IsValidLowLevel())
+                if (root is not null)
                     DumpTreeTexts(root, 0, 14, parts, seen);
             }
             catch { }
@@ -1473,7 +1394,7 @@ public static partial class PopupSpeaker
     /// <summary>WidgetTree 递归收集文本（穿透 UserWidget.WidgetTree），最多 14 层。</summary>
     static void DumpTreeTexts(UnrealEngine.UMG.UWidget w, int depth, int maxDepth, List<string> parts, HashSet<string> seen)
     {
-        if (w == null || depth > maxDepth || !CanReadPopupWidget(w, checkParents: depth == 0)) return;
+        if (w is null || depth > maxDepth || !CanReadPopupWidget(w, checkParents: depth == 0)) return;
         try
         {
             var t = ReadWidgetText(w);
@@ -1482,7 +1403,7 @@ public static partial class PopupSpeaker
             if (w is UnrealEngine.UMG.UUserWidget uw)
             {
                 var r = WidgetTreeDumper.GetWidgetTreeRoot(uw);
-                if (r != null) DumpTreeTexts(r, depth + 1, maxDepth, parts, seen);
+                if (r is not null) DumpTreeTexts(r, depth + 1, maxDepth, parts, seen);
             }
             else if (w is UnrealEngine.UMG.UPanelWidget panel)
             {
@@ -1624,8 +1545,7 @@ public static partial class PopupSpeaker
         try
         {
             var v = ReflectCache.FieldValue(page, name);
-            if (v is UnrealEngine.UMG.UTextBlock tb) return tb.GetText()?.ToString();
-            if (v is UnrealEngine.UMG.UWidget w && w.IsValidLowLevel()) return ReadWidgetText(w);
+            if (v is UnrealEngine.UMG.UWidget w) return PopupWidgetGuard.IsLive(w) ? ReadWidgetText(w) : null;
             // UE 对象（未读到文本）：ToString 是类名无意义，不返回（2026-08-10 修复：防类名当文本播）
             if (v is UObject) return null;
             return v?.ToString();

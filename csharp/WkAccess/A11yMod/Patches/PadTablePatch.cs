@@ -25,7 +25,6 @@ internal static class PadTablePatch
             var inputType = typeof(VISettingInput);
             var pageType = AccessTools.TypeByName("B1UI.GSUI.UISetting") ?? throw new MissingMemberException("UISetting");
             var fixedType = typeof(DSConfigFixedItemData);
-            Hook(harmony, AccessTools.Constructor(inputType, new[] { typeof(UUserWidget), typeof(GSUIView) }), nameof(Refreshed));
             Hook(harmony, AccessTools.Method(inputType, "OnChangeKeyConfigDataList"), nameof(Refreshed));
             Hook(harmony, AccessTools.Method(inputType, "UpdatePageSwitch"), nameof(Refreshed));
             Hook(harmony, AccessTools.Method(inputType, "OnReset"), nameof(Refreshed));
@@ -66,6 +65,7 @@ internal static class PadTablePatch
 
     static void Refreshed(VISettingInput __instance)
     {
+        if (BindingInput.Loading || !NativeGamepadSettings.IsShown(__instance)) return;
         try { NativeGamepadSettings.Refresh(__instance); } catch (Exception ex) { Warn("refresh-native", ex); }
         try { PadTableRuntime.Sync(__instance); } catch (Exception ex) { Warn("refresh-entries", ex); }
     }
@@ -104,7 +104,7 @@ internal static class PadTablePatch
     {
         try
         {
-            if (__instance == null) return;
+            if (__instance == null || BindingInput.Loading) return;
             var input = AccessTools.Field(__instance.GetType(), "SettingInput")?.GetValue(__instance) as VISettingInput;
             if (input == null) return;
             NativeGamepadSettings.Refresh(input);
@@ -113,15 +113,15 @@ internal static class PadTablePatch
         catch (Exception ex) { Warn("shown", ex); }
     }
 
-    static void Hidden()
+    static void Hidden(object __instance)
     {
-        try { NativeGamepadSettings.Boundary(false); } catch (Exception ex) { Warn("hidden-native", ex); }
-        try { PadTableRuntime.OnSettingHidden(); } catch (Exception ex) { Warn("hidden-entries", ex); }
+        try { NativeGamepadSettings.Boundary(false, __instance); } catch (Exception ex) { Warn("hidden-native", ex); }
+        try { PadTableRuntime.OnSettingHidden(__instance); } catch (Exception ex) { Warn("hidden-entries", ex); }
     }
 
-    static void Destroyed()
+    static void Destroyed(object __instance)
     {
-        try { NativeGamepadSettings.Boundary(true); } catch (Exception ex) { Warn("destroyed-native", ex); }
-        try { PadTableRuntime.OnSettingDestroyed(); } catch (Exception ex) { Warn("destroyed-entries", ex); }
+        try { NativeGamepadSettings.Boundary(true, __instance); } catch (Exception ex) { Warn("destroyed-native", ex); }
+        try { PadTableRuntime.OnSettingDestroyed(__instance); } catch (Exception ex) { Warn("destroyed-entries", ex); }
     }
 }

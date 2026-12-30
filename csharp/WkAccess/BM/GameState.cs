@@ -34,7 +34,10 @@ public static class GameState
     public static string CurrentMapName => _currentMapName;
     public static int CurrentLevelId => _currentLevelId;
     public static int CurrentChapter => _currentChapter;
-    public static bool IsInGame => _currentScene == GameScene.InGame;
+    internal static bool InGameScene => _currentScene == GameScene.InGame;
+    public static bool IsInGame => InGameScene && !SceneMonitor.LoadingLocked;
+    internal static bool TitleOrStartup => AtTitle || _currentScene == GameScene.Startup;
+    internal static bool AtTitle => _currentScene is GameScene.LogIn or GameScene.MainMenu;
 
     /// <summary>页面是否打开（跨线程安全：锁内查询）。</summary>
     public static bool IsPageOpen(int pageId)

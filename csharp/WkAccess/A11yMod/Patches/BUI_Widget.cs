@@ -13,11 +13,15 @@ static class H_PageConstruct
 
     static void Postfix(BUI_Widget __instance)
     {
+        // Map loading constructs hidden page templates. Only actual activation
+        // events may register pages then; the construction fallback is for reload.
+        if (BindingInput.Loading || __instance is not { IsDestroyed: false } || __instance.Address == IntPtr.Zero) return;
         // 2026-08-11：补 try/catch（同目录另外两个补丁都有）——UI 构造路径上的异常会沿
         // Harmony 污染游戏原方法 Construct_Implementation，最坏破坏页面构造。
         try
         {
-            var cn = __instance.GetClass().GetFName().ToString();
+            if (__instance.GetClass() is not { IsDestroyed: false } type || type.Address == IntPtr.Zero) return;
+            var cn = type.GetFName().ToString();
             foreach (var p in _targetPages)
             {
                 if (cn == p)

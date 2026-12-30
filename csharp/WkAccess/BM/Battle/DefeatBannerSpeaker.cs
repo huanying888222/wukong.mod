@@ -1,5 +1,4 @@
 using b1.EventDelDefine;     // Del_DefeatedStateChange（GSDel_DefeatedStateChange 里包着的那个多播委托）
-using b1.Localization;       // ToFText() / ToFTextRemoveRich()——游戏自己那两条取词链
 using WkAccess.A11y;         // A11yLog / SpeechHistory / A11yTolk
 using WkAccess.A11y.UE;      // WkUtils.GetWorld()
 
@@ -235,7 +234,7 @@ public static class DefeatBannerSpeaker
                      + $"｜已念='{speak}'");
 
         _lastSpokenMain = main;
-        SpeechHistory.Add(speak);      // 复查记录 Ctrl+L：被别的播报掐了还能翻到
+        SpeechHistory.AddResults(speak);
         // 2026-10-17：不再直接抢断开口，改走"横幅占用闸"（<see cref="BannerHold"/>）——
         // 横幅开口期间其余播报全被压住，念完（NVDA 哨子回调＝真念完）再按原顺序补念；
         // 拿不到哨子回执时改看"页面 24 收起"事件 + 一支一次性护栏表，全程没有轮询。
@@ -250,7 +249,7 @@ public static class DefeatBannerSpeaker
     static string Text(string? raw)
     {
         if (string.IsNullOrEmpty(raw)) return "";
-        try { return raw!.ToFText().ToString() ?? ""; }
+        try { return OwnedGameText.Localize(raw!); }
         catch { return raw!; }
     }
 
@@ -263,7 +262,7 @@ public static class DefeatBannerSpeaker
         {
             var u = BGW_GameDB.GetUnitBattleInfoExtendDesc(extendId);
             if (u == null || string.IsNullOrEmpty(u.UnitName)) return "";
-            try { return u.UnitName.ToFTextRemoveRich().ToString() ?? ""; }
+            try { return OwnedGameText.Localize(u.UnitName, removeRich: true); }
             catch { return u.UnitName; }
         }
         catch { return ""; }
@@ -284,7 +283,7 @@ public static class DefeatBannerSpeaker
 
     static string SafeWord(int id)
     {
-        try { return GSB1UIUtil.GetUIWordDescFText((EUIWordID)id).ToString() ?? ""; }
+        try { return OwnedGameText.UiWord((EUIWordID)id); }
         catch (Exception ex) { A11yLog.Warning($"[DefeatBanner] 词条取词失败 id={id}: {ex.Message}"); return ""; }
     }
 

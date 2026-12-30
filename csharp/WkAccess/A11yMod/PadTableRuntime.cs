@@ -161,6 +161,7 @@ internal static class PadTableRuntime
             host.Anchor = original;
             foreach (var entry in host.Entries)
             {
+                if (!entry.HasButton) continue;
                 entry.Position(placement, entry.Order + 1, count);
                 entry.Button.SetVisibility(ESlateVisibility.SelfHitTestInvisible);
             }
@@ -183,8 +184,8 @@ internal static class PadTableRuntime
             {
                 var entry = new Entry(host, (TableKind)i, i, placement, count);
                 host.Entries.Add(entry);
-                EntryWidgets.Add(entry.Button.Address, entry);
-                if (entry.Inner != null) EntryWidgets.Add(entry.Inner.Address, entry);
+                EntryWidgets[entry.Button.Address] = entry;
+                if (entry.Inner != null) EntryWidgets[entry.Inner.Address] = entry;
             }
             return host;
         }
@@ -199,16 +200,16 @@ internal static class PadTableRuntime
     static void SuspendHost(PageHost host)
     {
         if (_activeHost == host) CancelActive(false);
+        if (BindingInput.Loading) return;
         foreach (var entry in host.Entries)
-            entry.Button.SetVisibility(ESlateVisibility.Collapsed);
+            if (entry.HasButton) entry.Button.SetVisibility(ESlateVisibility.Collapsed);
     }
 
     static void DetachEntry(Entry entry)
     {
-        if (EntryWidgets.TryGetValue(entry.Button.Address, out var mapped) && ReferenceEquals(mapped, entry))
-            EntryWidgets.Remove(entry.Button.Address);
-        if (entry.Inner != null && EntryWidgets.TryGetValue(entry.Inner.Address, out mapped) && ReferenceEquals(mapped, entry))
-            EntryWidgets.Remove(entry.Inner.Address);
+        // A destroyed button may have lost its address or a new page may own it.
+        foreach (var key in EntryWidgets.Where(p => ReferenceEquals(p.Value, entry)).Select(p => p.Key).ToArray())
+            EntryWidgets.Remove(key);
         entry.Detach();
     }
 
@@ -222,12 +223,11 @@ internal static class PadTableRuntime
         host.Entries.Clear();
     }
 
-    internal static void OnSettingHidden()
+    internal static void OnSettingHidden(object page)
     {
-        CancelActive(false);
-        Held.Clear();
         foreach (var host in Hosts.Values.ToArray())
         {
+            if (!ReferenceEquals(host.Page, page)) continue;
             host.PageHidden = true;
             SuspendHost(host);
         }
@@ -243,16 +243,12 @@ internal static class PadTableRuntime
         catch (Exception ex) { Warn("shown", ex); }
     }
 
-    internal static void OnSettingDestroyed()
+    internal static void OnSettingDestroyed(object? page = null)
     {
-        CancelActive(false);
+        if (page == null) CancelActive(false);
         foreach (var host in Hosts.Values.ToArray())
-        {
-            host.Detached = true;
-            foreach (var entry in host.Entries.ToArray()) DetachEntry(entry);
-            host.Entries.Clear();
-        }
-        Hosts.Clear();
+            if (page == null || ReferenceEquals(host.Page, page)) RemoveHost(host.View);
+        if (Hosts.Count != 0) return;
         EntryWidgets.Clear();
         Held.Clear();
         _lastAnnounceText = "";
