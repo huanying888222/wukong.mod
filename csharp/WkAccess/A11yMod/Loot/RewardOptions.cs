@@ -4,12 +4,12 @@ using WkAccess.A11y;
 namespace WkAccess.A11yMod.Loot;
 
 [Flags]
-internal enum Bonus { None = 0, Exp = 1, Spirit = 2 }
+internal enum Bonus { None = 0, Rare = 1, Exp = 2, Spirit = 4 }
 
 internal static class RewardOptions
 {
     private static readonly ResourceManager _labels = new("WkAccess.BM.Locale.LootStrings", typeof(RewardOptions).Assembly);
-    private static readonly Bonus[] _options = { Bonus.Exp, Bonus.Spirit };
+    private static readonly Bonus[] _options = { Bonus.Rare, Bonus.Exp, Bonus.Spirit };
     private static Bonus _saved;
     private static volatile Bonus _enabled;
     internal static bool Active(Bonus option) => (_enabled & option) != 0;
@@ -56,7 +56,7 @@ internal static class RewardOptions
     {
         try
         {
-            var reason = RewardHooks.Prepare();
+            var reason = RewardHooks.Prepare(option);
             if (reason == null) return null;
             A11yLog.Warning($"[Loot] {option} blocked: {reason}");
             return Text(reason);

@@ -1,10 +1,10 @@
-using ResB1;
 using System;
 using System.IO;
 using System.Linq;
 using System.Reflection;
 using CommB1;
 using HarmonyLib;
+using ResB1;
 using WkAccess.A11yMod;
 
 class RewardTest
@@ -20,8 +20,27 @@ class RewardTest
             .GetMethod(name, BindingFlags.Static | BindingFlags.NonPublic);
     }
 
-    static void TestRules()
+    static void TestRules(string file)
     {
+        var rows = File.ReadAllLines(file);
+        Assert(rows.Length == 48, "fixture count");
+        var roll = Method("RewardRules", "ForRoll");
+        foreach (var line in rows)
+        {
+            var p = line.Split('\t').Select(int.Parse).ToArray();
+            var rule = new CommDropRuleDesc { DropId = p[0], RollType = (DropRollType)p[2], GroupDropRate = p[3] };
+            var item = new DropItemOne { ItemId = p[1], Rate = p[4], MinNum = p[5], MaxNum = p[6] };
+            rule.RandDrop.Add(item);
+            var copy = (CommDropRuleDesc)roll.Invoke(null, new object[]{rule});
+            Assert(copy != rule && copy.GroupDropRate == 10000 && copy.RandDrop[0] != item &&
+                copy.RandDrop[0].Rate == (p[2] == 0 ? 10000 : p[4]) &&
+                rule.GroupDropRate == p[3] && item.Rate == p[4], line);
+            item.Rate++;
+            Assert(ReferenceEquals(roll.Invoke(null, new object[]{rule}), rule), "changed rate");
+            item.Rate--;
+            rule.RandDrop.Add(item);
+            Assert(ReferenceEquals(roll.Invoke(null, new object[]{rule}), rule), "mixed pool");
+        }
         var result = new AwardList();
         result.Awards.Add(new ItemOne {Id=11, Num=19});
         result.Awards.Add(new ItemOne {Id=12, Num=23});
@@ -43,13 +62,21 @@ class RewardTest
         Assert(ReferenceEquals(kill.Invoke(null, new object[]{result,12,12,true,true}),result),"same ID");
         result.Awards.Add(result.Awards[0]);
         Assert(ReferenceEquals(kill.Invoke(null, new object[]{result,11,12,true,true}),result),"duplicate");
-        Console.WriteLine("PASS 4 multiplier combinations, boundaries and originals");
+        Console.WriteLine("PASS 48 rolls, changed rates, mixed pools, 4 multiplier combinations, boundaries and originals");
     }
 
     static void NoOp() {}
 
     static void TestOptions()
     {
+        var pak = Method("RewardHooks","ExternalPak");
+        var root = Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"b1");
+        var mods = Directory.CreateDirectory(Path.Combine(root,"Content","Paks","~mods"));
+        var file = Path.Combine(mods.FullName,"GuaranteedRareItemDropRates_P.pak");
+        File.WriteAllBytes(file,new byte[0]);
+        Assert((bool)pak.Invoke(null,new object[]{Path.Combine(root,"Binaries","Win64")}),"external pak");
+        Assert(!(bool)pak.Invoke(null,new object[]{AppDomain.CurrentDomain.BaseDirectory}),"unrelated path");
+        Console.WriteLine("PASS external pak detection");
         var create = Method("RewardOptions","CreateGroup");
         var start = Method("RewardOptions","Start");
         var stop = Method("RewardOptions","Stop");
@@ -62,12 +89,12 @@ class RewardTest
         {
             build.Invoke(null,null);
             Assert(SettingsRegistry.Groups.Count(g => g.Items.Any(d => d.Key == "loot.v1.Exp")) == 1, "registry");
-            Assert(SettingsRegistry.Groups.Last().Items.Count == 2, "menu count");
+            Assert(SettingsRegistry.Groups.Last().Items.Count == 3, "menu count");
         }
         var group = SettingsRegistry.Groups.Last();
         Console.WriteLine("PASS registry x2: " + group.Name + " / " + string.Join(", ",group.Items.Select(d => d.Name)));
         start.Invoke(null, new object[]{h});
-        Assert(group.Items.Count == 2 && group.Items.All(d => !d.ReadBool()) && !h.GetPatchedMethods().Any(), "default");
+        Assert(group.Items.Count == 3 && group.Items.All(d => !d.ReadBool()) && !h.GetPatchedMethods().Any(), "default");
         for (int i=0;i<2;i++)
         foreach (var d in group.Items)
         {
@@ -79,22 +106,39 @@ class RewardTest
             Assert(!d.ReadBool(), "off " + d.Key);
         }
         var info = Harmony.GetPatchInfo(unit);
-        Assert(info.Prefixes.Count == 0 && info.Postfixes.Count == 1 && info.Finalizers.Count == 0 &&
-            h.GetPatchedMethods().Count() == 1, "duplicate patches");
+        Assert(info.Prefixes.Count == 1 && info.Postfixes.Count == 1 && info.Finalizers.Count == 1 &&
+            h.GetPatchedMethods().Count() == 4, "duplicate patches");
         stop.Invoke(null,null);
         h.UnpatchAll(h.Id);
         Console.WriteLine("PASS default off, enabled twice, no duplicate hooks, removed");
+        var keys = new[] { "loot.v1.Rare", "loot.v1.Exp", "loot.v1.Spirit" };
+        for (int mask = 0; mask < 8; mask++)
+        {
+            group = (SettingGroup)create.Invoke(null,null);
+            Assert(group.Items.Select(d => d.Key).SequenceEqual(keys), "option keys");
+            for (int i = 0; i < keys.Length; i++)
+                group.Items[i].ApplyBoolFromConfig((mask & (1 << i)) != 0);
+            start.Invoke(null,new object[]{h});
+            for (int i = 0; i < keys.Length; i++)
+                Assert(group.Items[i].ReadBool() == ((mask & (1 << i)) != 0), "saved " + mask);
+            int expected = (mask & 1) != 0 ? 4 : mask != 0 ? 1 : 0;
+            Assert(h.GetPatchedMethods().Count() == expected, "hook scope " + mask);
+            stop.Invoke(null,null);
+            h.UnpatchAll(h.Id);
+            Assert(group.Items.All(d => !d.ReadBool()) && !h.GetPatchedMethods().Any(), "cleanup " + mask);
+        }
+        Console.WriteLine("PASS all 8 saved combinations, hook scope and cleanup");
         group = (SettingGroup)create.Invoke(null,null);
-        group.Items[1].ApplyBoolFromConfig(true);
+        group.Items[2].ApplyBoolFromConfig(true);
         start.Invoke(null,new object[]{h});
-        Assert(group.Items[1].ReadBool() && !group.Items[0].ReadBool() && h.GetPatchedMethods().Count()==1, "restore");
+        Assert(group.Items[2].ReadBool() && !group.Items[0].ReadBool() && h.GetPatchedMethods().Count()==1, "restore");
         other.Patch(buff,prefix:new HarmonyMethod(typeof(RewardTest),"NoOp"));
-        Assert(group.Items.All(d => d.VetoSetBool(true) != null), "foreign buff");
+        Assert(group.Items[1].VetoSetBool(true) != null && group.Items[0].VetoSetBool(true) == null, "foreign buff");
         stop.Invoke(null,null);
         h.UnpatchAll(h.Id);
-        Assert(!group.Items[1].ReadBool() && other.GetPatchedMethods().Count()==1, "foreign owner");
+        Assert(!group.Items[2].ReadBool() && other.GetPatchedMethods().Count()==1, "foreign owner");
         other.UnpatchAll(other.Id);
-        Console.WriteLine("PASS restore, conflict rejection, foreign patch preserved");
+        Console.WriteLine("PASS restore, conflict rejection, independent drop switch, foreign patch preserved");
     }
 
     static int Main(string[] args)
@@ -112,7 +156,7 @@ class RewardTest
         };
         try
         {
-            using (var stream = File.OpenRead(args[3]))
+            using (var stream = File.OpenRead(args[4]))
             using (var sha = System.Security.Cryptography.SHA256.Create())
             using (var reader = new BinaryReader(stream))
             {
@@ -122,7 +166,7 @@ class RewardTest
                 Assert(Assembly.Load(reader.ReadBytes(3836416)).GetName().Name == "GSE.ProtobufDB", "game data");
             }
             Assembly.Load(File.ReadAllBytes(Path.Combine(args[0], "B1UI_GSE.Script.dll")));
-            TestRules();
+            TestRules(args[3]);
             TestOptions();
             return 0;
         }

@@ -2,6 +2,7 @@
 [CmdletBinding()]
 param(
     [string]$GameRefs = "$PSScriptRoot/../B1CSharpLoader/GameDll",
+    [string]$Rows = "$PSScriptRoot/reward-drops.tsv",
     [Parameter(Mandatory)][string]$GameBinary,
     [string]$Mod = "$PSScriptRoot/../WkAccess/bin/Release/net472",
     [string]$Loader = "$PSScriptRoot/../WkAccess/bin/Release/net472"
@@ -15,5 +16,5 @@ $stage = Join-Path $PSScriptRoot 'obj/loot'
 $exe = Join-Path $stage 'RewardTest.exe'
 & "$env:WINDIR/Microsoft.NET/Framework64/v4.0.30319/csc.exe" /nologo /platform:x64 /warnaserror+ "/out:$exe" "/r:$bin/WkAccess.dll" "/r:$loaderDir/0Harmony.dll" "/r:$refs/Protobuf.RunTime.dll" "/r:$refs/Google.Protobuf.dll" "$PSScriptRoot\RewardTest.cs"
 if ($LASTEXITCODE) { throw 'Test compilation failed' }
-& $exe $refs $loaderDir $bin (Resolve-Path $GameBinary).ProviderPath
+& $exe $refs $loaderDir $bin (Resolve-Path $Rows).ProviderPath (Resolve-Path $GameBinary).ProviderPath
 if ($LASTEXITCODE) { throw "Test failure $LASTEXITCODE" }
